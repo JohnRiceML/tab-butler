@@ -18,9 +18,10 @@ draft-grounding rules and their evaluation limits.
 3. **Produce a useful comment in the user's voice.** Voice is style evidence; personal claims require
    factual grounding. LinkedIn enforces required Real detail before requesting a draft and can make
    one targeted quality repair. Partial or refused model output is not a finished draft.
-4. **Keep review dependable.** Errors and retries should preserve edits. Both platforms copy for
-   manual review/posting. X counts an explicit posting confirmation; LinkedIn's existing Copy & review
-   shortcut records a local Commented mark, which is not platform verification.
+4. **Keep review dependable.** Errors and retries should preserve edits. X lets the user edit a
+   reference, then type into X's native reply box with character matching and no speed target.
+   Completing that challenge is separate from posting and its explicit confirmation. LinkedIn's
+   existing Copy & review shortcut records a local Commented mark, which is not platform verification.
 5. **Learn from evidence.** X has measured reply outcomes and sample-gated learning. LinkedIn currently
    has local activity and relationship spacing, without platform outcome measurement.
 
@@ -34,6 +35,11 @@ A cancellation controller is registered before reading configuration. Changes to
 pause, or relevant scoring/voice settings cancel the affected platform's queued and active model work.
 Shared voice, focus, and SOUL changes affect both; LinkedIn-specific settings do not cancel X work.
 Content scripts independently reject results invalidated by navigation, settings, or draft selection.
+
+The X typing flow never clicks Reply, fills a composer, or submits. Off-page references move to the
+exact status in the same tab through per-tab `chrome.storage.session` data, expire within 30 minutes,
+and restore only for the same account and target. The match display is local guidance, not posting
+verification or protection against X flagging a reply. LinkedIn and DMs retain their copy flows.
 
 All Claude HTTP attempts share `claude-request-governor.ts`: two active requests, up to eight waiting,
 a 15-second queue deadline, and a 25-second transport deadline including response-body consumption.

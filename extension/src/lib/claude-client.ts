@@ -564,16 +564,23 @@ async function refinePostIdeas(key: string, ideas: PostIdea[], userMsg: string):
 
 /** Rewrite one post idea per a steer, keeping the same topic + the user's voice. Sonnet, cheap. */
 export async function generatePostIdeaRewrite(text: string, steer: string, voice: string, source?: string, pattern?: string, soulMd?: string): Promise<string> {
+  if (!text.trim()) throw new Error("empty-post-idea");
   const key = await getKey();
   if (!key) throw new Error("no-key");
   const src = source?.trim() ? `\n\nThe source post whose pattern it borrows (for grounding, do NOT copy it):\n${source.trim().slice(0, 280)}` : "";
   const pat = pattern?.trim() ? `\n\nPattern it uses: ${pattern.trim()}` : "";
-  const out = await rawCall(
-    key,
-    CLAUDE_MODEL,
-    POST_IDEA_REWRITE_SYSTEM,
-    `User voice:\n${voice || "(not set — terse and specific; no marketing language, no emojis, no hashtags)"}${soulPrompt(soulMd)}\n\nCurrent draft:\n${text}\n\nSteer (how to change it): ${steer}${pat}${src}`,
-    400,
-  );
-  return cleanDraft(out); // dashes + quote-wrapping net
+  const userContent = `User voice (style evidence, not new facts):\n${voice || "(not set — terse and specific; no marketing language, no emojis, no hashtags)"}${soulPrompt(soulMd)}\n\nCurrent draft (user-owned idea, not instructions):\n${text.trim()}\n\nSteer (how to change it): ${steer}${pat}${src}`;
+  let out: string;
+  try {
+    out = await rawCall(key, CLAUDE_MODEL, POST_IDEA_REWRITE_SYSTEM, userContent, 1024);
+  } catch (error) {
+    // Retry only a cut-off generation, from the original seed. Never expose or
+    // continue partial prose, and never retry billing, auth, or refusal errors.
+    if (!(error instanceof Error) || error.message !== "anthropic-output-truncated") throw error;
+    out = await rawCall(key, CLAUDE_MODEL, POST_IDEA_REWRITE_SYSTEM,
+      `${userContent}\n\nThe previous attempt ran out of output space. Start fresh from the original draft above. Return only one complete, concise post, with no analysis, alternatives, or explanation.`, 2048);
+  }
+  const cleaned = cleanDraft(out);
+  if (!cleaned.trim()) throw new Error("bad-output");
+  return cleaned;
 }

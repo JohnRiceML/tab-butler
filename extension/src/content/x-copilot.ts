@@ -1,4 +1,10 @@
+import { dockStyles } from "./x-dock-styles";
+import { draftStyles } from "./x-draft-styles";
+import { mountReplyTyping } from "./x-reply-typing";
+import type { ReplyTypingHandoff } from "../lib/reply-typing-handoff";
 import { CONFIG } from "../lib/config";
+import { rememberOverlayView } from "../lib/overlay-view";
+import { overlayFrame, loadOverlaySizes, isOverlayResizing, resetOverlayLayout, disposeOverlayFrames } from "../lib/overlay-size";
 import { opportunityPresentation, replyPriorityTone, replyConversationLabel } from "../lib/opportunity-presentation";
 import { REPLY_ANGLES, REPLY_STYLES, type ReplyStyleId } from "../lib/prompts";
 import { parseTimelineTweets, parseUser, pickDiscoveryTweets, pickOwnPostsWithStats, nicheSearchQuery, freshReachExplorationQueries, nicheTopics, type OwnPost, type TwttrTweet } from "../lib/twttr";
@@ -253,6 +259,7 @@ function contextOK(): boolean { try { return !!chrome.runtime?.id; } catch { ret
 function teardown(): void {
   if (invalidated) return;
   invalidated = true;
+  disposeOverlayFrames();
   try { bodyObs?.disconnect(); } catch { /* ignore */ }
   if (urlPoll) clearInterval(urlPoll);
   if (remindPoll) clearInterval(remindPoll);
@@ -692,7 +699,7 @@ function setPaused(v: boolean): void {
   paused = v;
   if (v) scoreGeneration++; // discard assessments and target drafts that finish after pausing
   safeSet({ [CONFIG.X_PAUSED_KEY]: v });
-  if (v) { dismissPanel(); if (dockPlayOpen) resetPlay(); } // close any open draft + collapse the playground while paused
+  if (v) { if (pendingManualReply) cancelPendingManualReply(); dismissPanel(); if (dockPlayOpen) resetPlay(); } // close any open draft + collapse the playground while paused
   renderDock();
   if (v) { toast("Paused — the copilot is quiet until you resume."); }
   else { toast("Resumed — finding reply spots again."); rescan(); }
@@ -722,6 +729,12 @@ function rescan() {
   renderDock();
   setTimeout(() => { if (Date.now() >= goobiSearchUntil) renderDock(); }, 2300); // settle his mood after
   scan();
+}
+
+function clearReplyQueue(): void {
+  opps.clear();
+  toast("Cleared the reply queue.");
+  renderDock();
 }
 
 /* ---------- niche discovery (Twttr search → scored opportunities) ---------- */
@@ -1057,7 +1070,7 @@ async function fetchFreshReachAuthorPosts(accounts: readonly FreshReachAccount[]
 }
 /** Search X (via the Twttr API) for fresh posts in the user's niche, score them
  *  with the same Claude scorer the feed uses, and drop the worthwhile ones into
- *  the dock. These are OFF the current page, so copy-only review opens the exact
+ *  the dock. These are OFF the current page, so the typing guide opens the exact
  *  post without touching its Reply control or composer. */
 async function findSpots(mode: FindSpotsMode = "niche") {
   if (findingSpots || paused || invalidated || !contextOK()) return;
@@ -1770,65 +1783,7 @@ async function addManual(el: HTMLElement) {
 
 /* ---------- draft panel (closed shadow root, CSP-safe) ---------- */
 
-const PANEL_CSS = `
-:host { --g-surface:#1d1812; --g-surface-raised:#282018; --g-text:#f7efe2; --g-muted:#b6a892; --g-accent:${ACCENT}; --g-border:rgba(214,154,92,.24); }
-:focus-visible { outline:2px solid var(--g-accent); outline-offset:2px; }
-.p { width: 340px; max-width: calc(100vw - 36px); background: #1d1812; color: #f3ead9;
-     border: .5px solid rgba(214,154,92,.18); border-radius: 14px; padding: 14px;
-     font: 13px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-     box-shadow: 0 12px 40px rgba(0,0,0,.5); }
-.h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.th { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.pav { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
-.t { font-weight: 600; } .x { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; background:none; border:0; border-radius:8px; color:#b6a892; font-size:14px; cursor:pointer; }
-.x:hover { background:rgba(214,154,92,.1); color:var(--g-text); }
-.ctx { font-size: 12px; color: #b6a892; max-height: 60px; overflow: auto; margin-bottom: 10px;
-       border-left: 2px solid rgba(214,154,92,.25); padding-left: 8px; }
-.repeat-warn { margin:0 0 10px; padding:8px 9px; border-radius:8px; background:rgba(232,154,60,.12); border:1px solid rgba(232,154,60,.34); color:#f0b66f; font-size:11.5px; line-height:1.4; }
-.angles { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.prods { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 10px; }
-.plabel { font-size: 10.5px; color: #8c7d68; text-transform: uppercase; letter-spacing: .3px; }
-.ang { font: inherit; font-size: 11px; font-weight: 500; border-radius: 999px; padding: 4px 10px; cursor: pointer;
-       border: .5px solid rgba(214,154,92,.28); background: #221c15; color: #cbb89c; }
-.ang:hover { background: rgba(214,154,92,.10); }
-.ang.on { background: ${ACCENT}; color: ${INK}; border-color: transparent; font-weight: 600; }
-.reply-style { margin:-2px 0 10px; }
-.spark { width:100%; display:flex; align-items:center; gap:9px; box-sizing:border-box; text-align:left; cursor:pointer;
-         padding:8px 10px; border-radius:10px; border:1px solid rgba(93,202,165,.22); background:rgba(93,202,165,.055); color:#d8c9b2; font:inherit; }
-.spark:hover { border-color:rgba(93,202,165,.45); background:rgba(93,202,165,.09); }
-.spark.on { border-color:rgba(93,202,165,.62); background:rgba(93,202,165,.14); box-shadow:inset 0 0 0 .5px rgba(93,202,165,.18); }
-.spark-mark { width:25px; height:25px; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; border-radius:8px;
-              background:rgba(93,202,165,.13); color:#72d9b5; font-size:13px; }
-.spark.on .spark-mark { background:#5dcaa5; color:#0c2119; }
-.spark-copy { min-width:0; display:flex; flex-direction:column; gap:1px; }
-.spark-copy b { color:#f3ead9; font-size:11.5px; font-weight:650; }
-.spark-copy small { color:#9eae9f; font-size:10.5px; line-height:1.35; }
-.spark-state { margin-left:auto; color:#72d9b5; font-size:10px; font-weight:650; letter-spacing:.25px; text-transform:uppercase; }
-.load { color: #b6a892; font-size: 12.5px; padding: 6px 0; }
-.ta { width: 100%; box-sizing: border-box; background: #221c15; color: #f3ead9;
-      border: .5px solid rgba(214,154,92,.18); border-radius: 9px; padding: 9px; font: inherit; resize: vertical; }
-.row { display: flex; gap: 8px; margin-top: 10px; }
-.b { flex: 1; font: inherit; font-weight: 500; border-radius: 9px; padding: 8px;
-     border: .5px solid rgba(214,154,92,.18); background: #221c15; color: #f3ead9; cursor: pointer; }
-.b.primary { background: ${ACCENT}; color: ${INK}; border-color: transparent; font-weight: 600; }
-.foot { margin-top:9px; font-size:12px; line-height:1.45; color:#b6a892; }
-.manual-state { margin:4px 0 10px; padding:10px; border:1px solid rgba(214,154,92,.24); border-radius:10px; background:#221c15; }
-.manual-state b { display:block; color:#f3ead9; font-size:13px; }
-.manual-state span { display:block; margin-top:4px; color:#b6a892; font-size:12px; line-height:1.45; }
-.manual-draft { width:100%; box-sizing:border-box; margin-top:10px; background:#1a1510; color:#d8c9b2; border:.5px solid rgba(214,154,92,.18); border-radius:9px; padding:8px 9px; font:12px/1.4 inherit; resize:none; }
-.manual-actions { display:flex; gap:8px; margin-top:10px; }
-.manual-actions .b { min-width:0; }
-.steer { width: 100%; box-sizing: border-box; margin-top: 10px; background: #1a1510; color: #f3ead9;
-         border: .5px solid rgba(214,154,92,.28); border-radius: 9px; padding: 8px 10px; font: inherit; font-size: 12px; }
-.steer::placeholder { color: #8c7d68; }
-.steer:focus { outline: none; border-color: ${ACCENT}; }
-@media (max-width: 420px) {
-  .p { width:calc(100vw - 24px); max-width:none; padding:12px; border-radius:12px; box-sizing:border-box; }
-  .row { flex-wrap:wrap; }
-  .b { min-height:38px; }
-}
-@media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation:none !important; transition:none !important; } }
-`;
+const PANEL_CSS = draftStyles(ACCENT, INK);
 
 let panelHost: HTMLElement | null = null;
 let panelRoot: ShadowRoot | null = null;
@@ -1862,6 +1817,7 @@ function dismissPanel(force = false) {
   // Reply completion is intentionally a return-state, not a toast. Keep it on
   // screen until the user explicitly confirms or cancels it.
   if (pendingManualReply && !force) { renderPendingManualReplyCard(); return; }
+  stopReplyTyping();
   draftRequestSeq++; // closing a panel also retires its pending generation
   goobiDrafting = false;
   panelHost?.remove(); panelHost = null; panelRoot = null;
@@ -2019,7 +1975,7 @@ async function followAuthor(el: HTMLElement | null): Promise<"followed" | "alrea
  *  painted). An element with a DIFFERENT extractable id is a different tweet and
  *  is never matched, so we can never act on a same-author lookalike. Off-page
  *  opps (e.g. search-discovered, whose id is not in the DOM) find nothing, so
- *  copy-only review opens the exact post when it is not rendered. Pass no text to
+ *  the typing guide opens the exact post when it is not rendered. Pass no text to
  *  force a strict id-only lookup. */
 function findPost(id: string, text?: string): HTMLElement | null {
   let byText: HTMLElement | null = null;
@@ -2063,15 +2019,24 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 let inserting = false;
 interface PendingManualReply {
   text: string;
+  composedText?: string;
+  ownerHandle: string;
   opp?: Opp;
   angle?: string;
   style?: ReplyStyleId;
   author: string;
   target: ReplyPostTarget;
-  copied: boolean;
   status: "opening" | "ready" | "open-failed";
 }
 let pendingManualReply: PendingManualReply | undefined;
+let replyTyping: ReturnType<typeof mountReplyTyping> | undefined;
+let replyTypingCard: HTMLElement | undefined;
+
+function stopReplyTyping(): void {
+  replyTyping?.dispose();
+  replyTyping = undefined;
+  replyTypingCard = undefined;
+}
 
 function buildReplyTarget(opp?: Opp): ReplyPostTarget | null {
   const postId = opp?.id ?? draftOppId ?? "";
@@ -2082,61 +2047,70 @@ function buildReplyTarget(opp?: Opp): ReplyPostTarget | null {
   };
 }
 
-async function copyReplyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
-  // Clipboard permission can disappear after X's composer timeout. Retain a
-  // synchronous copy path so the fallback still does useful work.
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    Object.assign(ta.style, { position: "fixed", left: "-9999px", top: "0" } as Partial<CSSStyleDeclaration>);
-    document.documentElement.appendChild(ta);
-    ta.select();
-    const copied = document.execCommand("copy");
-    ta.remove();
-    return copied;
-  } catch { return false; }
-}
-
-/** Copy immediately from the user's click, then ask the service worker to open
- *  the exact X status tab. The draft is never stored for or inserted into X. */
-async function copyReplyAndOpenPost(text: string, target: ReplyPostTarget): Promise<{ copied: boolean; opened: boolean }> {
-  const copied = copyReplyText(text);
-  const opened = send<{ ok?: boolean }>({ type: "OPEN_REPLY_POST", postId: target.postId, author: target.author });
-  const [didCopy, result] = await Promise.all([copied, opened]);
-  return { copied: didCopy, opened: result?.ok === true };
-}
-
-async function copyAndOpenPendingReplyPost(): Promise<void> {
+/** Move the guide with the user, so the native composer and game share one tab. */
+async function openPendingReplyPost(): Promise<void> {
   const pending = pendingManualReply;
-  if (!pending) return;
+  if (!pending || pending.status === "opening") return;
   pending.status = "opening";
   renderPendingManualReplyCard();
-  const result = await copyReplyAndOpenPost(pending.text, pending.target);
+  const session: ReplyTypingHandoff = {
+    text: pending.text, target: pending.target, ownerHandle: pending.ownerHandle,
+    angle: pending.angle, style: pending.style,
+    opportunity: pending.opp ? { ...pending.opp } : undefined,
+  };
+  const result = await send<{ ok?: boolean }>({ type: "START_REPLY_TYPING", postId: pending.target.postId, author: pending.target.author, session });
   if (pendingManualReply !== pending) return;
-  pending.copied = result.copied;
-  pending.status = result.opened ? "ready" : "open-failed";
+  pending.status = result?.ok ? "ready" : "open-failed";
   renderPendingManualReplyCard();
-  toast(result.opened
-    ? "Opened the exact X post and copied the draft. Click Reply and paste it yourself."
-    : "X could not be opened. Your draft remains available in Goobi.");
+  if (!result?.ok) toast("The post could not be opened. Your typing guide is still here — try again.");
+}
+
+async function restoreReplyTypingSession(): Promise<void> {
+  if (!enabled || paused || pendingManualReply) return;
+  const result = await send<{ session?: ReplyTypingHandoff }>({ type: "GET_REPLY_TYPING_SESSION" });
+  const session = result?.session;
+  if (!session || pendingManualReply || !enabled || paused || invalidated) return;
+  const owner = normalizeWatchHandle(getSelf() || await myHandle());
+  if (pendingManualReply || !enabled || paused || invalidated) return;
+  // Only the account that started this guide may resume it after navigation.
+  if (!owner || owner !== session.ownerHandle) {
+    void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
+    return;
+  }
+  const opp = session.opportunity as unknown as Opp | undefined;
+  pendingManualReply = {
+    text: session.text, ownerHandle: owner, target: session.target,
+    author: session.target.author, angle: session.angle, style: session.style,
+    opp: opp?.id === session.target.postId ? opp : undefined, status: "ready",
+  };
+  draftOppId = session.target.postId;
+  draftOppAuthor = session.target.author;
+  renderPendingManualReplyCard();
 }
 
 function cancelPendingManualReply(): void {
-  const pending = pendingManualReply;
-  if (!pending) return;
+  if (!pendingManualReply) return;
   pendingManualReply = undefined;
+  void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
   dismissPanel();
-  toast("Reply handoff cancelled — nothing was counted.");
+  toast("Typing challenge closed. Nothing was counted.");
 }
 
 function markPendingManualReplyPosted(): void {
   const pending = pendingManualReply;
   if (!pending) return;
-  // Clear first: even a double click or re-entrant render can record this handoff
-  // only once. The normal record/nudge path owns every tally and safety update.
+  const owner = normalizeWatchHandle(getSelf() || replyLog.ownerHandle || "");
+  if (owner !== pending.ownerHandle) {
+    cancelPendingManualReply();
+    toast("Your X account changed. Start a new reply from this account.");
+    return;
+  }
+  // A completed challenge is not proof of posting. This explicit action owns the tally.
   pendingManualReply = undefined;
-  const warn = recordReplyAndNudge(pending.text, pending.opp, pending.angle, pending.style, pending.author, "manual");
+  void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
+  draftOppId = pending.target.postId;
+  draftOppAuthor = pending.target.author;
+  const warn = recordReplyAndNudge(pending.composedText || pending.text, pending.opp, pending.angle, pending.style, pending.author, "manual");
   if (pending.target.postId) repaintReplyPost(pending.target.postId);
   dismissPanel();
   toast(warn || "Reply marked as posted.");
@@ -2145,37 +2119,40 @@ function markPendingManualReplyPosted(): void {
 function renderPendingManualReplyCard(): void {
   const pending = pendingManualReply;
   if (!pending) return;
+  // Route/ambient refreshes must not restart the challenge or steal native input focus.
+  if (pending.status === "ready" && replyTypingCard?.isConnected && replyTyping) return;
+  stopReplyTyping();
   const root = ensurePanel();
   root.replaceChildren();
   const p = document.createElement("div"); p.className = "p";
   p.setAttribute("role", "dialog"); p.setAttribute("aria-modal", "false"); p.setAttribute("aria-labelledby", "goobi-manual-title");
   const h = document.createElement("div"); h.className = "h";
-  const title = document.createElement("div"); title.className = "t"; title.id = "goobi-manual-title"; title.textContent = "Finish your reply on X";
-  h.append(title);
-  const state = document.createElement("div"); state.className = "manual-state";
-  const status = document.createElement("b");
-  status.textContent = pending.status === "opening"
-    ? "Opening the exact post"
-    : pending.status === "ready"
-      ? "Draft copied · paste it into X yourself"
-      : "The post could not be opened";
-  const help = document.createElement("span");
-  help.textContent = pending.status === "opening"
-    ? "Goobi is only opening the post and copying the draft. It will not click Reply, touch X's composer, like, or post."
-    : pending.copied
-      ? "Click X's Reply button yourself, paste the draft from your clipboard, review it, and post it yourself."
-      : "Clipboard access was unavailable. Copy the draft below, then click X's Reply button and paste it yourself.";
-  const draft = document.createElement("textarea"); draft.className = "manual-draft"; draft.rows = 4; draft.readOnly = true; draft.value = pending.text; draft.setAttribute("aria-label", "Reply draft to copy");
-  state.append(status, help, draft);
+  const title = document.createElement("div"); title.className = "t"; title.id = "goobi-manual-title"; title.textContent = "Type a little. Connect a little.";
+  const close = document.createElement("button"); close.className = "x"; close.textContent = "×"; close.setAttribute("aria-label", "Close typing challenge"); close.onclick = cancelPendingManualReply;
+  h.append(title, close);
+  const context = document.createElement("div"); context.className = "typing-context"; context.textContent = `Reply to @${pending.author.replace(/^@+/, "")}`;
+  p.append(h, context);
+  const game = document.createElement("div"); p.append(game);
+  if (pending.status === "ready") {
+    replyTyping = mountReplyTyping(game, { text: pending.text, postId: pending.target.postId, author: pending.target.author, postText: pending.opp?.text, onText: (text) => {
+      if (pendingManualReply === pending && text.trim()) pending.composedText = text;
+    } });
+    replyTypingCard = p;
+  } else {
+    const state = document.createElement("div"); state.className = "manual-state";
+    const status = document.createElement("b"); status.textContent = pending.status === "opening" ? "Opening your typing challenge…" : "The post could not be opened";
+    const help = document.createElement("span"); help.textContent = "Your guide follows you to the exact post in this tab. Open X’s Reply box there and type at your own pace.";
+    const draft = document.createElement("div"); draft.className = "typing-target"; draft.textContent = pending.text;
+    state.append(status, help, draft); game.append(state);
+  }
   const actions = document.createElement("div"); actions.className = "manual-actions";
-  const open = document.createElement("button"); open.className = "b"; open.textContent = "Reopen exact post ↗"; open.onclick = () => void copyAndOpenPendingReplyPost();
-  const mark = document.createElement("button"); mark.className = "b primary"; mark.textContent = "Mark as posted"; mark.onclick = markPendingManualReplyPosted;
-  const cancel = document.createElement("button"); cancel.className = "b"; cancel.textContent = "Cancel"; cancel.onclick = cancelPendingManualReply;
+  const open = document.createElement("button"); open.className = "b"; open.textContent = "Open exact post ↗"; open.title = "Move this typing guide to the exact post in this tab"; open.disabled = pending.status === "opening"; open.onclick = () => void openPendingReplyPost();
+  const mark = document.createElement("button"); mark.className = "b primary"; mark.textContent = "I posted it"; mark.disabled = pending.status !== "ready"; mark.onclick = markPendingManualReplyPosted;
+  const cancel = document.createElement("button"); cancel.className = "b"; cancel.textContent = "End challenge"; cancel.onclick = cancelPendingManualReply;
   actions.append(open, mark, cancel);
-  const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = "Only Mark as posted updates reply totals, pacing, streaks, and learning.";
-  p.append(h, state, actions, foot);
-  root.append(p);
-  requestAnimationFrame(() => { if (panelRoot === root) open.focus(); });
+  const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = "Make it your own. Review and post on X, then choose “I posted it” to update your reply count.";
+  p.append(actions, foot);
+  root.append(overlayFrame(p, "draft"));
 }
 
 /** Record a confirmed reply in the persisted reputation log and return the single
@@ -2270,64 +2247,27 @@ function recordReplyAndNudge(text: string, opp?: Opp, angle?: string, draftStyle
   return pickReplyNudge({ duplicate, repliesThisHour: pace.repliesThisHour, pacePressure: pace.pressure, repeatAuthor: repeat ? displayAuthor : null });
 }
 
-async function startCopyOpenHandoff(text: string, opp?: Opp, angle?: string, style?: ReplyStyleId): Promise<void> {
-  const target = buildReplyTarget(opp);
-  if (!target) {
-    const copied = await copyReplyText(text);
-    toast(copied
-      ? "This opportunity no longer has a valid X post ID. The draft was copied instead."
-      : "This opportunity no longer has a valid X post ID. Copy the draft from Goobi instead.");
-    return;
-  }
-  const pending: PendingManualReply = { text, opp, angle, style, author: opp?.author || draftOppAuthor, target, copied: false, status: "opening" };
-  pendingManualReply = pending;
-  renderPendingManualReplyCard();
-  const result = await copyReplyAndOpenPost(text, target);
-  if (pendingManualReply !== pending) return;
-  pending.copied = result.copied;
-  pending.status = result.opened ? "ready" : "open-failed";
-  renderPendingManualReplyCard();
-  toast(result.opened
-    ? "Opened the exact X post and copied the draft. Click Reply and paste it yourself."
-    : "X could not be opened. Your draft remains available in Goobi.");
-}
-
-/** For a visible feed post, copy the draft and scroll the exact matched article
- *  into view while leaving X's own controls and composer untouched. */
-async function startVisiblePostReview(text: string, postEl: HTMLElement, opp?: Opp, angle?: string, style?: ReplyStyleId): Promise<void> {
-  const target = buildReplyTarget(opp);
-  if (!target) return;
-  highlightReplyTarget(postEl);
-  postEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
-  const copied = await copyReplyText(text);
-  const pending: PendingManualReply = {
-    text,
-    opp,
-    angle,
-    style,
-    author: opp?.author || draftOppAuthor,
-    target,
-    copied,
-    status: "ready",
-  };
-  pendingManualReply = pending;
-  renderPendingManualReplyCard();
-  toast(copied
-    ? "Scrolled to the post and copied the draft. Click X's Reply button and paste it yourself."
-    : "Scrolled to the post. Copy the draft, then click X's Reply button and paste it yourself.");
-}
-
+/** Start from an editable draft; every character in X is entered by the user. */
 async function handoffReply(text: string): Promise<void> {
-  if (inserting) return;
-  if (!text.replace(/​/g, "").trim()) { toast("The draft is empty — nothing to copy."); return; }
+  if (inserting || pendingManualReply) return;
+  if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before starting the typing challenge."); return; }
   inserting = true;
   try {
     const opp = draftOppId ? opps.get(draftOppId) : undefined;
-    const angle = lastDraft?.angle;
-    const style = lastDraft?.style;
-    const postEl = draftOppId ? findPost(draftOppId, opp?.source === "feed" ? opp.text : undefined) : null;
-    if (postEl) await startVisiblePostReview(text, postEl, opp, angle, style);
-    else await startCopyOpenHandoff(text, opp, angle, style);
+    const target = buildReplyTarget(opp);
+    if (!target) { toast("This draft no longer has a post to reply to. Choose a reply spot again."); return; }
+    const ownerHandle = normalizeWatchHandle(await myHandle());
+    if (!ownerHandle) { toast("Set your X handle in Goobi before starting a typing challenge."); return; }
+    if (getSelf() && normalizeWatchHandle(getSelf()) !== ownerHandle) { toast("Update your X handle in Goobi to match the account you’re using."); return; }
+    if (pendingManualReply || invalidated || !enabled || paused) return;
+    const postEl = findPost(target.postId, opp?.source === "feed" ? opp.text : undefined);
+    pendingManualReply = { text, opp, angle: lastDraft?.angle, style: lastDraft?.style, author: target.author, target, ownerHandle, status: "ready" };
+    if (postEl) {
+      highlightReplyTarget(postEl);
+      postEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+      renderPendingManualReplyCard();
+      toast("Open X’s Reply box and type along with the guide. Take your time.");
+    } else await openPendingReplyPost();
   } finally {
     inserting = false;
   }
@@ -2564,11 +2504,11 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
     const draftOpp = draftOppId ? opps.get(draftOppId) : undefined;
     const opensPostPage = replyReviewNeedsPage(draftOppId, draftOpp);
     const insert = document.createElement("button"); insert.className = "b primary"; insert.textContent = opensPostPage
-      ? "Copy & open exact post ↗"
-      : "Copy & scroll to post";
+      ? "Open post & start typing ↗"
+      : "Start typing challenge";
     insert.title = opensPostPage
-      ? "Copy this draft and open the exact X post. Goobi will not click Reply or fill the composer."
-      : "Copy this draft and scroll the exact feed post into view. Goobi will not click Reply or fill the composer.";
+      ? "Open the exact post in this tab and type your reply with a live guide."
+      : "Scroll to this post and type your reply in X with a live guide.";
     insert.style.width = "100%"; insert.style.marginTop = "10px"; insert.style.boxSizing = "border-box";
     insert.onclick = () => void runReplyDraftAction(ta.value);
     // Steering: type how to nudge the reply, then Regenerate (or Enter) re-drafts with it.
@@ -2576,20 +2516,16 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
     steer.placeholder = opts.style === "community-spark" ? "Steer the spark — drier, warmer, sharper…" : "Steer it — e.g. punchier, ask a question, less formal…";
     steer.value = opts.steer ?? "";
     const row = document.createElement("div"); row.className = "row";
-    const copy = document.createElement("button"); copy.className = "b"; copy.textContent = "Copy";
-    copy.onclick = async () => { try { await navigator.clipboard.writeText(ta.value); copy.textContent = "Copied ✓"; setTimeout(() => (copy.textContent = "Copy"), 1500); } catch { /* ignore */ } };
     const regen = document.createElement("button"); regen.className = "b"; regen.textContent = "↻ Regenerate";
     regen.title = "Re-draft — applies the steer above if you've typed one";
     regen.onclick = () => { if (lastDraft) void draftFor({ ...lastDraft, steer: steer.value.trim() || undefined }); };
     steer.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); regen.click(); } };
-    row.append(copy, regen);
-    const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = opensPostPage
-      ? "Goobi only copies the draft and opens the post. You click Reply, paste, review, and post manually."
-      : "Goobi copies the draft and scrolls to the post. You click X's Reply button, paste, review, and post manually.";
+    row.append(regen);
+    const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = "Edit the draft until it sounds like you. Then type it into X with Goobi’s guide.";
     p.append(ta, insert, steer, row, foot);
     requestAnimationFrame(() => { if (panelRoot === root) ta.focus(); });
   }
-  root.appendChild(p);
+  root.appendChild(overlayFrame(p, "draft"));
   if (opts.loading || opts.note) requestAnimationFrame(() => { if (panelRoot === root) x.focus(); });
 }
 
@@ -2608,605 +2544,7 @@ function toast(msg: string) {
 
 /* ---------- opportunities dock (always-on, ranked top posts) ---------- */
 
-const DOCK_CSS = `
-/* Warm studio utility: a quiet workbench, with play reserved for Goobi. */
-:host {
-  --g-bg:#14110d; --g-surface:#1d1812; --g-raised:#221c15; --g-hover:#2c241d;
-  --g-text:#f3ead9; --g-muted:#b6a892; --g-subtle:#a89a82;
-  --g-accent:#d69a5c; --g-accent-hover:#e7b277; --g-focus:#e89a3c;
-  --g-success:#6fcf7f; --g-warning:#e89a3c; --g-danger:#d6604a;
-  --g-border:rgba(214,154,92,.24);
-}
-/* Keyboard a11y: one consistent, always-visible focus ring across every interactive element
-   (some inputs set outline:none for aesthetics — :focus-visible restores keyboard visibility). */
-:focus-visible { outline:2px solid var(--g-focus); outline-offset:2px; border-radius:4px; }
-/* Vestibular a11y: honor the OS-level reduced-motion preference for all CSS motion. */
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
-.l { display:flex; align-items:center; gap:9px; background:#1d1812; color:#f3ead9; border:1px solid rgba(214,154,92,.3); border-radius:14px;
-     cursor:pointer; text-align:left; font:600 12px -apple-system,system-ui,sans-serif; padding:7px 14px 7px 9px;
-     box-shadow:0 8px 28px rgba(0,0,0,.45); }
-.l:hover { border-color:rgba(214,154,92,.55); }
-.lgoobi { display:inline-flex; flex:0 0 auto; }
-.ltext { display:flex; flex-direction:column; line-height:1.25; min-width:0; }
-.ll1 { font-weight:600; color:#f3ead9; }
-.ll2 { font-size:10.5px; font-weight:500; color:#96876f; margin-top:1px; } /* #96876f: 5.03:1 on the pill bg — the old #8c7d68 was 4.40:1, under AA */
-.lavs { display:inline-flex; align-items:center; margin-left:10px; flex:0 0 auto; }
-.lav { width:22px; height:22px; border-radius:50%; object-fit:cover; border:1.5px solid #1d1812; box-sizing:border-box; background:#221c15; }
-.lav + .lav { margin-left:-9px; }
-.lavinit { display:inline-flex; align-items:center; justify-content:center; font:700 9px -apple-system,system-ui,sans-serif; color:#fff; }
-.lmore { display:inline-flex; align-items:center; justify-content:center; font:700 9px -apple-system,system-ui,sans-serif; color:#cbb89c; background:#2a2118; }
-.lctl { display:inline-flex; align-items:center; gap:4px; margin-left:9px; flex:0 0 auto; }
-.lbtn { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; border-radius:50%;
-        background:#2a2118; color:#cbb89c; border:.5px solid rgba(214,154,92,.25); cursor:pointer; font:600 10px -apple-system,system-ui,sans-serif; padding:0; }
-.lbtn:hover { border-color:rgba(214,154,92,.55); color:#f3ead9; }
-.lbtn:disabled { opacity:.45; cursor:default; }
-.d { width:min(452px, calc(100vw - 24px)); max-width:calc(100vw - 24px); max-height:calc(100vh - 24px); display:flex; flex-direction:column; position:relative;
-     background:#14110d; color:#f3ead9; border:1px solid rgba(214,154,92,.18); border-radius:16px;
-     font:13px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif; box-shadow:0 16px 48px rgba(0,0,0,.55); }
-.d.wide { width:min(680px, calc(100vw - 24px)); max-height:calc(100vh - 24px); } /* the Post-ideas writing surface gets more room */
-.d.wide .idea-ta { font-size:15px; }
-.d.wide .dl { padding-bottom:18px; }
-.dh { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:56px; box-sizing:border-box; padding:9px 14px 7px; flex:0 0 auto; }
-.dtitle { font-weight:650; font-size:14px; letter-spacing:-.1px; }
-.dsub { font-weight:400; font-size:12px; color:var(--g-subtle); margin-top:3px; }
-.pace { font-weight:500; white-space:nowrap; cursor:default; }
-.mom { padding:7px 14px; max-height:92px; overflow:auto; box-sizing:border-box; background:rgba(214,154,92,.035); border-bottom:1px solid rgba(214,154,92,.1); flex:0 0 auto; }
-.mom-sum { cursor:pointer; -webkit-user-select:none; user-select:none; }
-.mom-bar { width:100%; height:5px; border-radius:5px; background:rgba(214,154,92,.12); overflow:hidden; } /* full-width progress bar */
-.mom-meta { display:flex; align-items:center; gap:8px; margin-top:5px; } /* state label + facts + caret, below the bar */
-.mom-fill { height:100%; border-radius:5px; transition:width .6s ease, background .3s; }
-.mom-label { font:600 11px -apple-system,system-ui,sans-serif; white-space:nowrap; }
-.mom-bits { display:flex; align-items:center; gap:5px; font-size:10.5px; color:#8c7d68; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1 1 auto; }
-.mom-car { flex:0 0 auto; color:#8c7d68; font-size:10px; }
-.mom-coach { font-size:11px; color:#b6a892; margin-top:5px; line-height:1.35; }
-.mom-coach.warn { color:#d6604a; font-weight:600; }
-.mom-coach.amber { color:#e89a3c; }
-.mom-detail { margin-top:4px; padding-top:3px; border-top:.5px dashed rgba(214,154,92,.12); }
-.mom-cue { font-size:10.5px; color:#8c7d68; margin-top:6px; line-height:1.35; }
-.insight { border-bottom:.5px solid rgba(214,154,92,.1); }
-.rel-summary { display:flex; align-items:center; gap:8px; width:100%; min-height:34px; box-sizing:border-box; padding:6px 14px; border:0; border-top:1px solid rgba(214,154,92,.1); border-bottom:1px solid rgba(214,154,92,.1); background:transparent; color:var(--g-subtle); cursor:pointer; text-align:left; flex:0 0 auto; }
-.rel-summary:hover { background:rgba(214,154,92,.045); color:var(--g-text); }
-.rel-summary-title { flex:0 0 auto; font:600 11px -apple-system,system-ui,sans-serif; color:var(--g-muted); }
-.rel-summary-facts { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:500 11px -apple-system,system-ui,sans-serif; }
-.rel-summary-caret { flex:0 0 auto; }
-.rel-tabs { display:flex; gap:6px; padding:8px 14px; flex:0 0 auto; }
-.rel-tab { flex:1; display:flex; align-items:center; justify-content:center; gap:5px; padding:7px 6px; border-radius:9px; border:.5px solid rgba(214,154,92,.2); background:none; color:#cbb89c; font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; white-space:nowrap; }
-.rel-tab:hover { color:#f3ead9; }
-.rel-tab.on { background:rgba(214,154,92,.13); border-color:transparent; color:#f3ead9; }
-.rel-badge { min-width:15px; text-align:center; font-size:9px; font-weight:700; padding:1px 5px; border-radius:999px; background:rgba(214,154,92,.22); color:#e6d6ba; }
-.rel-badge.amber { background:#e89a3c; color:#1a1206; }
-.rel-body { border-top:1px solid rgba(214,154,92,.1); flex:0 1 auto; min-height:0; max-height:180px; overflow-y:auto; } /* secondary context must never push the reply queue below the fold */
-.ins-body { padding:2px 14px 12px; }
-.ins-trend { font-size:11px; color:#6fcf7f; margin:2px 0 8px; font-weight:500; }
-.ins-fact { font-size:11px; color:#8c7d68; margin:2px 0 6px; } /* neutral insight line — green means POSITIVE, not "any insight" */
-.ins-learn { font-size:11px; color:#8c7d68; line-height:1.4; padding:4px 0; }
-.ins-row { display:flex; align-items:center; gap:9px; padding:6px 0; }
-.ins-av { width:24px; height:24px; border-radius:50%; flex:0 0 auto; object-fit:cover; background:rgba(214,154,92,.15); }
-.ins-av-l { display:flex; align-items:center; justify-content:center; font:600 11px -apple-system,system-ui,sans-serif; color:#8c7d68; }
-.ins-mid { flex:1; min-width:0; }
-.ins-top { display:flex; align-items:center; gap:6px; }
-.ins-h { font:600 12px -apple-system,system-ui,sans-serif; color:#e6d6ba; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:120px; } /* @handle — readable on dark (was #3a3027, dark-on-dark) */
-.ins-ar { font-size:11px; color:#8c7d68; }
-.ins-badge { font-size:9.5px; color:#6fcf7f; font-weight:600; white-space:nowrap; }
-.ins-thin { font-size:9px; color:#a89a85; opacity:.8; }
-.ins-meta { font-size:10.5px; color:#a89a85; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } /* reply snippet / row meta — lifted from #8c7d68 for legibility */
-.ins-bar { height:4px; border-radius:3px; background:rgba(214,154,92,.12); margin-top:4px; overflow:hidden; }
-.ins-fill { height:100%; border-radius:3px; background:#c9b79a; }
-.ins-pips { font-size:8px; color:#c9a25a; letter-spacing:1px; flex:0 0 auto; }
-.ins-nudge { font-size:10.5px; color:#e89a3c; line-height:1.4; margin-top:8px; padding-top:8px; border-top:.5px solid rgba(214,154,92,.12); }
-.ins-more { font-size:10px; color:#8c7d68; margin-top:8px; }
-.ins-foot { font-size:9.5px; color:#a89a85; line-height:1.45; margin-top:8px; padding-top:8px; border-top:.5px solid rgba(214,154,92,.12); }
-.ins-rel { font-size:9.5px; font-weight:600; white-space:nowrap; }
-.ins-rel-mut { color:#6fcf7f; }
-.ins-rel-fan { color:#c9a25a; }
-.da { display:flex; align-items:center; gap:7px; flex:0 0 auto; }
-.discovery { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; padding:0 14px 9px; flex:0 0 auto; }
-.discovery .findb { width:100%; min-width:0; }
-.fresh-receipt { grid-column:1/-1; min-width:0; padding:6px 8px; border-radius:8px; background:rgba(214,154,92,.07); color:#a99a83; font-size:10px; line-height:1.35; }
-.fresh-receipt strong { color:#e0a45c; font-weight:750; }
-.fresh-receipt summary { cursor:pointer; }
-.fresh-receipt[open] summary { margin-bottom:5px; }
-.scanb { background:none; border:.5px solid rgba(214,154,92,.32); color:${ACCENT}; border-radius:999px;
-         font:500 12px -apple-system,system-ui,sans-serif; padding:6px 12px; cursor:pointer; white-space:nowrap; }
-.scanb:hover { background:rgba(214,154,92,.10); } .scanb:disabled { opacity:.6; cursor:default; }
-.findb { min-height:34px; padding:7px 12px; border:0; border-radius:9px; background:${ACCENT}; color:${INK}; font:700 11.5px -apple-system,system-ui,sans-serif; cursor:pointer; white-space:nowrap; }
-.findb:hover { filter:brightness(1.06); } .findb:disabled { opacity:.52; cursor:default; }
-.findb.secondary { border:1px solid var(--g-border); background:transparent; color:var(--g-accent-hover); }
-.findb.secondary:hover { background:rgba(214,154,92,.10); filter:none; }
-.foot .findb { margin-top:10px; }
-.iconb { background:none; border:1px solid var(--g-border); color:var(--g-subtle); border-radius:9px;
-         width:34px; height:34px; cursor:pointer; font-size:15px; line-height:1; flex:0 0 auto; }
-.iconb:hover { background:#221c15; }
-.iconb.more { width:auto; padding:0 10px; font:600 11px -apple-system,system-ui,sans-serif; }
-.kback { position:absolute; inset:0; z-index:5; }
-.kmenu { position:absolute; top:50px; right:14px; z-index:6; background:#221c15; border:.5px solid rgba(214,154,92,.22);
-         border-radius:11px; padding:5px; display:flex; flex-direction:column; gap:2px; min-width:152px; max-height:calc(100vh - 160px); overflow-y:auto; box-shadow:0 12px 32px rgba(0,0,0,.5); }
-.klabel { padding:8px 10px 3px; color:#8c7d68; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; }
-.kitem { background:none; border:0; color:#f3ead9; text-align:left; font:500 12.5px -apple-system,system-ui,sans-serif;
-         padding:8px 10px; border-radius:7px; cursor:pointer; }
-.kitem:hover { background:#2c241d; } .kitem:disabled { opacity:.5; cursor:default; }
-.tabs { display:flex; gap:4px; padding:0 14px 8px; flex:0 0 auto; }
-.reply-tools { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 14px; border-bottom:1px solid rgba(214,154,92,.08); }
-.reply-tools-label { color:var(--g-muted); font-size:12px; font-weight:600; }
-.reply-tools-btn { min-height:32px; padding:5px 10px; border:1px solid var(--g-border); border-radius:8px; background:transparent; color:var(--g-subtle); font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.reply-tools-btn:hover { background:var(--g-raised); color:var(--g-text); }
-.tab { flex:1; min-height:32px; border:1px solid transparent; border-radius:9px; background:none; color:var(--g-subtle);
-       font:600 12px -apple-system,system-ui,sans-serif; padding:7px 4px; cursor:pointer; white-space:nowrap; }
-.tab:hover { color:#cbb89c; } .tab.on { background:rgba(214,154,92,.13); border-color:rgba(214,154,92,.32); color:#e7b277; }
-.modes { display:flex; gap:6px; min-height:42px; box-sizing:border-box; padding:4px 14px 6px; border-top:1px solid rgba(214,154,92,.08); border-bottom:1px solid rgba(214,154,92,.08); flex:0 0 auto; }
-.mode { flex:1; min-height:36px; border:1px solid var(--g-border); border-radius:10px; background:none; color:var(--g-subtle); font:600 12px -apple-system,system-ui,sans-serif; padding:8px 4px; cursor:pointer; }
-.mode:hover { color:#cbb89c; }
-.mode.on { background:${ACCENT}; border-color:transparent; color:${INK}; }
-.mode-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:5px; padding:0 4px; box-sizing:border-box; border-radius:999px; background:rgba(20,17,13,.2); font-size:10px; line-height:1; }
-.day-goals { flex:0 0 auto; padding:10px 14px 11px; border-bottom:1px solid rgba(214,154,92,.08); background:linear-gradient(180deg,rgba(30,24,18,.62),rgba(20,17,13,.38)); }
-.dg-head { display:flex; align-items:center; gap:7px; margin-bottom:8px; }
-.dg-title { color:var(--g-muted); font-size:10px; font-weight:800; letter-spacing:.65px; text-transform:uppercase; }
-.dg-summary { color:var(--g-subtle); font-size:10px; }
-.dg-edit { margin-left:auto; border:0; background:none; color:var(--g-subtle); font:600 10px -apple-system,system-ui,sans-serif; cursor:pointer; padding:2px 3px; }
-.dg-edit:hover { color:var(--g-text); }
-.dg-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
-.dg-item { min-width:0; padding:8px 9px; border:1px solid rgba(214,154,92,.13); border-radius:10px; background:#17130f; color:inherit; cursor:pointer; text-align:left; }
-.dg-item:hover { border-color:rgba(214,154,92,.3); background:#1d1812; }
-.dg-item.done { border-color:rgba(111,207,127,.22); background:rgba(111,207,127,.055); }
-.dg-item.primary { grid-column:1/-1; padding:11px 12px 10px; border-color:rgba(214,154,92,.32); background:linear-gradient(135deg,rgba(214,154,92,.12),#17130f 62%); }
-.dg-top { display:flex; align-items:baseline; justify-content:space-between; gap:5px; }
-.dg-label { min-width:0; color:var(--g-muted); font-size:10.5px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.dg-count { color:var(--g-text); font-size:11px; font-weight:750; white-space:nowrap; }
-.dg-item.primary .dg-label { color:#e7b277; font-size:12px; font-weight:780; }
-.dg-item.primary .dg-count { font-size:14px; }
-.dg-helper { display:block; margin-top:3px; color:var(--g-subtle); font-size:10.5px; line-height:1.3; }
-.dg-item.done .dg-count { color:#7fcf8d; }
-.dg-track { display:block; height:4px; margin-top:7px; border-radius:999px; overflow:hidden; background:#30271e; }
-.dg-item.primary .dg-track { height:7px; margin-top:9px; background:#382c21; }
-.dg-fill { display:block; height:100%; border-radius:999px; background:${ACCENT}; }
-.dg-item.done .dg-fill { background:#6fcf7f; }
-.growth { flex:1 1 auto; min-height:0; overflow:auto; padding:12px 14px 18px; display:flex; flex-direction:column; gap:10px; }
-.gx-hero,.gx-card { border:1px solid var(--g-border); border-radius:13px; background:var(--g-surface); padding:13px; }
-.gx-hero { background:linear-gradient(145deg,rgba(214,154,92,.13),rgba(34,28,21,.76)); border-color:rgba(214,154,92,.3); }
-.gx-kicker { color:${ACCENT}; font-size:10px; font-weight:750; letter-spacing:.08em; text-transform:uppercase; }
-.gx-title { color:var(--g-text); font-size:16px; font-weight:720; line-height:1.25; margin-top:3px; }
-.gx-copy { color:var(--g-muted); font-size:12px; line-height:1.45; margin-top:5px; }
-.gx-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin-top:11px; }
-.gx-metric { border:1px solid rgba(214,154,92,.14); border-radius:9px; background:rgba(20,17,13,.45); padding:8px; min-width:0; }
-.gx-metric b { display:block; color:var(--g-text); font-size:17px; font-weight:680; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.gx-metric span { display:block; color:var(--g-subtle); font-size:10px; margin-top:1px; }
-.gx-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
-.gx-head h3 { margin:0; color:var(--g-text); font-size:13.5px; }
-.gx-day { flex:none; color:var(--g-subtle); font-size:10.5px; }
-.gx-hyp { color:#cbb89c; font-size:12px; line-height:1.45; margin-top:6px; }
-.gx-play { display:grid; gap:6px; margin-top:10px; }
-.gx-play div { color:var(--g-muted); font-size:11.5px; line-height:1.4; padding-left:14px; position:relative; }
-.gx-play div:before { content:'◆'; position:absolute; left:0; color:${ACCENT}; font-size:8px; top:3px; }
-.gx-read { margin-top:10px; border-top:1px solid rgba(214,154,92,.12); padding-top:9px; }
-.gx-read b { color:var(--g-text); font-size:12px; }
-.gx-read div { color:var(--g-muted); font-size:11px; margin-top:3px; }
-.gx-actions { display:flex; gap:7px; align-items:center; margin-top:11px; }
-.gx-select { flex:1; min-width:0; background:#1a1510; color:var(--g-text); border:1px solid var(--g-border); border-radius:9px; padding:8px 9px; font:600 11.5px -apple-system,system-ui,sans-serif; }
-.gx-btn { border:0; border-radius:9px; background:${ACCENT}; color:${INK}; font:700 11.5px -apple-system,system-ui,sans-serif; padding:9px 12px; cursor:pointer; white-space:nowrap; }
-.gx-btn.secondary { border:1px solid var(--g-border); background:none; color:var(--g-muted); }
-.gx-btn:disabled { opacity:.46; cursor:default; }
-.gx-find { color:var(--g-muted); font-size:11.5px; line-height:1.45; margin-top:7px; }
-.gx-find.good { color:#7fcf8d; } .gx-find.act { color:#dca26a; }
-.gx-history { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
-.gx-hrow { color:var(--g-muted); font-size:11px; padding-top:7px; border-top:1px solid rgba(214,154,92,.09); }
-.gx-hmain { display:flex; justify-content:space-between; gap:8px; }
-.gx-hmeta { color:var(--g-subtle); font-size:10px; line-height:1.35; margin-top:3px; }
-.gx-hrow b { color:#cbb89c; font-weight:600; }
-.comments { flex:1 1 auto; min-height:0; overflow:hidden; display:flex; flex-direction:column; }
-.comments-intro { margin:12px 14px 8px; padding:12px 13px; border:1px solid rgba(111,207,127,.22); border-radius:12px; background:linear-gradient(145deg,rgba(111,207,127,.08),rgba(34,28,21,.55)); flex:0 0 auto; }
-.comments-title { color:var(--g-text); font-size:14px; font-weight:700; }
-.comments-copy { color:var(--g-muted); font-size:11.5px; line-height:1.45; margin-top:4px; }
-.comments .rel-body { flex:1 1 auto; max-height:none; border-top:0; border-bottom:0; overflow-y:auto; }
-.comments .ins-body { padding-top:2px; }
-.comments-empty { margin:6px 14px 14px; padding:18px 14px; border:1px dashed var(--g-border); border-radius:11px; color:var(--g-muted); font-size:12px; line-height:1.5; text-align:center; }
-.comments-empty .gx-btn { margin-top:11px; }
-.ideas { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
-.idea-compose { margin:2px 14px 12px; padding:14px; border:1px solid rgba(214,154,92,.3); border-radius:13px; background:linear-gradient(145deg,rgba(214,154,92,.11),rgba(34,28,21,.72)); flex:0 0 auto; }
-.idea-compose-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
-.idea-compose-title { color:var(--g-text); font-size:15px; font-weight:700; letter-spacing:-.1px; }
-.idea-compose-sub { color:var(--g-muted); font-size:11.5px; margin-top:2px; }
-.idea-rough { width:100%; min-height:74px; box-sizing:border-box; margin-top:11px; padding:10px 11px; resize:vertical; border:1px solid var(--g-border); border-radius:10px; background:var(--g-bg); color:var(--g-text); font:13px/1.5 -apple-system,system-ui,sans-serif; }
-.idea-rough::placeholder { color:var(--g-subtle); }
-.idea-rough:focus { border-color:var(--g-focus); outline:none; box-shadow:0 0 0 2px rgba(232,154,60,.16); }
-.idea-compose-actions { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:8px; }
-.idea-rough-count { color:var(--g-subtle); font-size:11px; }
-.idea-polish { min-height:36px; padding:8px 13px; border:0; border-radius:9px; background:var(--g-accent); color:#1a1206; font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.idea-polish:hover { background:var(--g-accent-hover); }
-.idea-polish:disabled { opacity:.5; cursor:default; }
-.idea-compose-error { margin-top:8px; color:#e8a08c; font-size:11.5px; line-height:1.4; }
-.idea-compose-status { margin-top:8px; color:var(--g-accent-hover); font-size:11.5px; line-height:1.4; }
-.idea-seeds { padding:0 14px 10px; max-height:260px; overflow:auto; flex:0 1 auto; }
-.idea-seeds > .idea-section-title { margin:0 0 7px; }
-.ideahead { padding:0 14px 9px; flex:0 0 auto; }
-.idea-section-title { color:var(--g-text); font-size:13px; font-weight:700; }
-.idea-head-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
-.idea-clear { min-height:32px; padding:5px 9px; border:1px solid var(--g-border); border-radius:8px; background:transparent; color:var(--g-subtle); font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.idea-clear:hover { color:var(--g-text); background:var(--g-raised); }
-.idea-clear.armed { border-color:var(--g-danger); background:rgba(214,96,74,.1); color:#e8a08c; }
-.idea-clear:not(:disabled):where(:focus-visible) { border-color:var(--g-danger); }
-.idea-clear:disabled { opacity:.4; cursor:default; }
-.idea-niche-note { margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(214,154,92,.07); color:var(--g-muted); font-size:11px; line-height:1.4; }
-.ideasub { font-size:10.5px; color:#8c7d68; margin-top:6px; line-height:1.4; }
-.idea { position:relative; display:flex; align-items:stretch; background:#1b150f; border:1px solid rgba(214,154,92,.16); border-radius:12px; padding:0; margin-bottom:9px; cursor:pointer; overflow:hidden; transition:background .12s, border-color .12s; }
-.idea:hover { background:#201a12; border-color:rgba(214,154,92,.28); }
-.idea.open { cursor:default; background:#1d1710; border-color:rgba(214,154,92,.34); flex-wrap:wrap; }
-.idea.open .idea-main { display:none; }
-.idea.open .idea-rowact { margin-left:auto; padding:8px 11px 4px; }
-.idea.dimmed { opacity:.5; pointer-events:none; }
-.idea-pip { flex:0 0 4px; align-self:stretch; background:rgba(214,154,92,.18); }
-.idea.kept { border-color:rgba(214,154,92,.42); }
-.idea.remind-due { border-color:rgba(232,154,60,.5); box-shadow:0 0 0 1px rgba(232,154,60,.22); }
-.idea-remind-chip { color:var(--g-warning); font-weight:700; }
-.idea-remind-chip.overdue { color:var(--g-danger); }
-.idea-remind { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:2px; }
-.idea-remind-note { flex-basis:100%; font-size:10px; color:#8c7d68; line-height:1.4; }
-.idea-remind-dt { background:#221c15; border:1px solid rgba(214,154,92,.25); color:#cbb89c; border-radius:8px; font:600 11px -apple-system,system-ui,sans-serif; padding:4px 6px; color-scheme:dark; }
-.idea-main { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; gap:7px; padding:13px 8px 13px 13px; }
-.idea-hook { font:600 13px -apple-system,system-ui,sans-serif; color:#f3ead9; line-height:1.45; white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.idea.open .idea-hook { display:none; }
-.idea-meta { font-size:11px; color:var(--g-subtle); line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.idea-meta b { font-weight:700; }
-.idea-summary { font-size:11px; color:#8c7d68; margin-top:6px; } .idea-summary b { font-weight:700; }
-.idea-improve { border:.5px solid rgba(232,154,60,.4); background:rgba(232,154,60,.14); color:#e89a3c; border-radius:9px; padding:8px 12px; font:600 12px inherit; cursor:pointer; }
-.idea-improve:hover { background:rgba(232,154,60,.22); } .idea-improve:disabled { opacity:.6; cursor:default; }
-.idea.open .idea-meta { display:none; }
-.idea-rowact { flex:0 0 auto; display:flex; align-items:center; padding:0 11px 0 3px; }
-.idea-edit { min-width:48px; min-height:32px; border:1px solid var(--g-border); border-radius:8px; background:transparent; color:var(--g-accent-hover); font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.idea-edit:hover { background:var(--g-raised); color:var(--g-text); }
-.idea-quickopen { border:0; background:none; color:${ACCENT}; font-size:15px; line-height:1; width:30px; height:30px; border-radius:8px; cursor:pointer; }
-.idea-quickopen:hover { background:rgba(214,154,92,.14); }
-.idea.open .idea-quickopen { display:none; }
-.idea-chev { color:#8c7d68; font-size:11px; width:14px; text-align:center; transition:transform .15s; }
-.idea.open .idea-chev { transform:rotate(90deg); }
-.idea-body { flex-basis:100%; order:99; display:none; padding:3px 14px 14px; }
-.idea.open .idea-body { display:block; }
-.idea-draft-label { display:block; margin-bottom:6px; color:var(--g-muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.45px; }
-.idea-ta { width:100%; box-sizing:border-box; margin:0 0 2px; background:var(--g-bg); color:#f3ead9; border:1px solid var(--g-border); border-radius:10px; padding:10px 11px; font:inherit; font-size:14px; line-height:1.55; resize:none; white-space:pre-wrap; min-height:72px; }
-.idea-ta:focus { outline:none; border-color:var(--g-focus); box-shadow:0 0 0 2px rgba(232,154,60,.13); }
-.idea-quality { margin-top:8px; color:var(--g-muted); font-size:11.5px; line-height:1.4; }
-.idea-why-toggle { display:block; width:100%; margin-top:11px; padding:7px 0; border:0; border-top:1px solid rgba(214,154,92,.12); background:transparent; color:var(--g-subtle); text-align:left; font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.idea-why-toggle:hover { color:var(--g-text); }
-.idea-details { padding:1px 0 4px; }
-.idea-detail-meta { margin-top:7px; color:var(--g-subtle); font-size:11px; line-height:1.4; }
-.idea-outcome { margin-top:9px; padding:9px 10px; border:1px solid rgba(111,207,127,.2); border-radius:9px; background:rgba(111,207,127,.06); color:#b8c7ad; font-size:11px; line-height:1.45; }
-.idea-outcome a { color:#8bd397; text-decoration:none; font-weight:650; }
-.idea-outcome a:hover { text-decoration:underline; }
-.idea-why { font-size:12px; color:#b6a892; margin-top:10px; line-height:1.5; }
-.idea-src { font-size:11px; color:var(--g-subtle); margin-top:9px; }
-.idea-srctog { display:block; width:100%; padding:4px 0; border:0; background:none; text-align:left; font:inherit; color:inherit; cursor:pointer; }
-.idea-srctog:hover { color:#cbb89c; }
-.idea-quote { margin-top:7px; border-left:2px solid rgba(214,154,92,.3); padding:2px 0 2px 9px; }
-.idea-qtext { font-size:11.5px; color:#b6a892; line-height:1.4; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; white-space:pre-wrap; }
-.idea-qfoot { display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:10.5px; color:#8c7d68; }
-.idea-qlink { color:${ACCENT}; text-decoration:none; }
-.idea-actions { display:flex; gap:7px; align-items:center; flex-wrap:wrap; margin-top:12px; padding-top:11px; border-top:1px solid rgba(214,154,92,.12); }
-.idea-quiet-actions { display:flex; align-items:center; gap:2px; margin-left:auto; }
-.idea-open { border:0; border-radius:9px; padding:8px 14px; font:600 12px inherit; cursor:pointer; background:${ACCENT}; color:${INK}; }
-.idea-open:hover { filter:brightness(1.06); }
-.idea-copy { border:.5px solid rgba(214,154,92,.28); background:none; color:#cbb89c; border-radius:9px; padding:8px 12px; font:600 12px inherit; cursor:pointer; }
-.idea-copy:hover { background:rgba(214,154,92,.1); color:#f3ead9; }
-.idea-pin { border:0; background:none; color:var(--g-subtle); border-radius:8px; padding:6px 8px; cursor:pointer; font-size:11px; }
-.idea-pin + .idea-pin { margin-left:0; }
-.idea-pin.on { background:rgba(214,154,92,.14); border-color:transparent; color:${ACCENT}; }
-.idea-pin:hover { background:var(--g-raised); color:var(--g-text); }
-.idea-delete:hover { color:#e8a08c; }
-.idea-trend { font-size:10.5px; color:#8c7d68; margin-top:6px; }
-.idea-trend b { color:#cbb89c; }
-.idea-streak { font:600 11.5px -apple-system,system-ui,sans-serif; color:#cbb89c; margin:0; }
-.idea-streak b { color:${ACCENT}; }
-.ideagate-t { font-weight:600; font-size:13.5px; color:#cbb89c; }
-.idea.busy .idea-ta { opacity:.5; }
-.idea.shipped { opacity:.85; }
-.idea.shipped .idea-hook { color:#b6a892; }
-.idea-steer { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:10px; }
-.idea-chip { border:1px solid rgba(214,154,92,.25); background:#221c15; color:#cbb89c; border-radius:8px; font:600 11px -apple-system,system-ui,sans-serif; padding:5px 9px; cursor:pointer; }
-.idea-chip:hover { background:rgba(214,154,92,.13); color:#f3ead9; }
-.idea-undo { color:#8c7d68; }
-.idea-steerin { flex:1; min-width:90px; background:#1a1510; color:#f3ead9; border:1px solid rgba(214,154,92,.2); border-radius:8px; padding:6px 9px; font:inherit; font-size:11px; }
-.idea-steerin:focus { outline:none; border-color:${ACCENT}; }
-.idea-steerbusy { font-size:11px; color:#cbb89c; padding:4px 0; }
-.idea-shiptog { font-size:11px; color:#8c7d68; cursor:pointer; padding:6px 2px 10px; }
-.idea-shiptog:hover { color:#cbb89c; }
-.idea-load { display:flex; align-items:center; justify-content:center; height:96px; }
-.idea-loadcap { text-align:center; font-size:11.5px; color:#a89a85; line-height:1.4; padding:2px 18px 10px; }
-.ideahead-top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.idea-gate { text-align:center; padding:24px 16px; margin:2px 0; border:.5px dashed rgba(214,154,92,.24); border-radius:12px; background:#1b150f; }
-.idea-err { text-align:center; padding:20px 18px; margin:4px 0; border-radius:12px; background:rgba(214,96,74,.08); border:.5px solid rgba(214,96,74,.28); }
-.idea-err-t { color:#e8a08c; font:600 12.5px -apple-system,system-ui,sans-serif; margin-bottom:10px; }
-.idea-err .scanb { display:inline-flex; margin:0 auto; }
-.idea-empty { text-align:center; padding:26px 18px; color:#8c7d68; font-size:12.5px; line-height:1.5; }
-.idea-list { padding:0 14px 10px; }
-.idea-list .idea-err { text-align:left; padding:11px 12px; margin:0 0 9px; }
-.idea-list .idea-err-t { margin:0 0 8px; line-height:1.4; }
-.idea-list .idea-empty { margin:0; padding:28px 16px; border:1px dashed rgba(214,154,92,.2); border-radius:12px; color:var(--g-muted); background:rgba(214,154,92,.035); }
-.tg-add { display:flex; gap:6px; margin-top:9px; }
-.tg-add .idea-steerin { flex:1; }
-.tg-card { background:#1b150f; border:.5px solid rgba(214,154,92,.16); border-radius:12px; padding:11px 12px; margin-bottom:7px; }
-.tg-top { display:flex; align-items:center; gap:9px; }
-.tg-x { margin-left:auto; background:none; border:0; color:#8c7d68; font-size:17px; line-height:1; cursor:pointer; padding:2px 4px; flex:0 0 auto; }
-.tg-x:hover { color:#e0a45c; }
-.tg-stand { font-size:11px; margin-top:8px; line-height:1.4; }
-.tg-good { color:#6fcf7f; }
-.tg-muted { color:#8c7d68; }
-.tg-find { margin-top:10px; background:none; border:.5px solid rgba(214,154,92,.3); color:#e7b277; border-radius:9px; padding:7px 12px; font:600 12px inherit; cursor:pointer; }
-.tg-find:hover { background:rgba(214,154,92,.1); } .tg-find:disabled { opacity:.55; cursor:default; }
-.tg-post { margin-top:10px; font-size:13px; color:#cbb89c; line-height:1.45; background:#221c15; border-radius:9px; padding:9px 10px; white-space:pre-wrap; max-height:120px; overflow:auto; }
-.tg-fresh { font-size:10.5px; color:#8c7d68; margin-top:6px; }
-.tg-live { color:#6fcf7f; font-weight:600; }
-.tg-warn { font-size:10.5px; color:#e89a3c; margin-top:7px; line-height:1.4; }
-.tg-foot { font-size:9.5px; color:#a89a85; margin-top:8px; line-height:1.4; }
-.tg-sughead { font:600 11.5px -apple-system,system-ui,sans-serif; color:#cbb89c; margin:2px 0; }
-.tg-sug { display:flex; align-items:center; gap:9px; padding:7px 0; border-bottom:.5px solid rgba(214,154,92,.08); }
-.tg-radar-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 10px; margin:2px 0 3px; border:1px solid rgba(214,154,92,.24); border-radius:11px; background:linear-gradient(135deg,rgba(214,154,92,.1),rgba(27,21,15,.72)); }
-.tg-radar-head > div { min-width:0; }
-.tg-radar-head .tg-foot { margin-top:2px; }
-.tg-radar-row { padding-left:4px; padding-right:4px; }
-.tg-track { padding:5px 10px; font-size:11px; flex:0 0 auto; }
-.tg-hh { margin-top:8px; }
-.dm-from-target { margin-left:7px; color:#bda98d; }
-.dm-head { padding-bottom:12px; }
-.dm-stats { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:10px; }
-.dm-stat,.dm-pace,.dm-warm { display:inline-flex; align-items:center; min-height:24px; box-sizing:border-box; padding:3px 8px; border-radius:999px; border:1px solid rgba(214,154,92,.18); background:#221c15; color:#b6a892; font:650 10.5px -apple-system,system-ui,sans-serif; }
-.dm-stat.hot { border-color:rgba(232,154,60,.42); color:#e7b277; background:rgba(232,154,60,.1); }
-.dm-pace { margin-left:auto; color:#8c7d68; }
-.dm-pace.caution { color:#e89a3c; } .dm-pace.pause { color:#e88c77; }
-.dm-next { display:flex; align-items:center; gap:10px; margin-top:10px; padding:10px 11px; border:1px solid rgba(111,207,127,.24); border-radius:11px; background:linear-gradient(135deg,rgba(111,207,127,.09),rgba(34,28,21,.72)); }
-.dm-next-mark { flex:0 0 auto; color:#79d68a; font:750 9px -apple-system,system-ui,sans-serif; letter-spacing:.65px; }
-.dm-next-copy { flex:1; min-width:0; }
-.dm-next-label { color:#f3ead9; font-size:12px; font-weight:700; }
-.dm-next-why { margin-top:2px; color:#b6a892; font-size:10.5px; line-height:1.35; }
-.dm-next-act { flex:0 0 auto; padding:7px 11px; }
-.dm-outcomes { margin-top:8px; color:#a89a82; font-size:10.5px; line-height:1.4; }
-.dm-outcomes b { color:#cbb89c; }
-.dm-learning { display:block; margin-top:2px; color:#8c7d68; }
-.dm-people-learning { color:#a89a82; }
-.dm-add { display:grid; grid-template-columns:minmax(90px,.55fr) minmax(180px,1.45fr) auto; gap:7px; margin-top:10px; }
-.dm-add .idea-steerin { min-height:34px; box-sizing:border-box; }
-.dm-message { margin-top:7px; color:#e7b277; font-size:11px; }
-.dm-list { padding:0 14px 14px; }
-.dm-suggestions { margin:2px 0 12px; padding:11px 12px; border:1px solid rgba(214,154,92,.15); border-radius:12px; background:rgba(214,154,92,.035); }
-.dm-section-title { color:#f3ead9; font-size:12.5px; font-weight:700; }
-.dm-section-sub { color:#8c7d68; font-size:10.5px; margin:2px 0 6px; }
-.dm-suggestion { display:flex; align-items:center; gap:9px; min-height:42px; border-top:1px solid rgba(214,154,92,.08); }
-.dm-suggestion-main { flex:1; min-width:0; }
-.dm-warm { min-height:21px; padding:2px 7px; }
-.dm-warm.warm { color:#6fcf7f; border-color:rgba(111,207,127,.25); background:rgba(111,207,127,.07); }
-.dm-warm.research { color:#a89a82; }
-.dm-plan { padding:5px 9px; flex:0 0 auto; }
-.dm-empty { border:1px dashed rgba(214,154,92,.2); border-radius:12px; background:rgba(214,154,92,.025); }
-.dm-card { margin:0 0 8px; padding:11px 12px; border:1px solid rgba(214,154,92,.16); border-radius:13px; background:#1b150f; }
-.dm-card.due { border-color:rgba(232,154,60,.38); box-shadow:inset 3px 0 0 rgba(232,154,60,.72); }
-.dm-card-top { display:flex; align-items:center; gap:9px; }
-.dm-ident { flex:1; min-width:0; }
-.dm-stage { flex:0 0 auto; border-radius:999px; padding:3px 8px; background:#221c15; color:#a89a82; font-size:10.5px; font-weight:700; }
-.dm-stage.ready,.dm-stage.active { background:rgba(111,207,127,.08); color:#79d68a; }
-.dm-stage.waiting { background:rgba(232,154,60,.08); color:#e7b277; }
-.dm-stage.won { background:rgba(111,207,127,.14); color:#8bd397; }
-.dm-stage.closed { opacity:.7; }
-.dm-toggle { width:30px; height:30px; border:0; border-radius:8px; background:transparent; color:#8c7d68; cursor:pointer; }
-.dm-toggle:hover { background:#221c15; color:#f3ead9; }
-.dm-evidence { margin-top:8px; color:#b6a892; font-size:11.5px; line-height:1.42; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; white-space:pre-wrap; }
-.dm-card.open .dm-evidence { -webkit-line-clamp:4; }
-.dm-candidate-signal { margin-top:7px; padding:6px 8px; border-radius:8px; background:rgba(111,207,127,.06); color:#8bd397; font-size:10.5px; line-height:1.35; }
-.dm-controls { display:flex; gap:7px; margin-top:11px; }
-.dm-select { flex:0 1 150px; min-width:0; height:34px; box-sizing:border-box; border:1px solid rgba(214,154,92,.22); border-radius:9px; padding:0 9px; background:#221c15; color:#f3ead9; font:600 11.5px -apple-system,system-ui,sans-serif; }
-.dm-product { flex:1 1 220px; }
-.dm-goal { width:100%; box-sizing:border-box; margin-top:8px; padding:9px 10px; resize:vertical; border:1px solid rgba(214,154,92,.2); border-radius:9px; background:#14110d; color:#f3ead9; font:12px/1.45 -apple-system,system-ui,sans-serif; }
-.dm-goal:focus,.dm-select:focus { outline:none; border-color:#e89a3c; box-shadow:0 0 0 2px rgba(232,154,60,.12); }
-.dm-context,.dm-timeline { margin-top:10px; padding:9px 10px; border-radius:10px; background:#221c15; }
-.dm-mini-title { margin-bottom:5px; color:#cbb89c; font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.35px; }
-.dm-context-row { display:flex; align-items:flex-start; gap:8px; padding:5px 0; border-top:1px solid rgba(214,154,92,.08); }
-.dm-context-copy { flex:1; min-width:0; color:#b6a892; font-size:11px; line-height:1.4; white-space:pre-wrap; }
-.dm-remove { flex:0 0 auto; border:0; background:none; color:#8c7d68; cursor:pointer; font-size:16px; }
-.dm-remove:hover { color:#e8a08c; }
-.dm-draft { margin-top:10px; resize:vertical; }
-.dm-warning { margin-top:7px; color:#e89a3c; font-size:11px; line-height:1.4; }
-.dm-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:9px; }
-.dm-actions.compact { margin-top:6px; }
-.dm-secondary { display:flex; align-items:center; flex-wrap:wrap; gap:2px; margin-top:8px; padding-top:7px; border-top:1px solid rgba(214,154,92,.09); }
-.dm-secondary .idea-pin:last-child { margin-left:auto; }
-.dm-capture { margin-top:9px; }
-.dm-touch { display:flex; align-items:flex-start; gap:8px; padding:4px 0; color:#b6a892; font-size:11px; line-height:1.4; border-top:1px solid rgba(214,154,92,.07); white-space:pre-wrap; }
-.dm-touch > span { flex:1; min-width:0; }
-.dm-touch.inbound { color:#c9b99f; }
-.dm-disclosure,.dm-footer { color:#8c7d68; font-size:10.5px; line-height:1.45; }
-.dm-disclosure { margin-top:9px; }
-.dm-footer { padding:12px 4px 2px; text-align:center; }
-.df { margin:0 14px 8px; background:#221c15; border:.5px solid rgba(214,154,92,.18); border-radius:10px;
-      color:#f3ead9; font:inherit; font-size:12.5px; padding:9px 12px; outline:none; flex:0 0 auto; }
-.dl { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; padding:0; } /* basis auto: shows its content, grows into leftover, and shrinks+scrolls (with an open .rel-body) when the dock is full */
-.it { display:flex; flex-direction:column; padding:6px 10px; border-top:.5px solid rgba(214,154,92,.07); }
-.reply-card { border:1px solid transparent; border-radius:13px; background:transparent; transition:background .14s ease,border-color .14s ease,box-shadow .14s ease; }
-.reply-card:hover { background:rgba(214,154,92,.035); }
-.reply-card.open { background:#1b1712; border-color:rgba(214,154,92,.18); box-shadow:0 8px 24px rgba(0,0,0,.18); }
-.reply-card.fresh-hero { margin-bottom:7px; border-color:rgba(214,154,92,.36); background:linear-gradient(145deg,rgba(214,154,92,.12),rgba(27,23,18,.82) 62%); box-shadow:0 10px 28px rgba(0,0,0,.22); }
-.reply-card.inbound-own-post { margin-bottom:5px; border-color:rgba(111,207,127,.34); background:linear-gradient(145deg,rgba(111,207,127,.085),rgba(27,23,18,.72) 68%); box-shadow:inset 3px 0 0 rgba(111,207,127,.72); }
-.reply-inbound-banner { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:7px 10px 0; padding:7px 9px; border:1px solid rgba(111,207,127,.25); border-radius:9px; background:rgba(111,207,127,.09); }
-.reply-inbound-kicker { color:#9be5aa; font-size:10.5px; font-weight:850; letter-spacing:.35px; text-transform:uppercase; }
-.reply-inbound-explain { color:#b9cfb9; font-size:10px; line-height:1.3; text-align:right; }
-.fresh-hero-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 10px 0; }
-.fresh-hero-title { color:#f0b56f; font-size:11.5px; font-weight:800; letter-spacing:.01em; }
-.fresh-hero-sub { margin-top:2px; color:#b6a892; font-size:10px; line-height:1.35; }
-.fresh-hero-band { flex:0 0 auto; padding:4px 7px; border-radius:999px; background:rgba(214,154,92,.18); color:#efbd80; font-size:9.5px; font-weight:750; text-transform:capitalize; white-space:nowrap; }
-.reply-summary { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; padding:9px 10px; }
-.reply-toggle { min-width:0; display:flex; align-items:center; gap:10px; border-radius:9px; cursor:pointer; }
-.reply-toggle:focus-visible,.reply-disclose:focus-visible,.reply-draft-quick:focus-visible { outline:2px solid ${ACCENT}; outline-offset:2px; }
-.reply-copy { min-width:0; flex:1; }
-.reply-id { display:flex; align-items:center; min-width:0; gap:5px; }
-.reply-id .nm { min-width:0; }
-.reply-compact-meta { display:flex; align-items:center; min-width:0; gap:6px; margin-top:4px; color:#8c7d68; font-size:10.5px; white-space:nowrap; }
-.reply-lane { min-width:0; max-width:180px; overflow:hidden; text-overflow:ellipsis; color:#f3ead9; font-weight:700; }
-.reply-strength { flex:0 0 auto; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:750; line-height:1.5; white-space:nowrap; }
-.reply-repeat { flex:0 0 auto; padding:1px 6px; border-radius:999px; color:#f0b66f; background:rgba(232,154,60,.13); font-size:9.5px; font-weight:700; }
-.reply-age { flex:0 0 auto; }
-.reply-compact-text { min-width:0; margin-top:4px; color:#b6a892; font-size:11.5px; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.reply-summary-actions { display:flex; align-items:center; gap:5px; }
-.reply-draft-quick { min-height:34px; padding:0 11px; border:0; border-radius:9px; background:${ACCENT}; color:${INK}; cursor:pointer; font:700 11.5px -apple-system,system-ui,sans-serif; white-space:nowrap; }
-.reply-draft-quick:hover { filter:brightness(1.06); }
-.reply-disclose { display:inline-flex; align-items:center; justify-content:center; width:30px; height:34px; border:0; border-radius:8px; background:transparent; color:#8c7d68; cursor:pointer; font-size:13px; }
-.reply-disclose:hover { background:#282018; color:#f3ead9; }
-.reply-detail { margin:0 10px 9px 56px; padding-top:10px; border-top:1px solid rgba(214,154,92,.10); }
-.reply-post { color:#d8c9b2; font-size:12px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.reply-repeat-warning { margin-top:9px; padding:8px 10px; border-radius:9px; color:#f0b66f; background:rgba(232,154,60,.11); border:1px solid rgba(232,154,60,.28); font-size:11.5px; line-height:1.4; }
-.reply-why-card { margin-top:9px; padding:9px 10px; border-radius:10px; background:#221c15; border:1px solid rgba(214,154,92,.11); }
-.reply-section-label { color:${ACCENT}; font-size:9.5px; font-weight:800; letter-spacing:.7px; text-transform:uppercase; }
-.reply-why-line { display:flex; align-items:flex-start; gap:7px; margin-top:5px; color:#d8c9b2; font-size:11.5px; line-height:1.4; }
-.reply-why-dot { flex:0 0 auto; color:${ACCENT}; }
-.reply-signal-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-top:9px; }
-.reply-signal { padding:7px 8px; border-radius:9px; background:#17130f; border:1px solid rgba(214,154,92,.10); }
-.reply-signal-top { display:flex; justify-content:space-between; gap:4px; color:#8c7d68; font-size:9.5px; }
-.reply-signal-top b { color:#d8c9b2; font-size:10.5px; }
-.reply-signal-track { height:3px; margin-top:6px; overflow:hidden; border-radius:999px; background:#30271e; }
-.reply-signal-fill { display:block; height:100%; border-radius:999px; }
-.reply-evidence { margin-top:7px; color:#8c7d68; font-size:10.5px; line-height:1.4; }
-.reply-detail-actions { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-top:9px; padding-top:8px; border-top:1px solid rgba(214,154,92,.08); }
-.reply-action { min-height:30px; padding:5px 8px; border:0; border-radius:7px; background:transparent; color:#a99a83; cursor:pointer; font:600 11px -apple-system,system-ui,sans-serif; white-space:nowrap; }
-.reply-action:hover { background:#282018; color:#f3ead9; }
-.reply-action.remove { margin-left:auto; color:#9a806e; }
-.top { display:flex; gap:12px; }
-.botacts { display:flex; align-items:center; gap:3px; flex-wrap:wrap; margin-top:8px; padding-top:7px; border-top:.5px solid rgba(214,154,92,.08); }
-.av { width:40px; height:40px; border-radius:50%; object-fit:cover; flex:0 0 auto; background:#221c15; }
-.av.init { display:inline-flex; align-items:center; justify-content:center; font-size:16px; font-weight:600; color:#fff; }
-.reply-avatar-state { position:relative; display:inline-flex; flex:0 0 auto; border-radius:50%; }
-.reply-avatar-state.offpage::after { content:"↗"; position:absolute; right:-2px; bottom:0; display:flex; align-items:center; justify-content:center; width:14px; height:14px; box-sizing:border-box; border:1px solid #14110d; border-radius:50%; background:var(--g-accent); color:var(--g-bg); font:800 8px/1 -apple-system,system-ui,sans-serif; box-shadow:0 1px 4px rgba(0,0,0,.45); }
-.bodywrap { flex:1; min-width:0; display:flex; gap:12px; }
-.main { flex:1; min-width:0; }
-.nm { display:flex; align-items:center; gap:6px; font-weight:600; font-size:14px; }
-.nmt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
-.vf { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px;
-      border-radius:50%; background:#1d9bf0; color:#fff; font-size:9px; }
-.fc { flex:0 0 auto; color:#b6a892; font-weight:500; font-size:12px; white-space:nowrap; }
-.ix { color:#b6a892; font-size:13px; line-height:1.4; margin:7px 0 6px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.why { color:${ACCENT}; font-size:12px; line-height:1.4; display:flex; gap:5px; }
-.why .wst { flex:0 0 auto; } .why b { font-weight:600; }
-.meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:5px; font-size:11.5px; color:#8c7d68; }
-.chip { font-size:10.5px; font-weight:600; padding:2px 9px; border-radius:999px; }
-.srch { flex:0 0 auto; }
-.pfav { width:14px; height:14px; border-radius:3px; flex:0 0 auto; vertical-align:-3px; }
-.pini { display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%;
-        flex:0 0 auto; font-size:9px; font-weight:700; color:#fff; vertical-align:-3px; }
-.rcol { flex:0 0 124px; display:flex; flex-direction:column; }
-.rf { font-size:11px; color:#8c7d68; } .inf { cursor:default; }
-.pct { font-size:17px; font-weight:650; line-height:1.15; margin-top:5px; }
-.vd { font-size:11.5px; font-weight:500; margin-top:1px; }
-.acts { margin-top:12px; }
-.draftb { width:100%; background:${ACCENT}; color:${INK}; border:0; border-radius:9px;
-          font:600 12.5px -apple-system,system-ui,sans-serif; padding:9px 8px; cursor:pointer; }
-.draftb:hover { filter:brightness(1.06); }
-.lk { background:none; border:0; color:#8c7d68; font:500 12px -apple-system,system-ui,sans-serif; padding:6px 9px; border-radius:7px; cursor:pointer; white-space:nowrap; }
-.lk:hover { background:#221c15; color:#cbb89c; } .lk:disabled { opacity:.6; cursor:default; } .lk.skip { margin-left:auto; }
-.foot { padding:13px 14px; text-align:center; border-top:.5px solid rgba(214,154,92,.10); flex:0 0 auto; }
-.foot1 { font-size:12.5px; color:#b6a892; } .foot2 { font-size:11.5px; color:#8c7d68; margin-top:2px; }
-.dhl { display:flex; align-items:center; gap:11px; min-width:0; flex:1 1 auto; }
-.dhgoobi { display:inline-flex; align-items:center; justify-content:center; min-width:36px; min-height:36px; flex:0 0 auto; cursor:pointer; border-radius:10px; }
-.dt { min-width:0; flex:1 1 auto; }
-.gcv { display:block; image-rendering:pixelated; transform-origin:bottom center; }
-.g-bob { animation:g-bob 1.7s ease-in-out infinite; }
-.g-snooze { animation:g-snooze 3.8s ease-in-out infinite; }
-.g-wobble { animation:g-wobble 1.6s ease-in-out infinite; }
-.g-tada { animation:g-tada .9s ease-in-out infinite; }
-.g-trick { animation:g-trick 1.05s ease-in-out infinite; }
-.g-dance { animation:g-dance .9s ease-in-out infinite; }
-.g-slide { animation:g-slide 1.7s ease-in-out infinite; }
-.g-wave { animation:g-wave 1.1s ease-in-out infinite; }
-.g-jump { animation:g-jump .8s ease-in-out infinite; }
-.g-spin { animation:g-spin .9s ease-in-out infinite; }
-.g-flip { animation:g-flip .85s ease-in-out infinite; }
-.g-love { animation:g-love .85s ease-in-out infinite; }
-@keyframes g-trick { 0%{transform:rotate(0) translateY(0) scale(1)} 18%{transform:rotate(-12deg) translateY(-34%) scale(1.06)} 60%{transform:rotate(360deg) translateY(0) scale(1.06)} 80%{transform:rotate(360deg) translateY(-12%) scale(1)} 100%{transform:rotate(360deg) translateY(0) scale(1)} }
-@keyframes g-dance { 0%{transform:translateY(0) rotate(5deg) scale(1.05,.95)} 25%{transform:translateY(-14%) rotate(2deg) scale(.95,1.05)} 50%{transform:translateY(0) rotate(-5deg) scale(1.05,.95)} 75%{transform:translateY(-14%) rotate(-2deg) scale(.95,1.05)} 100%{transform:translateY(0) rotate(5deg) scale(1.05,.95)} }
-@keyframes g-slide { 0%{transform:translateX(-46%) translateY(0)} 25%{transform:translateX(-46%) translateY(-9%)} 50%{transform:translateX(46%) translateY(0)} 75%{transform:translateX(46%) translateY(-9%)} 100%{transform:translateX(-46%) translateY(0)} }
-@keyframes g-wave { 0%,100%{transform:rotate(0) translateY(0)} 15%{transform:rotate(-15deg) translateY(-6%)} 35%{transform:rotate(11deg)} 55%{transform:rotate(-11deg)} 75%{transform:rotate(8deg)} }
-@keyframes g-jump { 0%{transform:translateY(0) scale(1,1)} 15%{transform:translateY(0) scale(1.1,.9)} 35%{transform:translateY(-45%) scale(.94,1.08)} 50%{transform:translateY(-50%) scale(1,1)} 65%{transform:translateY(0) scale(1.1,.9)} 85%,100%{transform:translateY(0) scale(1,1)} }
-@keyframes g-spin { 0%{transform:rotate(0) scale(1)} 50%{transform:rotate(180deg) scale(1.08)} 100%{transform:rotate(360deg) scale(1)} }
-@keyframes g-flip { 0%{transform:translateY(0) rotate(0)} 40%{transform:translateY(-48%) rotate(-180deg)} 70%{transform:translateY(-12%) rotate(-360deg)} 100%{transform:translateY(0) rotate(-360deg)} }
-@keyframes g-love { 0%,100%{transform:translateY(0) scale(1,1) rotate(0)} 25%{transform:translateY(-13%) scale(1.04,.96) rotate(-4deg)} 50%{transform:translateY(0) scale(1.07,.93)} 75%{transform:translateY(-13%) scale(1.04,.96) rotate(4deg)} }
-.g-think { animation:g-think 1.5s ease-in-out infinite; }
-.g-hunt { animation:g-hunt 1.1s ease-in-out infinite; }
-@keyframes g-hunt { 0%{transform:translateX(-7%) translateY(0)} 25%{transform:translateX(-7%) translateY(-9%)} 50%{transform:translateX(7%) translateY(0)} 75%{transform:translateX(7%) translateY(-9%)} 100%{transform:translateX(-7%) translateY(0)} }
-.g-wiggle { animation:g-wiggle .85s ease-in-out infinite; }
-.g-bounce { animation:g-bounce .65s ease-in-out infinite; }
-.g-heartbeat { animation:g-heartbeat 1.3s ease-in-out infinite; }
-.g-float { animation:g-float 3.6s ease-in-out infinite; }
-@keyframes g-think { 0%,100%{transform:translateY(0) scale(1,1)} 50%{transform:translateY(-5%) scale(1.02,1.03)} }
-@keyframes g-wiggle { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(5deg)} }
-@keyframes g-bounce { 0%{transform:translateY(0) scale(1.06,.94)} 30%{transform:translateY(-34%) scale(1,1)} 50%{transform:translateY(0) scale(1.08,.92)} 68%{transform:translateY(-10%) scale(1,1)} 100%{transform:translateY(0) scale(1.06,.94)} }
-@keyframes g-heartbeat { 0%,42%,100%{transform:scale(1)} 10%,30%{transform:scale(1.1)} 20%{transform:scale(1)} }
-@keyframes g-float { 0%{transform:translateY(0) rotate(-2deg)} 50%{transform:translateY(-9%) rotate(2deg)} 100%{transform:translateY(0) rotate(-2deg)} }
-@keyframes g-bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-9%)} }
-@keyframes g-snooze { 0%,100%{transform:scale(1,1) rotate(-3deg)} 50%{transform:scale(1.03,1.06) rotate(3deg)} }
-@keyframes g-wobble { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(5deg)} }
-@keyframes g-tada { 0%,100%{transform:scale(1) rotate(0)} 20%{transform:scale(1.12) rotate(-7deg)} 40%,60%,80%{transform:scale(1.14) rotate(7deg)} 50%,70%{transform:scale(1.14) rotate(-7deg)} }
-.empty { color:#8c7d68; font-size:12.5px; padding:24px 16px; text-align:center; }
-.paused { padding:26px 18px 22px; text-align:center; }
-.pttl { font-weight:600; font-size:14px; color:#cbb89c; }
-.pcopy { font-size:12px; color:#8c7d68; line-height:1.5; margin:7px 0 14px; }
-/* Goobi's in-dock playground — springs open when you tap him */
-.dplay { overflow:hidden; }
-.dpg { padding:8px 14px 16px; }
-.dpg-stage { position:relative; width:100%; box-sizing:border-box; height:128px; border-radius:14px; background:#221c15; border:1px solid rgba(214,154,92,.16); display:flex; align-items:flex-end; justify-content:center; padding-bottom:18px; cursor:pointer; color:inherit; }
-.dpg-shadow { position:absolute; bottom:14px; width:46px; height:9px; background:rgba(0,0,0,.3); border-radius:50%; filter:blur(2px); }
-.dpg-msg { text-align:center; font-size:12.5px; color:#cbb89c; min-height:17px; margin:11px 0 9px; }
-.dpg-meter { height:9px; border-radius:6px; background:#221c15; border:.5px solid rgba(214,154,92,.12); overflow:hidden; }
-.dpg-fill { height:100%; width:0%; background:linear-gradient(90deg,#f4b07e,#f4411f); border-radius:6px; transition:width .4s cubic-bezier(.34,1.56,.64,1); }
-.dpg-lbl { display:flex; justify-content:space-between; font-size:10.5px; color:#8c7d68; margin-top:5px; }
-.dpg-stat { text-align:center; font-size:10.5px; color:#8c7d68; margin-top:9px; }
-.dpg-treats { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:14px; min-height:6px; }
-.dpg-treat { position:relative; overflow:hidden; width:30px; height:30px; border-radius:50%; border:1.5px solid rgba(244,176,126,.55); cursor:pointer; background:radial-gradient(circle at 35% 30%,#f0b07e,#c25e3f); box-shadow:0 1px 3px rgba(0,0,0,.35); transition:transform .1s; }
-.dpg-treat:hover { transform:scale(1.14); }
-.dpg-treat:active { transform:scale(.9); }
-.dpg-av { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
-.dpg-row { display:flex; gap:8px; align-items:center; margin-top:16px; }
-.dpg-hunt { flex:1; border:0; border-radius:10px; padding:10px; font:600 13px inherit; cursor:pointer; background:#3a322a; color:#8c7d68; transition:background .25s,color .25s,box-shadow .25s; }
-.dpg-hunt.ready { background:linear-gradient(90deg,#f4b07e,#f4411f); color:#1a1206; box-shadow:0 4px 14px rgba(244,65,31,.35); animation:dpg-pulse 1.7s ease-in-out infinite; }
-.dpg-hunt:disabled { cursor:default; }
-.dpg-back { border:0; background:none; color:#8c7d68; font:600 13px inherit; cursor:pointer; padding:10px 12px; }
-.dpg-back:hover { color:#cbb89c; }
-.dpg-movelbl { font-size:10.5px; color:#8c7d68; margin-top:16px; }
-.dpg-moves { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
-.dpg-move { border:.5px solid rgba(214,154,92,.25); background:#221c15; color:#cbb89c; border-radius:8px; font:600 10.5px -apple-system,system-ui,sans-serif; padding:5px 8px; cursor:pointer; }
-.dpg-move:hover { background:rgba(214,154,92,.13); color:#f3ead9; }
-@keyframes dpg-pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.03)} }
-/* Meaningful copy never drops below 12px; compact metadata stays at an 11px floor. */
-.mom-label,.mom-coach,.mom-cue,.ins-fact,.ins-learn,.ins-trend,.ins-ar,.ins-meta,.ins-nudge,
-.idea-summary,.idea-trend,.idea-streak,.idea-loadcap,.idea-qfoot,.tg-stand,.tg-track,.tg-sughead,.tg-fresh,.tg-warn,.tg-foot,
-.rf,.meta,.foot2,.ins-foot,.ins-thin,.ins-more,.dpg-lbl,.dpg-stat,.dpg-movelbl { font-size:11px; color:var(--g-subtle); }
-.ideasub,.idea-why,.tg-post,.tg-warn,.tg-foot,.pcopy,.foot1 { color:var(--g-muted); }
-.rel-tab { min-height:34px; border-width:1px; font-size:12px; }
-.idea-quickopen,.idea-pin,.tg-x,.dpg-treat { min-width:32px; min-height:32px; }
-@media (max-width: 480px) {
-  .d,.d.wide { width:calc(100vw - 16px); max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); border-radius:13px; }
-  .dh { padding:12px 12px 8px; align-items:center; }
-  .da { gap:5px; }
-  .discovery { gap:6px; padding:0 10px 8px; }
-  .scanb { display:none; }
-  .modes,.tabs { padding-left:10px; padding-right:10px; overflow-x:auto; }
-  .day-goals { padding-left:10px; padding-right:10px; }
-  .mode,.tab { flex:1 0 auto; min-width:78px; }
-  .rel-tabs { padding:7px 10px; overflow-x:auto; }
-  .rel-tab { flex:1 0 auto; min-width:94px; }
-  .bodywrap { flex-direction:column; gap:7px; }
-  .rcol { flex:0 0 auto; width:100%; flex-direction:row; align-items:center; gap:10px; }
-  .rcol .acts { margin:0 0 0 auto; }
-  .pct { font-size:24px; margin:0; }
-  .it { padding:5px 8px; }
-  .reply-summary { gap:7px; padding:8px; }
-  .reply-detail { margin-left:48px; margin-right:8px; }
-  .reply-draft-quick { padding:0 9px; }
-  .reply-signal-grid { grid-template-columns:1fr; }
-  .idea-compose { margin:2px 10px 10px; padding:12px; }
-  .ideahead-top { align-items:flex-start; gap:8px; }
-  .idea-head-actions .scanb { display:inline-flex; }
-  .dm-add { grid-template-columns:1fr auto; }
-  .dm-why-input { grid-column:1 / -1; grid-row:2; }
-  .dm-add .scanb { display:inline-flex; }
-  .dm-controls { flex-wrap:wrap; }
-  .dm-select { flex:1 1 130px; }
-  .dm-pace { margin-left:0; }
-  .dm-next { align-items:flex-start; flex-wrap:wrap; }
-  .dm-next-act { margin-left:auto; }
-}
-`;
+const DOCK_CSS = dockStyles(ACCENT, INK);
 
 let dockHost: HTMLElement | null = null;
 let dockRoot: ShadowRoot | null = null;
@@ -3639,10 +2977,10 @@ async function polishRoughIdea(): Promise<void> {
     const resp = await send<{ text?: string; error?: string }>({
       type: "POST_IDEA_REWRITE",
       text: seed,
-      steer: "Turn this rough idea into one polished, publish-ready X post in my voice. Preserve my actual point and any concrete details. Make the hook clear and the writing concise. Do not invent facts, numbers, experiences, or claims.",
+      steer: "Turn this rough idea into one complete, natural X post in my voice, under 280 characters. Preserve my actual point and concrete details. Start directly with the useful thought and cut filler. No quotation marks or apostrophes and very few commas. Do not invent facts, numbers, experiences, or claims. Return only the post.",
     });
     if (resp?.error === "no-key") { roughError = "Add your Anthropic key in the Goobi panel to polish this idea."; return; }
-    if (!resp?.text?.trim()) { roughError = resp?.error ? `Couldn't polish it: ${friendlyErr(resp.error)}` : "Couldn't polish that idea. Try adding a little more detail."; return; }
+    if (!resp?.text?.trim()) { roughError = resp?.error === "anthropic-output-truncated" ? "The draft was cut off after a retry. Your idea is safe. Try again or shorten the input." : resp?.error ? `Couldn't polish it: ${friendlyErr(resp.error)}. Your idea is still here.` : "Couldn't polish that idea. Your idea is still here. Try adding a little more detail."; return; }
     const now = Date.now();
     const rec: IdeaRecord = {
       id: newIdeaId(), text: resp.text.trim(), source: "Your rough idea", pattern: "original thought",
@@ -3650,7 +2988,8 @@ async function polishRoughIdea(): Promise<void> {
       band: "Niche", basis: "Your original idea — no reach prediction until it ships.",
       origin: "seed", status: "working", createdAt: now, lastEditedAt: now,
     };
-    ideaQueue = [rec, ...ideaQueue]; roughIdea = ""; persistIdeas();
+    ideaQueue = [rec, ...ideaQueue]; if (roughIdea.trim() === seed) roughIdea = ""; persistIdeas();
+    ideaUndo.set(rec.id, seed); // The original thought remains one click away.
     expandedIdeas.clear(); expandedIdeas.add(rec.id);
   } catch {
     roughError = "Couldn't polish this yet. Your rough idea is still here.";
@@ -3915,7 +3254,7 @@ function renderList(list: HTMLElement) {
       heroCopy.append(heroTitle, heroSub); heroHead.append(heroCopy, band); card.append(heroHead);
     }
     const summary = document.createElement("div"); summary.className = "reply-summary";
-    const summaryToggle = document.createElement("div"); summaryToggle.className = "reply-toggle"; summaryToggle.setAttribute("role", "button"); summaryToggle.tabIndex = 0; summaryToggle.setAttribute("aria-expanded", String(open)); summaryToggle.title = open ? "Collapse reply details" : "Show why Goobi recommends this reply";
+    const summaryToggle = document.createElement("div"); summaryToggle.className = "reply-toggle"; summaryToggle.dataset.focusKey = `reply-details-${o.id}`; summaryToggle.setAttribute("role", "button"); summaryToggle.tabIndex = 0; summaryToggle.setAttribute("aria-expanded", String(open)); summaryToggle.title = open ? "Collapse reply details" : "Show why Goobi recommends this reply";
     summaryToggle.onclick = toggle;
     summaryToggle.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
     const opensPostPage = replyReviewNeedsPage(o.id, o);
@@ -3926,8 +3265,8 @@ function renderList(list: HTMLElement) {
     const avatarState = document.createElement("span"); avatarState.className = "reply-avatar-state" + (opensPostPage ? " offpage" : ""); avatarState.append(avatar);
     if (opensPostPage) {
       avatarState.setAttribute("role", "img");
-      avatarState.setAttribute("aria-label", `Reviewing this reply opens @${o.author}'s post on a separate X page`);
-      avatarState.title = "Review & reply opens this exact post on X because it is not currently in your feed.";
+      avatarState.setAttribute("aria-label", `Starting this challenge opens @${o.author}'s exact post in this tab`);
+      avatarState.title = "Start typing opens this exact post in this tab because it is not currently in your feed.";
     } else avatarState.setAttribute("aria-hidden", "true");
     summaryToggle.append(avatarState);
     const copy = document.createElement("div"); copy.className = "reply-copy";
@@ -3956,8 +3295,8 @@ function renderList(list: HTMLElement) {
     copy.append(compactMeta, excerpt); summaryToggle.append(copy);
 
     const quick = document.createElement("div"); quick.className = "reply-summary-actions";
-    const draft = document.createElement("button"); draft.className = "reply-draft-quick"; draft.textContent = o.isReplyToOwnPost ? "Reply back" : "Draft"; draft.title = o.isReplyToOwnPost ? `Draft a reply to @${o.author}'s comment on your post` : `Draft a ${catLabel(o.category).toLowerCase()} reply in your voice`; draft.onclick = draftNow;
-    const disclose = document.createElement("button"); disclose.className = "reply-disclose"; disclose.textContent = open ? "▴" : "▾"; disclose.setAttribute("aria-label", open ? "Collapse reply details" : "Expand reply details"); disclose.setAttribute("aria-expanded", String(open)); disclose.onclick = toggle;
+    const draft = document.createElement("button"); draft.className = "reply-draft-quick"; draft.dataset.focusKey = `reply-draft-${o.id}`; draft.textContent = o.isReplyToOwnPost ? "Reply back" : "Draft"; draft.title = o.isReplyToOwnPost ? `Draft a reply to @${o.author}'s comment on your post` : `Draft a ${catLabel(o.category).toLowerCase()} reply in your voice`; draft.onclick = draftNow;
+    const disclose = document.createElement("button"); disclose.className = "reply-disclose"; disclose.dataset.focusKey = `reply-disclose-${o.id}`; disclose.textContent = open ? "▴" : "▾"; disclose.setAttribute("aria-label", open ? "Collapse reply details" : "Expand reply details"); disclose.setAttribute("aria-expanded", String(open)); disclose.onclick = toggle;
     quick.append(draft, disclose); summary.append(summaryToggle, quick); card.append(summary);
 
     if (open) {
@@ -5126,18 +4465,24 @@ async function rewriteIdea(rec: IdeaRecord, steer: string): Promise<void> {
   if (ideaBusy.has(rec.id) || !steer.trim()) return;
   ideaBusy.add(rec.id); goobiDrafting = true; refreshGoobi(); renderDock();
   const prior = rec.text;
-  const resp = await send<{ text?: string; error?: string }>({ type: "POST_IDEA_REWRITE", text: rec.text, steer: steer.trim(), source: rec.src?.text, pattern: rec.pattern });
-  ideaBusy.delete(rec.id); goobiDrafting = false; refreshGoobi();
-  if (resp?.text) { ideaUndo.set(rec.id, prior); rec.text = resp.text; rec.grade = undefined; rec.lastEditedAt = Date.now(); persistIdeas(); } // clear the now-stale grade (its call-out described the old text)
-  else toast(resp?.error === "no-key" ? "Add your Anthropic key to rewrite ideas." : "Rewrite failed — try again.");
-  renderDock();
+  try {
+    const resp = await send<{ text?: string; error?: string }>({ type: "POST_IDEA_REWRITE", text: prior, steer: steer.trim(), source: rec.src?.text, pattern: rec.pattern });
+    // Do not overwrite edits, a removed draft, or a post marked as shipped while waiting.
+    if (!ideaQueue.includes(rec) || rec.text !== prior || rec.status !== "working") return;
+    if (resp?.text?.trim()) { ideaUndo.set(rec.id, prior); rec.text = resp.text.trim(); rec.grade = undefined; rec.lastEditedAt = Date.now(); persistIdeas(); }
+    else toast(resp?.error === "no-key" ? "Add your Anthropic key to rewrite ideas." : `Rewrite failed: ${friendlyErr(resp?.error || "bad-output")}. Your draft is unchanged.`);
+  } catch {
+    toast("Rewrite could not finish. Your draft is unchanged. Try again.");
+  } finally {
+    ideaBusy.delete(rec.id); goobiDrafting = false; refreshGoobi(); renderDock();
+  }
 }
 
 /** The quick-shape row: steer chips + a free nudge + undo. */
 function steerRow(rec: IdeaRecord): HTMLElement {
   const wrap = document.createElement("div"); wrap.className = "idea-steer";
   if (ideaBusy.has(rec.id)) { const b = document.createElement("div"); b.className = "idea-steerbusy"; b.textContent = "✨ Goobi's rewriting this one…"; wrap.append(b); return wrap; }
-  const CHIPS: [string, string][] = [["Punchier", "punchier, sharper hook"], ["Shorter", "shorter and tighter"], ["+ number", "add a specific number or concrete detail"], ["More me", "more in my own voice, less generic"]];
+  const CHIPS: [string, string][] = [["Punchier", "punchier, sharper opening without exaggerating"], ["Shorter", "shorter and tighter while preserving the point"], ["More concrete", "Make the point more concrete using only details already supplied. Never invent a number, result, or personal experience."], ["More me", "more in my own voice, less generic"]];
   for (const [label, steer] of CHIPS) { const b = document.createElement("button"); b.className = "idea-chip"; b.textContent = label; b.onclick = () => void rewriteIdea(rec, steer); wrap.append(b); }
   if (ideaUndo.has(rec.id)) { const u = document.createElement("button"); u.className = "idea-chip idea-undo"; u.textContent = "↶ Undo"; u.title = "Revert the last rewrite"; u.onclick = () => { const p = ideaUndo.get(rec.id); if (p != null) { rec.text = p; ideaUndo.delete(rec.id); rec.lastEditedAt = Date.now(); persistIdeas(); renderDock(); } }; wrap.append(u); }
   const inp = document.createElement("input"); inp.className = "idea-steerin"; inp.type = "text"; inp.placeholder = "or nudge it…";
@@ -6366,7 +5711,7 @@ function buildTargets(): HTMLElement {
         const warn = replyQualityWarning(draft); if (warn) { const w = document.createElement("div"); w.className = "tg-warn"; w.textContent = warn; c.append(w); }
         const row = document.createElement("div"); row.className = "idea-actions";
         const visiblePost = !replyReviewNeedsPage(post.id, opps.get(post.id));
-        const handoff = document.createElement("button"); handoff.className = "idea-open"; handoff.textContent = visiblePost ? "Copy & scroll to post" : "Copy & open exact post ↗";
+        const handoff = document.createElement("button"); handoff.className = "idea-open"; handoff.textContent = visiblePost ? "Start typing challenge" : "Open post & start typing ↗";
         handoff.onclick = () => {
           const liveDraft = targetDrafts.get(tg.handle) || "";
           const sharedOpp = opps.get(post.id);
@@ -6376,8 +5721,8 @@ function buildTargets(): HTMLElement {
         };
         row.append(handoff); c.append(row);
         const foot = document.createElement("div"); foot.className = "tg-foot"; foot.textContent = visiblePost
-          ? "Goobi copies the draft and scrolls to the post. You click X's Reply button, paste, review, and post manually."
-          : "Goobi copies the draft and opens the exact post. You click Reply, paste, review, and post manually, then confirm it in Goobi.";
+          ? "Edit the draft until it sounds like you. Then type it into X with Goobi’s guide."
+          : "Open the exact post in this tab and type your reply with Goobi’s guide. Review and post on X.";
         c.append(foot);
       }
     }
@@ -6864,14 +6209,13 @@ function buildGrowth(): HTMLElement {
 }
 
 function renderDock() {
-  if (!enabled || invalidated) return;
+  if (!enabled || invalidated || isOverlayResizing()) return;
   if (dockPlayOpen && dockRoot?.querySelector(".dplay")) return; // playground is live — ambient re-renders must not tear it down under the user
   const root = ensureDock();
-  // Preserve the reply-list scroll across the full rebuild (ambient renders — reach completions,
-  // timers, cross-tab syncs — otherwise snap it back to the top). Restored in a microtask, after
-  // this synchronous rebuild appends the new list, before paint (no flicker). No-op on the pill.
-  const prevScroll = (root.querySelector(".dl") as HTMLElement | null)?.scrollTop ?? 0;
-  if (prevScroll > 0) queueMicrotask(() => { if (!invalidated) { const dl = root.querySelector(".dl") as HTMLElement | null; if (dl) dl.scrollTop = prevScroll; } });
+  // Keep keyboard focus and both scrolling surfaces stable through ambient updates.
+  // Restore after the synchronous rebuild, before paint. No-op on a dismissed overlay.
+  const restoreView = rememberOverlayView(root);
+  queueMicrotask(() => { if (!invalidated) restoreView(); });
   goobiDockHandle?.destroy(); goobiDockHandle = null; // stop the previous header Goobi before we rebuild (replaceChildren only detaches it)
   stopIdeasGoobi(); // the ideas-loading dancer (re-mounted below if still loading)
   root.replaceChildren();
@@ -6938,7 +6282,7 @@ function renderDock() {
   cnt.textContent = today > 0
     ? `${verifiedToday.confirmed} verified${verifiedToday.pending ? ` · ${verifiedToday.pending} pending` : ""}`
     : "0 today";
-  cnt.title = `${verifiedToday.confirmed} actual ${verifiedToday.confirmed === 1 ? "reply" : "replies"} matched through RapidAPI or manually confirmed today.${verifiedToday.pending ? ` ${verifiedToday.pending} older unverified ${verifiedToday.pending === 1 ? "record is" : "records are"} still awaiting a match.` : ""} Copied drafts do not count until manually confirmed.`;
+  cnt.title = `${verifiedToday.confirmed} actual ${verifiedToday.confirmed === 1 ? "reply" : "replies"} matched through RapidAPI or manually confirmed today.${verifiedToday.pending ? ` ${verifiedToday.pending} older unverified ${verifiedToday.pending === 1 ? "record is" : "records are"} still awaiting a match.` : ""} Typing challenges do not count as replies until you confirm posting.`;
   // Live pace chip — surfaces the account-safety status in the moment you're replying.
   const stt = currentReplyPace(now);
   const rhh = stt.repliesThisHour;
@@ -6985,7 +6329,7 @@ function renderDock() {
   const dhl = document.createElement("div"); dhl.className = "dhl"; dhl.append(gh, t); // Goobi sits left of the title
 
   const acts = document.createElement("div"); acts.className = "da";
-  const kb = document.createElement("button"); kb.className = "iconb more"; kb.textContent = "More tools"; kb.title = "More tools and settings"; kb.setAttribute("aria-label", "More tools and actions"); kb.setAttribute("aria-expanded", String(kebabOpen)); kb.setAttribute("aria-controls", "goobi-more-tools");
+  const kb = document.createElement("button"); kb.className = "iconb more"; kb.dataset.focusKey = "more-tools"; kb.textContent = "More tools"; kb.title = "More tools and settings"; kb.setAttribute("aria-label", "More tools and actions"); kb.setAttribute("aria-expanded", String(kebabOpen)); kb.setAttribute("aria-controls", "goobi-more-tools");
   kb.onclick = () => { kebabOpen = !kebabOpen; renderDock(); if (kebabOpen) queueMicrotask(() => root.querySelector<HTMLButtonElement>(".kitem:not(:disabled)")?.focus()); };
   acts.append(kb);
   const x = document.createElement("button"); x.className = "iconb"; x.textContent = "–"; x.title = "Minimize"; x.setAttribute("aria-label", "Minimize the dock"); // collapses to the launcher pill — it minimizes, it doesn't close
@@ -6995,11 +6339,15 @@ function renderDock() {
   d.append(h);
 
   if (!paused && !dockPlayOpen && dockView === "replies") {
-    const discovery = document.createElement("div"); discovery.className = "discovery"; discovery.setAttribute("aria-label", "Find reply opportunities");
-    const find = document.createElement("button"); find.className = "findb"; find.textContent = "↻ Scan this page";
+    const discovery = document.createElement("div"); discovery.className = "discovery";
+    const quickActions = document.createElement("div"); quickActions.className = "quick-actions"; quickActions.setAttribute("role", "group"); quickActions.setAttribute("aria-label", "Reply queue actions");
+    const find = document.createElement("button"); find.className = "quick-action rescan"; find.textContent = "↻ Rescan"; find.dataset.focusKey = "rescan-page";
     find.title = "Find worthwhile replies among the posts on this page. No X-data API key needed.";
+    find.setAttribute("aria-label", "Rescan this page for reply spots");
     find.onclick = () => rescan();
-    discovery.append(find);
+    const clear = document.createElement("button"); clear.className = "quick-action clear"; clear.textContent = "Clear queue"; clear.dataset.focusKey = "clear-reply-queue";
+    clear.title = "Remove the current reply spots from your queue"; clear.disabled = n === 0; clear.onclick = clearReplyQueue;
+    quickActions.append(find, clear); discovery.append(quickActions);
     if (lastFreshReachRun) {
       const receipt = document.createElement("details"); receipt.className = "fresh-receipt";
       const lead = document.createElement("summary"); lead.textContent = lastFreshReachRun.state === "searching" ? "Fresh reach search in progress" : lastFreshReachRun.state === "failed" ? "Fresh reach search paused · details" : `Fresh reach · ${lastFreshReachRun.added} recommended · details`;
@@ -7146,7 +6494,7 @@ function renderDock() {
     const menu = document.createElement("div"); menu.className = "kmenu"; menu.id = "goobi-more-tools"; menu.setAttribute("role", "region"); menu.setAttribute("aria-label", "More tools");
     menu.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); kebabOpen = false; renderDock(); root.querySelector<HTMLButtonElement>(".iconb.more")?.focus(); } };
     const item = (label: string, fn: () => void, disabled = false) => {
-      const b = document.createElement("button"); b.className = "kitem"; b.textContent = label; b.disabled = disabled;
+      const b = document.createElement("button"); b.className = "kitem"; b.dataset.focusKey = `tool-${label}`; b.textContent = label; b.disabled = disabled;
       b.onclick = () => { kebabOpen = false; renderDock(); fn(); };
       menu.append(b);
     };
@@ -7162,9 +6510,10 @@ function renderDock() {
     item("Fresh reach", () => void findSpots("fresh-reach"), paused || findingSpots || !xNiche.trim() || !myFollowers);
     section("Controls");
     item(paused ? "▶ Resume" : "⏸ Pause", () => setPaused(!paused));
+    item("Reset panel layout", resetOverlayLayout);
     item("Settings", () => { void send({ type: "OPEN_SIDE_PANEL" }); });
     if (dockView === "replies" && (stt.repliesThisHour > 0 || stt.resetAt)) item("↺ Reset local pace meter", resetReplyPace);
-    if (n) item("🗑 Clear all", () => { opps.clear(); toast("Cleared all reply spots."); renderDock(); });
+    if (n) item("Clear reply queue", clearReplyQueue);
     d.append(back, menu);
   }
 
@@ -7175,7 +6524,7 @@ function renderDock() {
     const rb = document.createElement("button"); rb.className = "draftb"; rb.style.width = "auto"; rb.style.padding = "9px 22px"; rb.textContent = "Resume"; rb.onclick = () => setPaused(false);
     p.append(pt, pp, rb);
     d.append(p);
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood("sleeping"); // resting while paused
     return;
   }
@@ -7184,7 +6533,7 @@ function renderDock() {
   if (dockPlayOpen) {
     const play = buildPlay();
     d.append(play);
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     const stage = play.querySelector<HTMLElement>(".dpg-stage");
     if (stage) { goobiPlayHandle?.destroy(); goobiPlayHandle = mountGoobi(stage, { cell: 4, playful: true }); goobiPlayHandle.setMood(playReady() ? "cheer" : "idle"); }
@@ -7194,34 +6543,34 @@ function renderDock() {
 
   if (dockView === "growth") {
     d.append(buildGrowth());
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
   }
 
   if (dockView === "comments") {
     d.append(buildComments());
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
   }
 
   if (dockView === "ideas") {
     d.append(buildIdeas());
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     mountIdeasGoobi(); // dance while ideas generate (after the dock is in the DOM)
     return;
   }
   if (dockView === "targets") {
     d.append(buildTargets());
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
   }
   if (dockView === "dms") {
     d.append(buildDms());
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
   }
@@ -7229,7 +6578,7 @@ function renderDock() {
   // Relationship drill-in replaces the queue and its tools instead of competing with them.
   if (relationshipsOpen) {
     renderRelationshipTabs(d);
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
   }
@@ -7273,7 +6622,7 @@ function renderDock() {
     foot.append(f1, f2); d.append(foot);
   }
 
-  root.appendChild(d);
+  root.appendChild(overlayFrame(d, "dock"));
   renderList(list);
   goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood); // Goobi lives at the top, mood-driven
 }
@@ -7310,6 +6659,7 @@ function installDebugHook(): void {
 /* ---------- boot + SPA route handling ---------- */
 
 async function boot() {
+  await loadOverlaySizes();
   let xDataConsent = (await getLocal(CONFIG.X_DATA_CONSENT_KEY)) === "v1";
   let hasAnthropicKey = Boolean(await getLocal(CONFIG.ANTHROPIC_KEY_KEY));
   let requestedOn = (await getLocal(CONFIG.X_COPILOT_KEY)) !== false;
@@ -7406,6 +6756,11 @@ async function boot() {
     if (changes[CONFIG.X_DATA_CONSENT_KEY]) xDataConsent = changes[CONFIG.X_DATA_CONSENT_KEY].newValue === "v1";
     if (changes[CONFIG.ANTHROPIC_KEY_KEY]) hasAnthropicKey = typeof changes[CONFIG.ANTHROPIC_KEY_KEY].newValue === "string" && !!changes[CONFIG.ANTHROPIC_KEY_KEY].newValue.trim();
     if (changes[CONFIG.X_COPILOT_KEY]) requestedOn = changes[CONFIG.X_COPILOT_KEY].newValue === undefined || changes[CONFIG.X_COPILOT_KEY].newValue === true;
+    if (pendingManualReply && (changes[CONFIG.X_MY_HANDLE_KEY]
+      || (changes[CONFIG.X_PAUSED_KEY] && changes[CONFIG.X_PAUSED_KEY].newValue === true)
+      || (changes[CONFIG.X_DATA_CONSENT_KEY] && !xDataConsent)
+      || (changes[CONFIG.ANTHROPIC_KEY_KEY] && !hasAnthropicKey)
+      || (changes[CONFIG.X_COPILOT_KEY] && !requestedOn))) cancelPendingManualReply();
     if (changes[CONFIG.X_DATA_CONSENT_KEY] || changes[CONFIG.ANTHROPIC_KEY_KEY] || changes[CONFIG.X_COPILOT_KEY]) {
       enabled = canUseXBroker(xDataConsent ? "v1" : undefined, requestedOn, hasAnthropicKey ? "configured" : "");
       resetFeedScores(); dismissPanel(); targetDrafts.clear();
@@ -7552,6 +6907,8 @@ async function boot() {
     requestScan();
     renderDock();
   }, 700);
+
+  await restoreReplyTypingSession();
 
   checkDueReminders(); // anything already due on load toasts once now (the SW badge is separate)
   remindPoll = setInterval(checkDueReminders, 30_000);

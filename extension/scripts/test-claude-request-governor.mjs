@@ -155,6 +155,35 @@ for (const [reason, expected] of [["max_tokens", /anthropic-output-truncated/], 
   await assert.rejects(api.scorePosts([{ ...post, i: 0 }], "software"), /anthropic-output-truncated/);
 }
 
+// Post polishing retries a cut-off output once, without ever accepting partial text.
+{
+  const requests = [];
+  const api = client(async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return requests.length === 1 ? response("INCOMPLETE PRIVATE FRAGMENT", "max_tokens") : response(goodText);
+  });
+  assert.equal(await api.generatePostIdeaRewrite("My original thought", "make it concise", "casual"), goodText);
+  assert.deepEqual(requests.map(r => r.max_tokens), [1024, 2048]);
+  assert(requests[1].messages[0].content.includes("My original thought"));
+  assert(!requests[1].messages[0].content.includes("INCOMPLETE PRIVATE FRAGMENT"), "retry starts from the seed, never the cut-off output");
+}
+{
+  let calls = 0;
+  const api = client(async () => { calls++; return response("partial", "max_tokens"); });
+  await assert.rejects(api.generatePostIdeaRewrite("Original", "shorter", "casual"), /anthropic-output-truncated/);
+  assert.equal(calls, 2, "recovery is bounded to one retry");
+}
+for (const reason of ["refusal", "pause_turn"]) {
+  let calls = 0;
+  const api = client(async () => { calls++; return response("unusable", reason); });
+  await assert.rejects(api.generatePostIdeaRewrite("Original", "shorter", "casual"));
+  assert.equal(calls, 1, "non-truncation failures are not retried");
+}
+{
+  const api = client(async () => { throw new Error("must not call provider"); });
+  await assert.rejects(api.generatePostIdeaRewrite("   ", "shorter", "casual"), /empty-post-idea/);
+}
+
 // Provider errors establish cooldown without leaking raw body text or retrying.
 for (const status of [429, 529]) {
   let calls = 0;

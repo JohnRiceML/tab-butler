@@ -36,7 +36,8 @@ function fixture() {
     xDataConsent: true, hasAnthropicKey: true, requestedOn: true,
     contextOK: () => true, account: "me", getSelf: () => context.account,
     pendingManualReply: null, lastDraft: null, draftOppId: null, draftOppAuthor: "", xProducts: [], goobiDrafting: false,
-    panelRoot: null, panelHost: null, panelReturnFocus: null,
+    panelRoot: null, panelHost: null, panelReturnFocus: null, stopReplyTyping: () => {},
+    cancelPendingManualReply: () => { context.pendingManualReply = undefined; context.typingCancelled = true; },
     opps: new Map(), targetPosts: new Map(), targetDrafts: new Map(), targetBusy: new Set(), targetStore: { targets: [] },
     seen: new Map(), dockPlayOpen: false, noKeyNotified: false,
     X_PAYLOAD_LIMITS: { text: 400, context: 320, product: 16000, steer: 500, reason: 120 },
@@ -123,3 +124,17 @@ for (const beforeScore of [true, false]) {
   assert.equal(f.context.targetDrafts.get("builder"), "A user-reviewed response");
 }
 console.log("✓ X draft lifecycle: newest-request ownership, pause/resume, consent/key/voice changes, close/account changes, target post identity passed");
+
+// Stopping the copilot also ends native text observation, even during a pending guide.
+for (const retire of [
+  f => f.api.setPaused(true),
+  f => f.api.storageChanged({ [CONFIG.X_PAUSED_KEY]: { newValue: true } }, "local"),
+  f => f.api.storageChanged({ [CONFIG.X_DATA_CONSENT_KEY]: { newValue: undefined } }, "local"),
+  f => f.api.storageChanged({ [CONFIG.X_COPILOT_KEY]: { newValue: false } }, "local"),
+  f => f.api.storageChanged({ [CONFIG.ANTHROPIC_KEY_KEY]: { newValue: "" } }, "local"),
+]) {
+  const f = fixture(); f.context.pendingManualReply = { text: "My guide" }; retire(f);
+  assert.equal(f.context.pendingManualReply, undefined);
+  assert.equal(f.context.typingCancelled, true);
+}
+console.log("✓ pending typing guides end when paused, disabled, or consent/key is removed");

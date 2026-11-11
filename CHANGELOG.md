@@ -4,6 +4,49 @@ Notable changes + the phase-transition record. The day-to-day lives in git histo
 
 ## Unreleased
 
+- **Native X typing tracking:** connects reply dialogs that omit the post permalink
+  by following the user's Reply click and matching the displayed source. Tracking
+  also recovers when X focuses the editor before its reply context has loaded, and
+  ignores the empty editor's placeholder newline so fresh attempts earn completion.
+
+- **X reply typing challenge:** edit a draft, choose Start typing, and type directly
+  into X's native reply box with highlighted reference characters, matched/total
+  progress, and current match percentage. No speed target; personal edits stay welcome.
+  Off-page replies open the exact status in the same tab and restore a per-tab,
+  account-bound reference from session storage for up to 30 minutes. Posting and
+  Mark as posted remain manual and separate from challenge completion. Goobi never
+  fills or submits the composer; manual typing is not a guarantee against X flags.
+  LinkedIn and DMs keep their existing copy flows.
+
+- **Movable X panels:** drag each panel's header to place it anywhere within the
+  window. Positions are remembered independently and stay visible after resizing
+  the window. Focus a header and use arrow keys to move it; double-click or Enter
+  restores its corner. More tools → Reset panel layout restores both sizes and positions.
+
+- **Compact reply toolbar:** Rescan and Clear queue sit together below Goobi instead
+  of a full-width scan button. Clear queue is disabled when there are no reply spots.
+
+- **Reliable post polishing:** more output headroom and one bounded retry for cut-off
+  generations. Original ideas survive errors and can be restored with Undo after
+  polishing. Late rewrites cannot overwrite edits or shipped/removed drafts. Post
+  rewrites default to one natural tweet under 280 characters using supplied details.
+
+- **Super short X replies by default:** one natural sentence or fragment, usually
+  3–12 words and 40–90 characters. Draft instructions avoid quotation marks and
+  apostrophes, prefer no commas, and keep longer historical voice samples from
+  overriding the default. An explicit longer rewrite request still works.
+
+- **X interface polish:** warm inset reply cards, quieter navigation, clearer composer
+  actions, and panel-sized menus. Keyboard focus and scroll positions survive dock
+  updates. Clipboard failures now correctly ask you to copy the draft manually.
+
+- **Compact, resizable X panels:** the reply dock and draft panel start smaller and
+  remember independent widths and heights locally. Drag each upper corner grip;
+  arrow keys also resize, and double-click or Enter resets that panel. More tools
+  includes Reset panel sizes. Panels stay within the window and scroll at small sizes.
+  Layouts adapt to each panel's width: compact headers, two-line reply previews,
+  and a full-width draft confirmation with secondary actions below it.
+
 - **Guided first-run X onboarding:** fresh installs open a resumable welcome guide
   for provider choice, explicit data consent, keys, focus, and a first-reply walkthrough.
   Jev analysis + Claude drafting is recommended, with a Claude-only path. Scanning

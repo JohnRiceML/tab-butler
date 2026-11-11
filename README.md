@@ -4,7 +4,7 @@ A draft-only **X/Twitter reply and LinkedIn comment copilot** with a cute pixel 
 local-first **tab manager** it grew out of. The recommended setup uses **Jev to find
 conversations and Claude to draft replies**, with your own API keys.
 
-Start with one loop: browse X, choose a reply spot, draft, then copy and post yourself.
+Start with one loop: browse X, choose a reply spot, draft, then type and post yourself.
 Replies and Comments are the main views; search, post ideas, DMs, and growth tools
 remain available from **More tools**. No RapidAPI key is needed for the basic feed flow.
 
@@ -31,10 +31,12 @@ A public, standalone version of that algorithm read — how X's For You ranking 
 - **Brings warm comments to the top** — a first-class Comments queue prioritizes
   recent people who replied to or mentioned you, with reply-history matching and
   a manual done control. Cold Target discovery stays available one level down.
-- **Drafts in *your* voice** — one click; steer it ("punchier, ask a question") and
-  regenerate. Goobi copies the draft but never clicks X's Reply control or writes into
-  the composer. For off-page results it opens the exact status page; you click Reply,
-  paste, review, and post manually.
+- **Turns X replies into a typing challenge** — draft in *your* voice, edit or
+  regenerate, then choose **Start typing**. Click X's Reply control and type into
+  its native composer while Goobi highlights the reference and shows matched
+  characters and current match percentage. Take your time and personalize freely.
+  Off-page results open the exact status in the same tab. You review, post, and
+  mark it posted yourself; completing the challenge never counts as posting.
 - **Builds a Fresh Reach account radar** — every hunt rotates through focused and broad X-data
   searches, remembers promising accounts for 30 days, and scans a diverse bounded slice
   of practical and massive accounts for new originals. Massive accounts can enter the
@@ -62,9 +64,9 @@ A public, standalone version of that algorithm read — how X's For You ranking 
 - **Runs account-level growth tests** — a Growth workspace holds one 14-day
   profile/post/reply strategy, compares it with the prior window, and tells you when
   to double down, tighten the execution, or try a new reason to follow.
-- **Keeps your account safer** — volume / repeat-author / duplicate guards plus
-  a copy-only reply handoff. There is no auto-like, auto-click, composer insertion,
-  or auto-submit path.
+- **Keeps reply activity deliberate** — volume / repeat-author / duplicate guards
+  support a manual typing and posting flow. Goobi never clicks Reply, inserts text,
+  or submits for you. Manual typing does not guarantee X will not flag a reply.
 - **Goobi, the pet** — a pixel blob that mirrors your real activity (hunting,
   thinking, sleeping) and a playground where you feed him the replies you sent.
 - **Tab manager (the origin)** — auto-groups tabs by domain, safely archives idle
@@ -122,7 +124,8 @@ To install the verified build:
    close setup; **Conversations → Guided X setup** reopens it any time.
 7. Review the first-reply walkthrough and choose **Enable Goobi + open X**. Browse
    a few posts, open Goobi, and use **Scan this page** to refresh reply spots. Request
-   a draft and copy it for manual posting. LinkedIn can be enabled separately.
+   a draft, choose **Start typing**, and type into X's reply box before reviewing and
+   posting yourself. LinkedIn can be enabled separately and keeps its copy flow.
 
 See [the first-run guide](docs/flows/x-onboarding.md) for setup, resumption, and the
 first-reply checklist. Keys are saved locally; setup does not make paid test calls.
@@ -188,6 +191,8 @@ Local-first + BYO-key, but the two surfaces differ:
   a reply. Author handles also go to the Twttr (RapidAPI) provider for follower
   counts. Your saved SOUL.md is sent only when you explicitly request a reply draft,
   Post ideas, or an idea rewrite; it is not sent for ambient scoring or DMs.
+  An off-page typing reference stays in per-tab Chrome session storage for up to
+  30 minutes and restores only for the same account and exact target post.
 - **LinkedIn copilot** sends feed post text visible to you, displayed author names, bounded visible headline/person-or-company/connection-label context, your user-written LinkedIn comment thesis, and shared focus when set to Claude for enabled ambient scoring. It does not fetch profiles. The selected post plus the same thesis/author context, shared focus when set, shared and
   LinkedIn-specific voice, SOUL.md, its fit guidance, steer, and any transient Real detail are sent only
   when you request a comment draft; redrafting also sends your edited draft. Real detail is not stored.

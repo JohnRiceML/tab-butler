@@ -28,6 +28,10 @@ export const CONFIG = {
   JEV_REVIEW_LOG_KEY: "jevReviewLog", // bounded metadata only; no post/draft/profile text
   X_COPILOT_KEY: "xCopilotEnabled", // X reply copilot on/off (on only after versioned consent)
   X_ONBOARDING_KEY: "xOnboarding", // versioned setup progress only; credentials use their existing keys
+  X_DOCK_SIZE_KEY: "xDockSize", // independent local overlay size preferences
+  X_DRAFT_SIZE_KEY: "xDraftSize",
+  X_DOCK_POSITION_KEY: "xDockPosition",
+  X_DRAFT_POSITION_KEY: "xDraftPosition",
   X_DATA_CONSENT_KEY: "xDataConsentV1", // explicit disclosure acceptance before X content can be sent to Claude
   X_PAUSED_KEY: "xPaused", // temporary pause — halts scanning/surfacing/API + the on-page actions until resumed
   X_NICHE_KEY: "xNiche", // what posts are worth replying to

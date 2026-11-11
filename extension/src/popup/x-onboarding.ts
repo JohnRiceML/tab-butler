@@ -47,7 +47,7 @@ export function renderXOnboarding(store: OnboardingStore): string {
   } else {
     body = `<p class="onboarding-intro">Your setup is saved. ${jev ? "Jev will find the conversations; Claude will help with the words." : "Claude will find the conversations and help with the words."}</p>
       <div class="onboarding-recap"><span class="field-hint">Your focus</span><p>${esc(store[CONFIG.X_NICHE_KEY])}</p></div>
-      <ol class="onboarding-walkthrough"><li><b>Open your X feed.</b><span>Sign in if needed, then scroll to let Goobi find relevant conversations.</span></li><li><b>Choose a post and request a draft.</b><span>Open Goobi's dock, pick a suggestion, and click Draft.</span></li><li><b>Make it yours, then post.</b><span>Review the wording and facts. Copy the reply, paste it into X, and post when you're happy with it.</span></li></ol>
+      <ol class="onboarding-walkthrough"><li><b>Open your X feed.</b><span>Sign in if needed, then scroll to let Goobi find relevant conversations.</span></li><li><b>Choose a post and request a draft.</b><span>Open Goobi's dock, pick a suggestion, and click Draft.</span></li><li><b>Make it yours, then type.</b><span>Edit the draft and choose Start typing. Click Reply in X and type into its box with Goobi's reference. Take your time, review, post, then mark it posted in Goobi.</span></li></ol>
       <p class="field-hint">Enabling starts paid provider usage when X content is analyzed. Your first request checks provider access; setup has made no test calls.</p>
       <button class="btn primary onboarding-next" data-action="x-onboarding-finish">Enable Goobi + open X</button>`;
   }

@@ -62,7 +62,8 @@ ok(!ideas.includes("private-marker"), "ideas guidance contains no source-row tex
 eq(mod.postingModelIdeasGuidance(model, "wrongowner"), "", "ideas ignore another owner's model");
 const community = mod.postingModelCommunityGuidance(model, "testowner");
 ok(/101-180 characters/.test(community), "Community Spark receives the learned reply band");
-ok(/never pad/.test(community) && /correlation only/i.test(community), "reply guidance prevents causal or length-padding misuse");
+ok(/never pad/i.test(community) && /correlation only/i.test(community), "reply guidance prevents causal or length-padding misuse");
+ok(/keep the super short reply default/.test(community), "historical reply bands cannot override the short default");
 
 assertions++; assert.throws(() => mod.buildPersonalPostingModel("Date,Post text\n2026-01-01,hello", "testowner"), /Missing:/, "wrong exports fail with missing-header detail");
 assertions++; assert.throws(() => mod.buildPersonalPostingModel(csv, ""), /Set and save/, "imports require an owner handle");

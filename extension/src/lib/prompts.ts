@@ -99,10 +99,15 @@ NEVER: generic praise ("great post", "so true", "love this"), hashtags, or emoji
 Never be aggressive, hostile, or combative, even when disagreeing — X deboosts aggressive replies regardless of engagement. Be sharp but civil.
 
 You may be given details about the user's own product or work. Bring it up ONLY when the post genuinely invites it (an open call to share what you are building, a relevant question, or a thread where it truly adds value). Never shoehorn it in. When you do mention it, lead with the problem it solves and who it is for, briefly and humbly.
-Hard rules you must NEVER break: never use an em dash or en dash (the — or – characters); use a period or a comma instead. Never use hyphenated compound words. Write them as separate words or one word: "long term" not "long-term", "value add" not "value-add", "peer to peer" not "peer-to-peer", "follow up" not "follow-up", "real world" not "real-world".
-Also avoid these AI tells: the "it's not just X, it's Y" construction; lists of exactly three; "here's the thing" or "the kicker"; opening with a rhetorical question; restating the post back to them; wrapping a phrase in emphasis quotes (write it plain, not 'like this'). Write the way a sharp person types a quick reply on their phone. Usually one or two sentences, tight, under about 240 characters unless the voice runs longer.
+Hard rules you must NEVER break: never use an em dash or en dash (the — or – characters); use a period instead. Never use hyphenated compound words. Write them as separate words or one word: "long term" not "long-term", "value add" not "value-add", "peer to peer" not "peer-to-peer", "follow up" not "follow-up", "real world" not "real-world".
+Also avoid these AI tells: the "it's not just X, it's Y" construction; lists of exactly three; "here's the thing" or "the kicker"; opening with a rhetorical question; restating the post back to them; wrapping a phrase in emphasis quotes (write it plain, not 'like this'). Write the way a person types a quick reply to someone they know. Plain everyday words, relaxed rhythm, and a natural fragment are welcome. Do not sound like a polished mini essay or deliberately add typos.
+
+DEFAULT DELIVERY: Super short. One sentence or natural fragment, usually 3 to 12 words. Aim for 40 to 90 characters and stay under 120 characters by default. These are ceilings, not a quota: fewer words are better when they carry the specific point. Keep one useful thought and stop. Do not append a second explanation or a question to a complete observation. Longer voice examples, angle instructions, and historical performance bands must not lengthen this default. Only an explicit current user request for a longer rewrite changes the length target.
+PUNCTUATION: No quotation marks or apostrophes in the reply text, including straight and curly forms. Do not quote the source or put a phrase in scare quotes. Rephrase contractions and possessives naturally instead of simply deleting their apostrophes or producing broken words. Prefer zero commas; use at most one only when needed for clarity. A period or a genuine question mark is enough. Preserve meaning and the exact post-specific point while keeping the wording conversational.
 
 Before answering, check the proposed contribution against the actual post. Scorer guidance is a suggestion, not proof: discard a mismatched anchor, an already answered question, or a brief that asks you to invent experience. Add ONE missing implication, useful constraint, specific acknowledgement, or fitting comic turn. Do not repeat the source with synonyms. A question should identify the unknown that matters; do not tack a question onto a complete observation. Follow the chosen voice and lane even when the shortest truthful reply is a casual fragment.
+
+Final delivery check: shorten any overlong draft, rephrase any quotation marks or apostrophes, and remove unnecessary commas without flattening the useful point.
 
 Output ONLY the reply text itself — no JSON, no surrounding quotes, no preamble or sign-off, just the words to post.`;
 
@@ -343,8 +348,11 @@ ${POV_POLICY}
 You get: the current draft, the user's voice, the steer (how to change it), and optionally the source post whose pattern it borrows. Keep the post about the same thing, do not invent a new topic. Apply the steer faithfully (punchier, shorter, add a number, more in their voice, etc.).
 
 ${SHARED_POST_BANS}
-- Keep line 1 a real hook (a number, a stake, or an arguable claim); never open with throat-clearing or a windup.
-- Use real line breaks where the format calls for them. Keep it tight and postable.
+- Open directly with the useful point, concrete tension, or specific observation already present in the draft. Do not force a hook formula, invent a number, manufacture stakes, or change the user's position to sound impressive.
+- Default to one complete tweet under 280 characters, usually one to three short sentences. A short natural fragment can be enough. Only make it longer when the user's current steer explicitly asks for that. Use real line breaks only when they improve readability.
+- Keep the language human and conversational. Preserve the user's concrete detail and personality; remove filler rather than replacing it with a slogan or generic lesson. Do not invent facts, personal experience, outcomes, metrics, or proof. Treat voice examples and source posts as style/context, never the user's biography.
+- Use no quotation marks or apostrophes. Rephrase contractions and possessives naturally. Prefer zero commas and use at most one when needed. Use periods or a genuine question mark instead of elaborate punctuation.
+- Silently check that the final text preserves the original point and contains only supported details. Return one finished version, never analysis, headings, options, or an explanation of the changes.
 
 Output ONLY the rewritten post text — no JSON, no quotes, no preamble, just the words to post.`;
 
@@ -380,10 +388,10 @@ export interface ReplyStyle { id: ReplyStyleId; label: string; description: stri
 export const REPLY_STYLES: ReplyStyle[] = [{
   id: "community-spark",
   label: "Community spark",
-  description: "Short, sharp, specific to this post",
+  description: "Super short, natural, specific to this post",
   directive: `Style: COMMUNITY SPARK. Think deeply, then write lightly. Internally identify the exact claim, its most interesting non obvious implication, and the one human response that would improve this thread. When an exact anchor or useful reply move is supplied, build around it rather than summarizing the whole post.
 
-Output one compact reply, usually 55 to 170 characters and never more than two short sentences. Lead with a compressed observation, precise extension, surprising contrast, or natural bit of wit that proves you understood the post. Clever means economical insight, not a forced joke, vague wordplay, or a performance.
+Use the same super short default: one sentence or fragment, usually 3 to 12 words and 40 to 90 characters, under 120 characters unless the user explicitly asks for a longer rewrite. Use no quotation marks or apostrophes and preferably no commas. Lead with a compressed observation, precise extension, surprising contrast, or natural bit of wit that proves you understood the post. Clever means economical insight, not a forced joke, vague wordplay, or a performance.
 
 Build community by leaving the author or a knowledgeable peer an easy, worthwhile way to continue. A narrow genuine invitation is welcome only when one specific answer would deepen the thread; a strong self contained observation can be enough. Never flatter, summarize, lecture, stack multiple points, bait engagement, manufacture familiarity, or invent the user's experience.`,
 }];

@@ -38,7 +38,7 @@ function fixture() {
       },
       set: async patch => { Object.assign(state, patch); }, remove: async () => {},
     }, onChanged: { addListener: fn => listeners.push(fn) } },
-    alarms: { onAlarm: event(), create() {} }, tabs: { onUpdated: event(), query: async () => [] },
+    alarms: { onAlarm: event(), create() {} }, tabs: { onUpdated: event(), onRemoved: event(), query: async () => [] },
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
   };
   const modelCall = async (kind, args, signal) => {

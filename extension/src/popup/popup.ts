@@ -606,8 +606,8 @@ function accountSafetyHTML(s: ViewData["safety"]): string {
     ${row("⏱️", c, "Adaptive reply pace", `${s.pressure.toFixed(1)}/${REPLY_PACE_EASEOFF} pressure from ${s.countedReplies} counted · ${s.repliesThisHour} recorded in the last hour${s.warmReplies ? ` · ${s.warmReplies} warm` : ""}. Full weight for 15m, then gradual decay.`, bar)}
     ${s.resetAt ? row("↺", "#c68a4e", "Local baseline reset", `${resetAge}m ago · earlier replies remain in history but no longer drive Goobi's meter. This does not reset X activity, limits, or enforcement.`) : ""}
     ${row("👥", "#4fae6a", "Spread across accounts", `${s.accountsToday} different ${s.accountsToday === 1 ? "account" : "accounts"} today, not hammering one thread`)}
-    ${row("✅", "#4fae6a", "Replies stay clean", "Civil tone, no copy-paste duplicates — the two things X deboosts hardest")}
-    ${row("🖐️", "#c68a4e", "You stay in control", "Goobi copies reply drafts, but never clicks X's Reply button, fills the composer, likes, or posts. You paste and send manually.")}
+    ${row("✅", "#4fae6a", "Keep replies relevant", "Review the context, use a civil tone, and avoid repetitive replies. These are local guides, not guarantees about X enforcement.")}
+    ${row("🖐️", "#c68a4e", "You stay in control", "Type your reply in X with Goobi's reference, then review and post yourself. Goobi never clicks Reply, fills the composer, or submits. Manual typing does not guarantee X will not flag a reply.")}
   </div>`;
 }
 
@@ -843,7 +843,7 @@ function render(d: ViewData): string {
   <div class="sec"><h2>X reply copilot</h2><label class="switch" title="${d.xConsent ? "Turn the X copilot on or off" : "Review and accept the data disclosure first"}"><input type="checkbox" id="xon" aria-label="X reply copilot" ${d.xEnabled ? "checked" : ""} ${d.xConsent ? "" : "disabled"}/><span class="track"><span class="knob"></span></span></label></div>
   <div class="setup">
     <div class="setup-title">${setupReady ? "Your X copilot is ready" : "Find a conversation worth joining"}</div>
-    <div class="setup-sub">${setupReady ? "Open X, choose a conversation, and ask Claude for a reply. You review, copy, and post it yourself." : !analysisReady ? d.jev.fastAnalysis ? "Add your TypeSafe key below to reconnect Jev analysis." : "Review and accept Jev data use below to resume feed analysis." : "Connect Claude for drafts, add Jev for feed analysis, and tell Goobi what interests you. Keys stay in this browser."}</div>
+    <div class="setup-sub">${setupReady ? "Open X, choose a conversation, and ask Claude for a reply. Edit it, choose Start typing, and type into X's reply box at your own pace. You review and post yourself." : !analysisReady ? d.jev.fastAnalysis ? "Add your TypeSafe key below to reconnect Jev analysis." : "Review and accept Jev data use below to resume feed analysis." : "Connect Claude for drafts, add Jev for feed analysis, and tell Goobi what interests you. Keys stay in this browser."}</div>
     <div class="setup-steps">
       <div class="setup-step${providersReady && d.xConsent ? " done" : ""}">${providersReady && d.xConsent ? "✓" : "1"} Connect providers</div>
       <div class="setup-step${d.xNiche.trim() ? " done" : ""}">${d.xNiche.trim() ? "✓" : "2"} Set your focus</div>
@@ -1066,7 +1066,7 @@ function render(d: ViewData): string {
   </details>
   <div class="actions"><button class="btn primary" data-action="save-x">Save extra settings</button></div>
   </details>
-  <div class="note" style="margin-top:6px">${ICON.lock}<div>On x.com, ${d.jev.selected ? analysisReady ? "Jev analyzes timeline text; Claude writes requested comments" : "Jev analysis is paused until you finish its setup; Claude writes requested comments" : "Claude analyzes timeline text and writes requested comments"}. Reply actions are copy-only: Goobi never clicks Reply, fills X's composer, likes, submits, or posts for you.</div></div>
+  <div class="note" style="margin-top:6px">${ICON.lock}<div>On x.com, ${d.jev.selected ? analysisReady ? "Jev analyzes timeline text; Claude writes requested comments" : "Jev analysis is paused until you finish its setup; Claude writes requested comments" : "Claude analyzes timeline text and writes requested comments"}. You type in X with a reference and post manually. Goobi never clicks Reply, fills X's composer, or submits. Finishing the typing challenge does not mark a reply as posted.</div></div>
   </div>`;
 }
 

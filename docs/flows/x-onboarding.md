@@ -16,8 +16,10 @@ or change an existing user's provider, consent, keys, or copilot state.
    Voice notes are optional. Save to continue; completed steps resume after closing
    the panel. Unsaved fields must be entered again.
 4. **Make your first reply.** Review the short walkthrough, then choose **Enable Goobi
-   + open X**. Browse a few posts, open Goobi's dock, choose a reply spot, draft, copy,
-   and manually review/post on X. Copying alone does not prove a reply was posted.
+   + open X**. Browse a few posts, open Goobi's dock, choose a reply spot, and draft.
+   Edit the reference, choose **Start typing**, then click Reply in X and type into
+   its native box at your own pace. Review and post manually, then mark it posted
+   in Goobi. Completing the typing challenge does not prove a reply was posted.
 
 X scanning stays off during provider setup and begins only after the final enable
 action passes the current key, consent, and focus checks. Goobi opens a fresh X tab
@@ -36,5 +38,5 @@ their existing Chrome local storage entries and never appear in onboarding HTML.
 
 The zero-cost onboarding suite covers fresh installs, resumption, consent and key
 gates, provider choices, and preservation of existing settings. Manual verification
-should also use a clean Chrome profile and complete scan → draft → copy on X with
+should also use a clean Chrome profile and complete scan → draft → type on X with
 the tester's own provider keys. No public-store release is implied by setup completion.

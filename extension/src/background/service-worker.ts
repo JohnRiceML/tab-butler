@@ -9,11 +9,12 @@ import { allowedTwttrPath } from "../lib/twttr-policy";
 import { normalizeDailyGoals } from "../lib/daily-goals";
 import { dueReminderCount } from "../lib/schedule";
 import { replyPostUrl, statusIdFromPath } from "../lib/reply-handoff";
+import { readReplyTypingSession, replyTypingOwner, replyTypingSessionKey, sanitizeReplyTypingHandoff, REPLY_TYPING_TTL_MS, type ReplyTypingHandoff, type StoredReplyTypingSession } from "../lib/reply-typing-handoff";
 import { isPersonalPostingModel, postingModelCommunityGuidance, postingModelIdeasGuidance } from "../lib/posting-analytics";
 import { LI_BROKER_PROTOCOL, LI_CONSENT_VERSION, canUseLinkedInBroker, hasSupportedLinkedInSenderUrl, isSupportedLinkedInUrl, sanitizeLinkedInDraftPayload, sanitizeLinkedInScorePayload } from "../lib/linkedin-policy";
 import { dismissCommentReview, markCommentPosted, normalizeCommentLog, startCommentReview, undoLatestComment, type CommentLog, type CommentLogEntry } from "../lib/linkedin-state";
 import { linkedInStrategyConfigured, linkedInStrategyPrompt, normalizeLinkedInStrategy, type LinkedInStrategyV1 } from "../lib/linkedin-strategy";
-import { canUseXBroker, hasSupportedXSenderUrl, sanitizeXDraftPayload, sanitizeXScorePayload } from "../lib/x-policy";
+import { canUseXBroker, hasSupportedXSenderUrl, isSupportedXUrl, sanitizeXDraftPayload, sanitizeXScorePayload } from "../lib/x-policy";
 import { findContributionAnchor } from "../lib/contribution-evidence";
 import { selectAuthorContinuity } from "../lib/author-continuity";
 import type { AdviceResult, ClassifyResult, GroupSuggestion, Message, ProductItem, RecommendationKind } from "../lib/types";
@@ -406,6 +407,98 @@ async function xBrokerProfile(sender: chrome.runtime.MessageSender): Promise<Rec
   return profile;
 }
 
+interface ReplyTypingOperation { generation: number; tail: Promise<void>; }
+const replyTypingOperations = new Map<number, ReplyTypingOperation>();
+
+function replyTypingOperation(tabId: number): ReplyTypingOperation {
+  let operation = replyTypingOperations.get(tabId);
+  if (!operation) {
+    operation = { generation: 0, tail: Promise.resolve() };
+    replyTypingOperations.set(tabId, operation);
+  }
+  return operation;
+}
+
+/** Serialize storage changes so an old cancelled write cannot erase a newer guide. */
+function queueReplyTypingOperation<T>(operation: ReplyTypingOperation, work: () => Promise<T>): Promise<T> {
+  const result = operation.tail.then(work);
+  operation.tail = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+function clearReplyTypingSession(tabId: number): Promise<void> {
+  const operation = replyTypingOperation(tabId);
+  operation.generation++; // invalidate before awaiting a queued write or storage removal
+  return queueReplyTypingOperation(operation, () => chrome.storage.session.remove(replyTypingSessionKey(tabId)));
+}
+
+/** Transport only: retain the reference through a same-tab page load. */
+async function startReplyTypingSession(msg: Extract<Message, { type: "START_REPLY_TYPING" }>, sender: chrome.runtime.MessageSender): Promise<{ ok: boolean; error?: string }> {
+  if (!supportedXSender(sender) || !isSupportedXUrl(sender.tab?.url)) return { ok: false, error: "unsupported-x-sender" };
+  const tabId = sender.tab!.id!;
+  const operation = replyTypingOperation(tabId);
+  const generation = ++operation.generation;
+  const cancelled = () => generation !== operation.generation;
+  const profile = await xBrokerProfile(sender);
+  if (cancelled()) return { ok: false, error: "typing-cancelled" };
+  const session = sanitizeReplyTypingHandoff(msg.session, { postId: msg.postId, author: msg.author });
+  if (!session) return { ok: false, error: "invalid-typing-session" };
+  const configuredOwner = replyTypingOwner(profile[CONFIG.X_MY_HANDLE_KEY]);
+  if (configuredOwner && session.ownerHandle && configuredOwner !== session.ownerHandle) return { ok: false, error: "typing-account-changed" };
+  const key = replyTypingSessionKey(tabId);
+  return queueReplyTypingOperation(operation, async () => {
+    if (cancelled()) return { ok: false, error: "typing-cancelled" };
+    const stored: StoredReplyTypingSession = { tabId, savedAt: Date.now(), session };
+    await chrome.storage.session.set({ [key]: stored });
+    // CLEAR may arrive while set() is in flight. Finish cleaning up this write
+    // before allowing any newer START to write or issuing a navigation.
+    if (cancelled()) {
+      await chrome.storage.session.remove(key);
+      return { ok: false, error: "typing-cancelled" };
+    }
+    try {
+      await chrome.tabs.update(tabId, { url: replyPostUrl(session.target) });
+      return cancelled() ? { ok: false, error: "typing-cancelled" } : { ok: true };
+    } catch (error) {
+      await chrome.storage.session.remove(key);
+      return { ok: false, error: error instanceof Error ? error.message : "typing-navigation-failed" };
+    }
+  });
+}
+
+async function getReplyTypingSession(sender: chrome.runtime.MessageSender): Promise<{ session?: ReplyTypingHandoff }> {
+  if (!supportedXSender(sender)) return {};
+  const tabId = sender.tab!.id!;
+  const operation = replyTypingOperation(tabId);
+  const generation = operation.generation;
+  const profile = await xBrokerProfile(sender);
+  const key = replyTypingSessionKey(tabId);
+  return queueReplyTypingOperation(operation, async () => {
+    if (generation !== operation.generation) return {};
+    const stored = (await chrome.storage.session.get(key))[key];
+    if (generation !== operation.generation) return {};
+    const session = readReplyTypingSession(stored, tabId, sender.tab?.url);
+    const configuredOwner = replyTypingOwner(profile[CONFIG.X_MY_HANDLE_KEY]);
+    if (session && (!configuredOwner || !session.ownerHandle || configuredOwner === session.ownerHandle)) return { session };
+    // A route mismatch can be temporary while X navigates; peeking never consumes it.
+    // Expired records and account mismatches have no legitimate restore path.
+    if (stored && (typeof stored.savedAt !== "number" || Date.now() - stored.savedAt >= REPLY_TYPING_TTL_MS
+      || (session && configuredOwner && session.ownerHandle && configuredOwner !== session.ownerHandle))) {
+      await chrome.storage.session.remove(key);
+    }
+    return {};
+  });
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  const cleared = clearReplyTypingSession(tabId);
+  const operation = replyTypingOperations.get(tabId)!;
+  const generation = operation.generation;
+  void cleared.then(() => {
+    if (replyTypingOperations.get(tabId) === operation && operation.generation === generation) replyTypingOperations.delete(tabId);
+  }, () => { /* tab cleanup is best effort */ });
+});
+
 type CommentPlatform = "x" | "linkedin";
 const commentRequests: Record<CommentPlatform, Set<AbortController>> = { x: new Set(), linkedin: new Set() };
 const commentContextKeys: Record<CommentPlatform, Set<string>> = {
@@ -778,6 +871,17 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         }
         break;
       }
+      case "START_REPLY_TYPING":
+        sendResponse(await startReplyTypingSession(msg, sender));
+        break;
+      case "GET_REPLY_TYPING_SESSION":
+        sendResponse(await getReplyTypingSession(sender));
+        break;
+      case "CLEAR_REPLY_TYPING_SESSION":
+        if (!supportedXSender(sender)) { sendResponse({ ok: false, error: "unsupported-x-sender" }); break; }
+        await clearReplyTypingSession(sender.tab!.id!);
+        sendResponse({ ok: true });
+        break;
       case "DRAFT_DM":
         try {
           const voice = ((await chrome.storage.local.get(CONFIG.X_VOICE_KEY))[CONFIG.X_VOICE_KEY] as string) || "";

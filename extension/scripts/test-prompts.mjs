@@ -46,6 +46,10 @@ ok(/only THIS user could write/.test(m.POST_IDEAS_REGEN_SYSTEM) && /DIFFERENT po
 
 // ---- X_DRAFT_SYSTEM: reply-draft invariants ----
 const D = m.X_DRAFT_SYSTEM;
+ok(/3 to 12 words/.test(D) && /40 to 90 characters/.test(D) && /under 120 characters by default/.test(D), "all X replies default to one super short thought");
+ok(/No quotation marks or apostrophes/.test(D) && /straight and curly/.test(D) && /Prefer zero commas/.test(D), "X punctuation defaults exclude quotes and apostrophes and minimize commas");
+ok(/Rephrase contractions and possessives naturally/.test(D), "punctuation preference rewrites language instead of damaging words");
+ok(/Only an explicit current user request for a longer rewrite/.test(D), "voice examples cannot silently override the short default");
 ok(/em dash or en dash/.test(D), "reply draft keeps the no-dash rule");
 ok(/generic praise/.test(D), "reply draft keeps the no-empty-praise rule");
 ok(/deboosts aggressive replies/.test(D), "reply draft keeps the civility / anti-aggression tone rule");
@@ -55,7 +59,7 @@ ok(/surrounding READERS/.test(D) && /Premium or a blue check/.test(D) && /reach 
 ok(/emphasis quotes/.test(D), "reply draft bans emphasis quote-wrapping (the value paragraph's 'engage the specific claim' push was REVERTED — measured −0.2 voiceMatch for no grade/value gain, drafter was already at ceiling)");
 const communityStyle = m.REPLY_STYLES?.find((style) => style.id === "community-spark");
 ok(communityStyle && /Think deeply, then write lightly/.test(communityStyle.directive), "Community Spark separates deep post understanding from lightweight delivery");
-ok(communityStyle && /55 to 170 characters/.test(communityStyle.directive) && /never more than two short sentences/.test(communityStyle.directive), "Community Spark has a concrete short-reply contract");
+ok(communityStyle && /40 to 90 characters/.test(communityStyle.directive) && /one sentence or fragment/.test(communityStyle.directive), "Community Spark has a concrete short-reply contract");
 ok(communityStyle && /non obvious implication/.test(communityStyle.directive) && /knowledgeable peer/.test(communityStyle.directive), "Community Spark looks for a precise insight and a worthwhile community opening");
 ok(communityStyle && /Never flatter, summarize, lecture/.test(communityStyle.directive) && /invent the user's experience/.test(communityStyle.directive), "Community Spark cannot turn compression into praise, summary, or fabricated authority");
 
