@@ -50,7 +50,8 @@ import { canUseXBroker, X_PAYLOAD_LIMITS } from "../lib/x-policy";
 const ACCENT = "#d69a5c";
 const INK = "#1a1206";
 const DONE = "#3aa564", DONE_INK = "#06210f"; // green "✓ commented" call-out on posts you've replied to
-const THRESHOLD = 0.6;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 const MAX_SCORE_CALLS = 40; // per page-session cost/ToS guard
 const BATCH = 12;
 
@@ -747,7 +748,8 @@ const FRESH_REACH_FAILURE_BACKOFF_MS = 10 * 60_000;
 let freshReachWatchStore: FreshReachWatchStore = { ownerHandle: "", entries: [] };
 let freshReachWatchAdding = false;
 let freshReachWatchMsg = "";
-const normalizeWatchHandle = (value: string): string => value.replace(/^@+/, "").trim().toLowerCase();
+/** Canonical X handle key: no leading @, trimmed, lowercase. */
+function normalizeWatchHandle(value: string): string { return value.replace(/^@+/, "").trim().toLowerCase(); }
 function normalizeFreshReachWatchStore(value: unknown, ownerHandle: string): FreshReachWatchStore {
   const owner = normalizeWatchHandle(ownerHandle);
   const raw = value && typeof value === "object" ? value as Partial<FreshReachWatchStore> : {};
@@ -843,7 +845,7 @@ function freshReachAccountPool(latest: readonly TwttrTweet[]): FreshReachAccount
   }
   const pool = new Map<string, FreshReachAccount>();
   const merge = (account: FreshReachAccount): void => {
-    const handle = account.handle.replace(/^@+/, "").trim().toLowerCase();
+    const handle = normalizeWatchHandle(account.handle);
     if (!/^[a-z0-9_]{1,15}$/.test(handle) || (selfHandle && handle === selfHandle.toLowerCase())) return;
     const previous = pool.get(handle);
     pool.set(handle, {
@@ -971,7 +973,7 @@ async function fetchFreshReachAuthorPosts(accounts: readonly FreshReachAccount[]
     const batch = accounts.slice(i, i + FRESH_REACH_ACCOUNT_CONCURRENCY);
     attempted += batch.length;
     const results = await Promise.all(batch.map(async (account): Promise<FreshReachAuthorResult> => {
-      const handle = account.handle.replace(/^@+/, "").trim().toLowerCase();
+      const handle = normalizeWatchHandle(account.handle);
       const tracked = targetStore.targets.find((target) => target.handle.toLowerCase() === handle);
       const cached = tracked ? targetPosts.get(tracked.handle) : undefined;
       if (cached?.id && tracked?.lastPolledAt && Date.now() - tracked.lastPolledAt < TARGET_POLL_TTL_MS) {
@@ -1917,7 +1919,6 @@ function dayKey(ts: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 function repliesToday(): number { return replyLog.daily[dayKey(Date.now())] || 0; }
-const HOUR_MS = 3_600_000;
 const AUTHOR_REPEAT_TTL = 3 * 24 * HOUR_MS; // "replied recently" window for the spread nudge
 const DRAFT_TTL = 24 * HOUR_MS;             // how long a reply counts toward the duplicate guard
 const DRAFT_MAX = 50;
@@ -1953,7 +1954,7 @@ function closeMenu(): void {
 async function followAuthor(el: HTMLElement | null): Promise<"followed" | "already" | "failed" | "paced"> {
   if (!el?.isConnected) return "failed";
   const now = Date.now();
-  followTimes = followTimes.filter((t) => now - t < 3_600_000);
+  followTimes = followTimes.filter((t) => now - t < HOUR_MS);
   // Jitter the floor so consecutive follows aren't a clockwork interval.
   if ((followTimes.length && now - followTimes[followTimes.length - 1] < jitterGap(FOLLOW_MIN_GAP_MS)) || followTimes.length >= FOLLOW_HOUR_CAP) return "paced";
   const caret = Array.from(el.querySelectorAll<HTMLElement>('[data-testid="caret"]')).find((c) => !c.closest('[role="link"]'));
@@ -2273,10 +2274,6 @@ async function handoffReply(text: string): Promise<void> {
   }
 }
 
-function runReplyDraftAction(text: string): Promise<void> {
-  return handoffReply(text);
-}
-
 /** Current navigation truth for the review action. X virtualizes feed rows, so source alone is not
  * enough: a feed-sourced post that has scrolled out of the DOM also needs the exact-status page. */
 function replyReviewNeedsPage(postId: string | null | undefined, opp?: Opp): boolean {
@@ -2510,7 +2507,7 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
       ? "Open the exact post in this tab and type your reply with a live guide."
       : "Scroll to this post and type your reply in X with a live guide.";
     insert.style.width = "100%"; insert.style.marginTop = "10px"; insert.style.boxSizing = "border-box";
-    insert.onclick = () => void runReplyDraftAction(ta.value);
+    insert.onclick = () => void handoffReply(ta.value);
     // Steering: type how to nudge the reply, then Regenerate (or Enter) re-drafts with it.
     const steer = document.createElement("input"); steer.className = "steer"; steer.type = "text"; steer.maxLength = X_PAYLOAD_LIMITS.steer;
     steer.placeholder = opts.style === "community-spark" ? "Steer the spark — drier, warmer, sharper…" : "Steer it — e.g. punchier, ask a question, less formal…";
@@ -2817,14 +2814,6 @@ function rankScore(o: Opp, now = Date.now()): number {
   return applyMomentum(learned, opportunityMomentum(o.id, now));
 }
 
-/** An at-a-glance "reply fit" verdict for a spot, from its live effectiveScore
- *  (which already folds in fit, freshness, reach, reply-pileup, and reciprocity). */
-function scoreVerdict(s: number): { label: string; color: string } {
-  if (s >= 0.55) return { label: "High", color: "#6fcf7f" };   // fresh + reachable + genuine fit
-  if (s >= 0.4) return { label: "Medium", color: "#e89a3c" };
-  return { label: "Low", color: "#8c7d68" };                   // stale, tiny audience, or engagement bait
-}
-
 /** "Easy replies" ranking — short, answerable posts you can reply to fast and
  *  early: favors short text, a genuine question, few existing replies, freshness. */
 function easyScore(o: Opp): number {
@@ -2881,7 +2870,7 @@ let clearedSuggestions: IdeaRecord[] = [];
 const IDEAS_MAX = 30;
 function newIdeaId(): string { return "i" + Date.now().toString(36) + (ideaSeq++).toString(36); }
 
-const growthStorageKey = (handle: string): string => `${CONFIG.X_GROWTH_LOOP_KEY}:${handle.replace(/^@+/, "").trim().toLowerCase()}`;
+const growthStorageKey = (handle: string): string => `${CONFIG.X_GROWTH_LOOP_KEY}:${normalizeWatchHandle(handle)}`;
 function growthActions(): TaggedGrowthAction[] {
   const replies: TaggedGrowthAction[] = replyLog.sent.flatMap((r) => r.growthExperimentId && r.growthStrategyId ? [{ at: r.at, experimentId: r.growthExperimentId, strategyId: r.growthStrategyId, kind: "reply" as const, confirmed: isConfirmedReply(r) }] : []);
   const posts: TaggedGrowthAction[] = ideaQueue.flatMap((i) => i.postedAt && i.growthExperimentId && i.growthStrategyId ? [{ at: i.postedAt, experimentId: i.growthExperimentId, strategyId: i.growthStrategyId, kind: "post" as const, confirmed: !!i.publication }] : []);
@@ -3043,7 +3032,6 @@ let goobiLastSeen = 0;                            // last active use (persisted)
 let goobiWelcomeBack = false;                     // set at boot when you've been away a while
 let goobiDrafting = false;                        // a reply is being drafted (Claude)
 let goobiDockHandle: GoobiHandle | null = null;   // the live dock/pill Goobi, for in-place mood updates
-const DAY_MS = 24 * HOUR_MS;
 
 function replyPaceEvents(): ReplyPaceEvent[] {
   const laneByAt = new Map(replyLog.sent.filter((record) => record.lane).map((record) => [record.at, record.lane]));
@@ -5232,7 +5220,7 @@ async function persistReachCaches(): Promise<void> {
   safeSet({ [CONFIG.X_AUTHOR_REACH_KEY]: mergedR });
   // heavyHitters: same merge, stamped with the niche that produced it
   const niche = xNiche.trim();
-  const ownerHandle = (await myHandle() || getSelf()).replace(/^@+/, "").trim().toLowerCase();
+  const ownerHandle = normalizeWatchHandle(await myHandle() || getSelf());
   if (niche && ownerHandle) {
     const storedH = (await getLocal(CONFIG.X_HEAVY_HITTERS_KEY)) as HeavyHitterStore | undefined;
     const mergedH: Record<string, HeavyHitterEntry> = {};
@@ -5717,7 +5705,7 @@ function buildTargets(): HTMLElement {
           const sharedOpp = opps.get(post.id);
           draftOppId = post.id; draftOppAuthor = tg.handle;
           lastDraft = { author: post.author, text: post.text, oppId: post.id, angle: initialAngle(sharedOpp?.category) };
-          void runReplyDraftAction(liveDraft);
+          void handoffReply(liveDraft);
         };
         row.append(handoff); c.append(row);
         const foot = document.createElement("div"); foot.className = "tg-foot"; foot.textContent = visiblePost
@@ -6738,7 +6726,7 @@ async function boot() {
     const storedR = (await getLocal(CONFIG.X_AUTHOR_REACH_KEY)) as Record<string, { followers?: number; following?: number; bio?: string; at: number }> | undefined;
     for (const [k, v] of Object.entries(storedR ?? {})) if (v?.at && now - v.at < AUTHOR_REACH_TTL_MS && !authorReach.has(k)) authorReach.set(k, v);
     const storedH = (await getLocal(CONFIG.X_HEAVY_HITTERS_KEY)) as HeavyHitterStore | undefined;
-    const reachOwner = (ownHandle || getSelf()).replace(/^@+/, "").trim().toLowerCase();
+    const reachOwner = normalizeWatchHandle(ownHandle || getSelf());
     if (reachOwner && storedH?.ownerHandle === reachOwner && storedH.niche === xNiche.trim()) {
       for (const [k, v] of Object.entries(storedH.entries ?? {})) if (v?.at && now - v.at < HEAVY_HITTER_TTL_MS && !heavyHitters.has(k)) heavyHitters.set(k, v);
     }
@@ -6802,7 +6790,7 @@ async function boot() {
       // Repair overlapping writes from multiple x.com tabs. Each tab adopts the monotonic union,
       // then the debounced read-merge-write persistence makes that union durable.
       void myHandle().then((handle) => {
-        const owner = (handle || getSelf()).replace(/^@+/, "").trim().toLowerCase();
+        const owner = normalizeWatchHandle(handle || getSelf());
         if (!owner || incoming?.ownerHandle !== owner || incoming.niche !== xNiche.trim()) return;
         let changed = false, storageNeedsRepair = false;
         const incomingEntries = incoming.entries ?? {};

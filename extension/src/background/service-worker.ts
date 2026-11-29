@@ -845,7 +845,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
               : "";
             const extra = buildDraftContext({ action: "reply", niche, reason: payload.reason, category: payload.category, anchor: groundedAnchor?.text, replyBrief: groundedAnchor ? payload.replyBrief : undefined, authorLine: payload.authorLine, threadLine: payload.threadLine, opportunityLine: payload.opportunityLine, measuredLine: personalReplyLine || undefined });
             const continuity = selectAuthorContinuity(profile[CONFIG.X_MY_POSTS_KEY], profile[CONFIG.X_MY_HANDLE_KEY], `${payload.text}\n${payload.context || ""}`);
-            return draftReply({ author: payload.author, text: payload.text, context: payload.context }, voice, payload.angle, product, payload.steer, payload.style, extra, soul, "x", signal, continuity);
+            return draftReply({ author: payload.author, text: payload.text, context: payload.context }, voice, payload.angle, product, payload.steer, payload.style, extra, soul, signal, continuity);
           });
           sendResponse({ reply });
         } catch (e) {

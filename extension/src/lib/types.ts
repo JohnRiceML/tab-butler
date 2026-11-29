@@ -1,4 +1,4 @@
-/** Shapes shared with the proxy. Keep in sync with proxy/src/lib/schemas.ts. */
+/** Shapes shared between the extension's service worker, content scripts and popup. */
 import type { ReplyTypingHandoff } from "./reply-typing-handoff";
 
 export interface TabInput {
@@ -68,7 +68,6 @@ export type Message =
   | { type: "LI_DISMISS_COMMENT_REVIEW"; postId: string }
   | { type: "LI_MARK_POSTED"; postId: string; author: string; authorKey?: string; permalink?: string }
   | { type: "LI_UNDO_POSTED"; postId: string; postedAt: number; author?: string; permalink?: string }
-  | { type: "LI_GET_ACTIVITY" }
   | { type: "OPEN_REPLY_POST"; postId: string; author: string }
   | { type: "START_REPLY_TYPING"; postId: string; author: string; session: ReplyTypingHandoff }
   | { type: "GET_REPLY_TYPING_SESSION" }

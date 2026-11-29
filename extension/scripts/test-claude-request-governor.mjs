@@ -205,7 +205,7 @@ for (const scenario of ["fallback", "repair"]) {
     return { ok: true, json: async () => { controller.abort(); return { stop_reason: "end_turn", content: [{ type: "text", text: "Great insights. Thanks for sharing!" }] }; } };
   });
   const work = scenario === "fallback"
-    ? api.draftReply(post, "concise", undefined, undefined, undefined, undefined, undefined, undefined, "x", controller.signal)
+    ? api.draftReply(post, "concise", undefined, undefined, undefined, undefined, undefined, undefined, controller.signal)
     : api.draftLinkedInComment(post, { signal: controller.signal });
   await assert.rejects(work, /anthropic-cancelled/); assert.equal(calls, 1);
   assert.equal(api.time.timerCount, 0);

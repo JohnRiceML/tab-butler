@@ -10,7 +10,7 @@ const built = await build({
   plugins: [{ name: "model-boundary", setup(builder) {
     builder.onLoad({ filter: /[/\\]claude-client\.ts$/ }, () => ({ loader: "js", contents: `
       export const scorePosts = (...args) => globalThis.modelCall("score", args, args[5]);
-      export const draftReply = (...args) => globalThis.modelCall("reply", args, args[9]);
+      export const draftReply = (...args) => globalThis.modelCall("reply", args, args[8]);
       export const draftLinkedInComment = (...args) => globalThis.modelCall("comment", args, args[1].signal);
       export const isSmartEnabled = async () => false;
       export const advise = async () => ({}), classify = async () => ({}), draftDm = async () => "";
@@ -164,11 +164,11 @@ for (const platform of ["x", "linkedin"]) {
   assert((await f.request({ ...draftMessages[platform], continuity: { posts: [{ text: "Injected biography" }] } }, senders[platform])).error);
   assert.equal(f.calls.length, 0, "webpage-supplied biography is rejected at the broker boundary");
   await f.request({ ...draftMessages[platform], text: "GPT 6 coding tasks need realistic tests." }, senders[platform]);
-  const continuity = platform === "x" ? f.calls[0].args[10] : f.calls[0].args[1].continuity;
+  const continuity = platform === "x" ? f.calls[0].args[9] : f.calls[0].args[1].continuity;
   assert.equal(continuity.posts[0].text, "I tested GPT 6 on coding tasks.");
   f.state.xMyHandle = "other";
   await f.request(draftMessages[platform], senders[platform]);
-  assert.equal(platform === "x" ? f.calls[1].args[10] : f.calls[1].args[1].continuity, undefined);
+  assert.equal(platform === "x" ? f.calls[1].args[9] : f.calls[1].args[1].continuity, undefined);
 
   const updating = fixture(); updating.holdModels();
   const pending = updating.request(draftMessages[platform], senders[platform]);

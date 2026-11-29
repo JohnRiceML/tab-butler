@@ -17,7 +17,7 @@ const presentationBuild = await esbuild.build({ entryPoints: [join(here, "../src
 const presentation = await import("data:text/javascript;base64," + Buffer.from(presentationBuild.outputFiles[0].text).toString("base64"));
 const parsed = ts.createSourceFile("x-copilot.ts", source, ts.ScriptTarget.Latest, true);
 const functionNames = new Set(["readFeedPost", "feedInputKey", "feedPostMatches", "scan", "scheduleFlush", "flush", "resetFeedScores", "rescan", "addManual", "postOverlayLabel", "shortStrength", "friendlyErr"]);
-const variableNames = new Set(["THRESHOLD", "BATCH", "MAX_SCORE_CALLS", "scoreCalls", "enabled", "paused", "selfHandle", "noKeyNotified", "scanCapNotified", "xProducts", "seen", "opps", "queue", "inFlight", "scoreGeneration", "flushBusy", "scoreRetryAt", "scanErrorNotified", "scoreFailures", "manualScanUntil", "flushTimer", "dockOpen"]);
+const variableNames = new Set(["BATCH", "MAX_SCORE_CALLS", "scoreCalls", "enabled", "paused", "selfHandle", "noKeyNotified", "scanCapNotified", "xProducts", "seen", "opps", "queue", "inFlight", "scoreGeneration", "flushBusy", "scoreRetryAt", "scanErrorNotified", "scoreFailures", "manualScanUntil", "flushTimer", "dockOpen"]);
 const selected = parsed.statements.filter((node) => ts.isFunctionDeclaration(node)
   ? functionNames.has(node.name?.text)
   : ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => variableNames.has(declaration.name.getText(parsed))));

@@ -85,7 +85,7 @@ export const CONFIG = {
  * Apps that lose unsaved state on reload — never auto-archive/discard these.
  * This list is the single most important trust guardrail; grow it deliberately.
  */
-export const WEBAPP_ALLOWLIST = [
+const WEBAPP_ALLOWLIST = [
   "figma.com",
   "notion.so",
   "notion.site",
@@ -114,13 +114,3 @@ export function isAllowlistedHost(url: string): boolean {
   return WEBAPP_ALLOWLIST.some((d) => host === d || host.endsWith("." + d));
 }
 
-/** localhost / loopback / private dev hosts. */
-export function isLocalhost(url: string): boolean {
-  const host = hostnameOf(url);
-  return (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "0.0.0.0" ||
-    host.endsWith(".local")
-  );
-}

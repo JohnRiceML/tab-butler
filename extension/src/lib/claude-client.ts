@@ -125,7 +125,10 @@ async function rawCallOnce(key: string, model: string, system: string, userConte
 
 function shouldUseClaudeFallback(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  return /^anthropic 400 (?:invalid_request_error|model-access|request-rejected)\b/.test(error.message);
+  // An unknown/retired model id comes back as 404 not_found_error, so treat that as
+  // a model-compatibility failure too, not just the 400 shapes.
+  return /^anthropic 400 (?:invalid_request_error|model-access|request-rejected)\b/.test(error.message)
+    || /^anthropic 404 (?:not_found_error|model-access)\b/.test(error.message);
 }
 
 /** Direct Anthropic call (BYO-key). Returns parsed JSON, or throws. */
@@ -141,20 +144,25 @@ async function rawCall(key: string, model: string, system: string, userContent: 
 }
 
 /** For structured (JSON) responses — scoring, grouping, recall, advice. */
-async function callDirect<T>(key: string, model: string, system: string, userContent: string, maxTokens = 4096, signal?: AbortSignal): Promise<T> {
+async function callDirect<T>(key: string, model: string, system: string, userContent: string, maxTokens = 4096, signal?: AbortSignal, salvage?: (slice: string) => T | undefined): Promise<T> {
   const text = await rawCall(key, model, system, userContent, maxTokens, signal);
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("bad-output");
   const slice = text.slice(start, end + 1);
-  try { return JSON.parse(slice) as T; } catch { /* salvage below */ }
+  try { return JSON.parse(slice) as T; } catch { /* repair below */ }
   try { return JSON.parse(slice.replace(/,\s*([}\]])/g, "$1")) as T; } catch { /* trailing-comma repair failed */ }
-  // Last resort: pull the individual idea objects so one bad char doesn't torch the batch.
+  const salvaged = salvage?.(slice);
+  if (salvaged !== undefined) return salvaged;
+  throw new Error("bad-output");
+}
+
+/** Post-ideas last resort: pull the individual idea objects so one bad char doesn't torch the batch. */
+function salvageIdeas<T>(slice: string): T | undefined {
   const objs = [...slice.matchAll(/\{[^{}]*"text"[\s\S]*?\}/g)]
     .map((mm) => { try { return JSON.parse(mm[0]); } catch { return null; } })
     .filter(Boolean);
-  if (objs.length) return { ideas: objs } as unknown as T;
-  throw new Error("bad-output");
+  return objs.length ? { ideas: objs } as unknown as T : undefined;
 }
 
 export async function classify(tabs: chrome.tabs.Tab[]): Promise<ClassifyResult> {
@@ -410,10 +418,7 @@ Rewrite once. Keep the strongest specific idea and the person's actual voice. In
 
 /** Draft a reply in the user's voice. Quality matters → Sonnet. An optional `angle` selects the
  * substantive move; an optional style changes delivery without overriding the angle or voice. */
-export async function draftReply(post: { author: string; text: string; context?: string }, voice: string, angle?: string, product?: string, steer?: string, style?: string, extra?: string, soulMd?: string, platform: SocialPlatform = "x", signal?: AbortSignal, continuity?: AuthorContinuity): Promise<string> {
-  if (platform === "linkedin") {
-    return draftLinkedInComment(post, { sharedVoice: voice, soulMd, steer, extra, signal, continuity });
-  }
+export async function draftReply(post: { author: string; text: string; context?: string }, voice: string, angle?: string, product?: string, steer?: string, style?: string, extra?: string, soulMd?: string, signal?: AbortSignal, continuity?: AuthorContinuity): Promise<string> {
   const key = await getKey();
   if (!key) throw new Error("no-key");
   const ctx = post.context ? `\n\nParent/quoted post (for context):\n${post.context}` : "";
@@ -511,6 +516,8 @@ export async function generatePostIdeas(posts: { author: string; text: string; l
     2200,
     // temperature deliberately UNSET: a measured A/B (2026-07) showed 0.7 scored WORSE across the
     // board on the live judge (more conservative = more generic) — the default sampling wins.
+    undefined,
+    salvageIdeas,
   );
   const ideas = (raw.ideas || [])
     .slice(0, 6)
@@ -542,7 +549,7 @@ async function refinePostIdeas(key: string, ideas: PostIdea[], userMsg: string):
     if (fails.length) {
       const flagged = fails.map((i) => out[i].text);
       const regenMsg = `${userMsg}\n\nThe drafts that failed the swap test (rewrite each into something only this user could post, in order):\n${flagged.map((t, k) => `${k + 1}. ${t}`).join("\n\n")}`;
-      const re = await callDirect<{ ideas?: { text?: string; why?: string; pattern?: string }[] }>(key, CLAUDE_MODEL, POST_IDEAS_REGEN_SYSTEM, regenMsg, 1600);
+      const re = await callDirect<{ ideas?: { text?: string; why?: string; pattern?: string }[] }>(key, CLAUDE_MODEL, POST_IDEAS_REGEN_SYSTEM, regenMsg, 1600, undefined, salvageIdeas);
       const regenerated: { idx: number; idea: PostIdea }[] = [];
       fails.forEach((idx, k) => {
         const r = (re.ideas || [])[k];

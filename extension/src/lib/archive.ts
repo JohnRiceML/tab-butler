@@ -12,10 +12,6 @@ async function readArchive(): Promise<ArchivedTab[]> {
   return (got[CONFIG.ARCHIVE_KEY] as ArchivedTab[] | undefined) ?? [];
 }
 
-export async function getArchive(): Promise<ArchivedTab[]> {
-  return readArchive();
-}
-
 /**
  * Archive then close the given tabs. Returns how many were archived. The batch
  * is also stashed under UNDO_KEY so `undoLast()` can reopen it.

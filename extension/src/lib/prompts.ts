@@ -1,8 +1,7 @@
 /**
- * Prompts for the BYO-key path (extension calls Anthropic directly, no proxy).
- * Mirrors prompts/coach-style system text in proxy/src/lib/prompts.ts, but since
- * a raw fetch can't use structured-output enforcement, each prompt ends with the
- * exact JSON shape to return. Keep in sync with the proxy prompts.
+ * Prompts for the BYO-key path (the extension calls Anthropic directly). A raw
+ * fetch can't use structured-output enforcement, so each JSON prompt ends with
+ * the exact shape to return.
  */
 
 export const CLASSIFY_SYSTEM = `You organize a person's browser tabs into a small set of named, color-coded groups.

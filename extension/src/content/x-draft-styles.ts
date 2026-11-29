@@ -48,11 +48,11 @@ export function draftStyles(ACCENT: string, INK: string): string {
                color:#91dfc3; font-size:9px; font-weight:650; line-height:1; letter-spacing:.25px; text-transform:uppercase; }
 .load { margin:8px 0 2px; padding:12px; border:1px solid rgba(214,154,92,.16); border-radius:11px;
         background:rgba(214,154,92,.04); color:#d3c3ab; font-size:12.5px; line-height:1.55; }
-.ta,.manual-draft { display:block; width:100%; min-width:0; border:1px solid rgba(214,154,92,.24); border-radius:12px;
-                   background:#14110e; color:var(--g-text); padding:12px; font:400 14px/1.6 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
-                   letter-spacing:.02px; box-shadow:inset 0 1px 3px rgba(0,0,0,.12); scrollbar-width:thin; }
+.ta { display:block; width:100%; min-width:0; border:1px solid rgba(214,154,92,.24); border-radius:12px;
+      background:#14110e; color:var(--g-text); padding:12px; font:400 14px/1.6 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+      letter-spacing:.02px; box-shadow:inset 0 1px 3px rgba(0,0,0,.12); scrollbar-width:thin; }
 .ta { min-height:104px; resize:vertical; }
-.ta:focus,.manual-draft:focus { outline:2px solid rgba(214,154,92,.55); outline-offset:2px; border-color:var(--g-accent); }
+.ta:focus { outline:2px solid rgba(214,154,92,.55); outline-offset:2px; border-color:var(--g-accent); }
 .row { display:flex; gap:7px; margin-top:8px; }
 .b { flex:1; min-width:0; min-height:37px; padding:9px 10px; border:1px solid rgba(214,154,92,.2); border-radius:10px;
      background:rgba(214,154,92,.035); color:#dfd1bc; font:550 12px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
@@ -67,7 +67,6 @@ export function draftStyles(ACCENT: string, INK: string): string {
 .manual-state { margin:2px 0 12px; padding:0; border:0; background:transparent; }
 .manual-state b { display:block; color:#e9b87c; font-size:12px; font-weight:650; line-height:1.45; }
 .manual-state span { display:block; margin-top:6px; color:var(--g-muted); font-size:12px; line-height:1.55; }
-.manual-draft { margin-top:12px; resize:none; }
 .manual-actions { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:7px; margin-top:12px; }
 .manual-actions .primary { grid-column:1 / -1; grid-row:1; }
 .manual-actions .b:not(.primary) { background:transparent; }
@@ -108,7 +107,7 @@ export function draftStyles(ACCENT: string, INK: string): string {
   .t { font-size:13px; letter-spacing:-.15px; }
   .ctx { max-height:64px; margin-bottom:10px; }
   .angles,.reply-style { margin-bottom:10px; }
-  .ta,.manual-draft { padding:10px 11px; font-size:13px; line-height:1.6; }
+  .ta { padding:10px 11px; font-size:13px; line-height:1.6; }
   .manual-actions { gap:6px; }
   .manual-actions .b { padding:8px 6px; }
   .row { flex-wrap:wrap; }
@@ -127,7 +126,7 @@ export function draftStyles(ACCENT: string, INK: string): string {
   .p { padding:20px; }
   .t { font-size:15px; }
   .ctx { max-height:84px; font-size:12.5px; }
-  .ta,.manual-draft { padding:14px; font-size:14px; }
+  .ta { padding:14px; font-size:14px; }
   .manual-actions { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .manual-actions .primary { grid-column:auto; grid-row:auto; }
 }

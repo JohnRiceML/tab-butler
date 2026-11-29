@@ -292,13 +292,9 @@ export function serializeCommentLog(value: unknown, limit = DEFAULT_COMMENT_LOG_
   return JSON.stringify(normalizeCommentLog(value, limit));
 }
 
-export const stableSerializeCommentLog = serializeCommentLog;
-
 export function commentLogsEqual(left: unknown, right: unknown, limit = DEFAULT_COMMENT_LOG_LIMIT): boolean {
   return serializeCommentLog(left, limit) === serializeCommentLog(right, limit);
 }
-
-export const equalCommentLogs = commentLogsEqual;
 
 function mergedRemovals(left: CommentLog, right: CommentLog): CommentLogRemoval[] {
   return [...removalMap([...left.removed, ...right.removed]).values()].sort(compareRemovals);
@@ -505,11 +501,6 @@ export function confirmCommentPosted(
   limit = DEFAULT_COMMENT_LOG_LIMIT,
 ): CommentLog {
   return markCommentPosted(value, entry, limit);
-}
-
-/** The exact event reference callers can retain for a one-action undo control. */
-export function latestCommentEntry(value: unknown, limit = DEFAULT_COMMENT_LOG_LIMIT): CommentLogEntry | undefined {
-  return normalizeCommentLog(value, limit).entries[0];
 }
 
 /**

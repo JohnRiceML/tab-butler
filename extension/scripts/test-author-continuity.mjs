@@ -61,7 +61,7 @@ const target = { author: "builder", text: "GPT 6 coding benchmarks need more rea
 // History alone can ground an actual self-report, but a topic mention cannot unlock biography.
 for (const platform of ["x", "linkedin"]) {
   const call = (api, continuity) => platform === "x"
-    ? api.draftReply(target, "plain", undefined, undefined, undefined, undefined, undefined, undefined, "x", undefined, continuity)
+    ? api.draftReply(target, "plain", undefined, undefined, undefined, undefined, undefined, undefined, undefined, continuity)
     : api.draftLinkedInComment(target, { sharedVoice: "plain", continuity });
   const actual = fixture(["I tested GPT 6 on coding tasks."]);
   assert.equal(await call(actual.api, history), "I tested GPT 6 on coding tasks.");
@@ -71,7 +71,7 @@ for (const platform of ["x", "linkedin"]) {
 }
 for (const platform of ["x", "linkedin"]) {
   const draft = (api, continuity, steer) => platform === "x"
-    ? api.draftReply(target, "plain", undefined, "We built a browser extension.", steer, undefined, undefined, "# What I believe\nRepeatable tests beat launch demos.", "x", undefined, continuity)
+    ? api.draftReply(target, "plain", undefined, "We built a browser extension.", steer, undefined, undefined, "# What I believe\nRepeatable tests beat launch demos.", undefined, continuity)
     : api.draftLinkedInComment(target, { sharedVoice: "plain", personalDetail: "We built a browser extension.", soulMd: "# What I believe\nRepeatable tests beat launch demos.", continuity, steer });
   const corrected = "I tested GPT 6 on coding tasks. Unfamiliar repos still need review.";
   const f = fixture(["I haven't tried it, but the test setup matters.", corrected]);

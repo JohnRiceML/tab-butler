@@ -107,11 +107,6 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .scanb { background:none; border:.5px solid rgba(214,154,92,.32); color:${ACCENT}; border-radius:999px;
          font:500 12px -apple-system,system-ui,sans-serif; padding:6px 12px; cursor:pointer; white-space:nowrap; }
 .scanb:hover { background:rgba(214,154,92,.10); } .scanb:disabled { opacity:.6; cursor:default; }
-.findb { min-height:36px; padding:8px 12px; border:1px solid rgba(255,233,205,.12); border-radius:10px; background:${ACCENT}; color:${INK}; font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; white-space:nowrap; }
-.findb:hover { filter:brightness(1.06); } .findb:disabled { opacity:.52; cursor:default; }
-.findb.secondary { border:1px solid var(--g-border); background:transparent; color:var(--g-accent-hover); }
-.findb.secondary:hover { background:rgba(214,154,92,.10); filter:none; }
-.foot .findb { margin-top:10px; }
 .iconb { background:rgba(255,238,211,.025); border:1px solid rgba(214,154,92,.16); color:var(--g-muted); border-radius:9px;
          width:34px; height:34px; cursor:pointer; font-size:15px; line-height:1; flex:0 0 auto; }
 .iconb:hover { background:#221c15; }
@@ -152,7 +147,6 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .dg-count { color:var(--g-text); font-size:11px; font-weight:750; white-space:nowrap; }
 .dg-item.primary .dg-label { color:#e7b277; font-size:12px; font-weight:780; }
 .dg-item.primary .dg-count { font-size:14px; }
-.dg-helper { display:block; margin-top:3px; color:var(--g-subtle); font-size:10.5px; line-height:1.3; }
 .dg-item.done .dg-count { color:#7fcf8d; }
 .dg-track { display:block; height:4px; margin-top:7px; border-radius:999px; overflow:hidden; background:#30271e; }
 .dg-item.primary .dg-track { height:7px; margin-top:9px; background:#382c21; }
@@ -231,7 +225,6 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .idea.open .idea-main { display:none; }
 .idea.open .idea-rowact { margin-left:auto; padding:8px 11px 4px; }
 .idea.dimmed { opacity:.5; pointer-events:none; }
-.idea-pip { flex:0 0 4px; align-self:stretch; background:rgba(214,154,92,.18); }
 .idea.kept { border-color:rgba(214,154,92,.42); }
 .idea.remind-due { border-color:rgba(232,154,60,.5); box-shadow:0 0 0 1px rgba(232,154,60,.22); }
 .idea-remind-chip { color:var(--g-warning); font-weight:700; }
@@ -245,17 +238,10 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .idea-meta { font-size:11px; color:var(--g-subtle); line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .idea-meta b { font-weight:700; }
 .idea-summary { font-size:11px; color:var(--g-subtle); margin-top:6px; } .idea-summary b { font-weight:700; }
-.idea-improve { border:.5px solid rgba(232,154,60,.4); background:rgba(232,154,60,.14); color:#e89a3c; border-radius:9px; padding:8px 12px; font:600 12px inherit; cursor:pointer; }
-.idea-improve:hover { background:rgba(232,154,60,.22); } .idea-improve:disabled { opacity:.6; cursor:default; }
 .idea.open .idea-meta { display:none; }
 .idea-rowact { flex:0 0 auto; display:flex; align-items:center; padding:0 11px 0 3px; }
 .idea-edit { min-width:48px; min-height:32px; border:1px solid var(--g-border); border-radius:8px; background:transparent; color:var(--g-accent-hover); font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; }
 .idea-edit:hover { background:var(--g-raised); color:var(--g-text); }
-.idea-quickopen { border:0; background:none; color:${ACCENT}; font-size:15px; line-height:1; width:30px; height:30px; border-radius:8px; cursor:pointer; }
-.idea-quickopen:hover { background:rgba(214,154,92,.14); }
-.idea.open .idea-quickopen { display:none; }
-.idea-chev { color:var(--g-subtle); font-size:11px; width:14px; text-align:center; transition:transform .15s; }
-.idea.open .idea-chev { transform:rotate(90deg); }
 .idea-body { flex-basis:100%; order:99; display:none; padding:3px 14px 14px; }
 .idea.open .idea-body { display:block; }
 .idea-draft-label { display:block; margin-bottom:6px; color:var(--g-muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.45px; }
@@ -271,8 +257,6 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .idea-outcome a:hover { text-decoration:underline; }
 .idea-why { font-size:12px; color:#b6a892; margin-top:10px; line-height:1.5; }
 .idea-src { font-size:11px; color:var(--g-subtle); margin-top:9px; }
-.idea-srctog { display:block; width:100%; padding:4px 0; border:0; background:none; text-align:left; font:inherit; color:inherit; cursor:pointer; }
-.idea-srctog:hover { color:#cbb89c; }
 .idea-quote { margin-top:7px; border-left:2px solid rgba(214,154,92,.3); padding:2px 0 2px 9px; }
 .idea-qtext { font-size:11.5px; color:#b6a892; line-height:1.4; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; white-space:pre-wrap; }
 .idea-qfoot { display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:10.5px; color:var(--g-subtle); }
@@ -464,12 +448,10 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .reply-action:hover { background:#282018; color:#f3ead9; }
 .reply-action.remove { margin-left:auto; color:#9a806e; }
 .top { display:flex; gap:12px; }
-.botacts { display:flex; align-items:center; gap:3px; flex-wrap:wrap; margin-top:8px; padding-top:7px; border-top:.5px solid rgba(214,154,92,.08); }
 .av { width:40px; height:40px; border-radius:50%; object-fit:cover; flex:0 0 auto; background:#221c15; }
 .av.init { display:inline-flex; align-items:center; justify-content:center; font-size:16px; font-weight:600; color:#fff; }
 .reply-avatar-state { position:relative; display:inline-flex; flex:0 0 auto; border-radius:50%; }
 .reply-avatar-state.offpage::after { content:"↗"; position:absolute; right:-2px; bottom:0; display:flex; align-items:center; justify-content:center; width:14px; height:14px; box-sizing:border-box; border:1px solid #14110d; border-radius:50%; background:var(--g-accent); color:var(--g-bg); font:800 8px/1 -apple-system,system-ui,sans-serif; box-shadow:0 1px 4px rgba(0,0,0,.45); }
-.bodywrap { flex:1; min-width:0; display:flex; gap:12px; }
 .main { flex:1; min-width:0; }
 .nm { display:flex; align-items:center; gap:6px; font-weight:600; font-size:14px; }
 .nmt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
@@ -478,17 +460,15 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .fc { flex:0 0 auto; color:#b6a892; font-weight:500; font-size:12px; white-space:nowrap; }
 .ix { color:#b6a892; font-size:13px; line-height:1.4; margin:7px 0 6px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .why { color:${ACCENT}; font-size:12px; line-height:1.4; display:flex; gap:5px; }
-.why .wst { flex:0 0 auto; } .why b { font-weight:600; }
+.why b { font-weight:600; }
 .meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:5px; font-size:11.5px; color:var(--g-subtle); }
 .chip { font-size:10.5px; font-weight:600; padding:2px 9px; border-radius:999px; }
 .srch { flex:0 0 auto; }
 .pfav { width:14px; height:14px; border-radius:3px; flex:0 0 auto; vertical-align:-3px; }
 .pini { display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%;
         flex:0 0 auto; font-size:9px; font-weight:700; color:#fff; vertical-align:-3px; }
-.rcol { flex:0 0 124px; display:flex; flex-direction:column; }
 .rf { font-size:11px; color:var(--g-subtle); } .inf { cursor:default; }
 .pct { font-size:17px; font-weight:650; line-height:1.15; margin-top:5px; }
-.vd { font-size:11.5px; font-weight:500; margin-top:1px; }
 .acts { margin-top:12px; }
 .draftb { width:100%; background:${ACCENT}; color:${INK}; border:0; border-radius:9px;
           font:600 12.5px -apple-system,system-ui,sans-serif; padding:9px 8px; cursor:pointer; }
@@ -573,7 +553,7 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .rf,.meta,.foot2,.ins-foot,.ins-thin,.ins-more,.dpg-lbl,.dpg-stat,.dpg-movelbl { font-size:11px; color:var(--g-subtle); }
 .ideasub,.idea-why,.tg-post,.tg-warn,.tg-foot,.pcopy,.foot1 { color:var(--g-muted); }
 .rel-tab { min-height:34px; border-width:1px; font-size:12px; }
-.idea-quickopen,.idea-pin,.tg-x,.dpg-treat { min-width:32px; min-height:32px; }
+.idea-pin,.tg-x,.dpg-treat { min-width:32px; min-height:32px; }
 .tg-warn,.dm-warning { color:var(--g-warning); }
 .d,.kmenu,.dl,.rel-body,.growth { scrollbar-width:thin; scrollbar-color:#514333 transparent; }
 /* Layout follows the panel's own size, independently of the X window. */
@@ -593,9 +573,6 @@ export function dockStyles(ACCENT: string, INK: string): string {
   .day-goals { padding:9px 10px; }
   .rel-tabs { padding:7px 10px; overflow-x:auto; }
   .rel-tab { flex:1 0 auto; min-width:94px; }
-  .bodywrap { flex-direction:column; gap:7px; }
-  .rcol { flex:0 0 auto; width:100%; flex-direction:row; align-items:center; gap:10px; }
-  .rcol .acts { margin:0 0 0 auto; }
   .pct { font-size:24px; margin:0; }
   .it { padding:5px 8px; }
   .reply-summary { gap:8px; padding:10px 9px; align-items:start; }
@@ -626,7 +603,6 @@ export function dockStyles(ACCENT: string, INK: string): string {
   .dhl { gap:7px; }
   .dtitle { font-size:14px; overflow-wrap:anywhere; }
   .dsub { font-size:11px; white-space:normal; }
-  .findb { min-height:34px; padding:7px 10px; }
   .reply-tools { padding:3px 11px; gap:6px; }
   .reply-tools-btn { padding:4px 6px; }
   .reply-summary { padding:9px 8px; gap:6px; }
@@ -660,7 +636,7 @@ export function dockStyles(ACCENT: string, INK: string): string {
 /* Keep controls legible in forced colors, including selected segmented tabs. */
 @media (forced-colors: active) {
   .mode.on,.tab.on,.reply-card.open { border-color:Highlight; }
-  .findb,.reply-draft-quick { border:1px solid ButtonText; }
+  .reply-draft-quick { border:1px solid ButtonText; }
 }
 `;
 }
