@@ -7,9 +7,8 @@ import ts from "typescript";
 import { runInNewContext } from "node:vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(join(here, "../src/lib/reply-handoff.ts"), "utf8");
-const js = esbuild.transformSync(src, { loader: "ts", format: "esm" }).code;
-const m = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+const built = await esbuild.build({ entryPoints: [join(here, "../src/lib/reply-typing-handoff.ts")], bundle: true, format: "esm", write: false });
+const m = await import("data:text/javascript;base64," + Buffer.from(built.outputFiles[0].text).toString("base64"));
 
 let pass = 0, fail = 0;
 const ok = (condition, label) => { if (condition) pass++; else { fail++; console.error("  FAIL:", label); } };

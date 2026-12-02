@@ -8,11 +8,10 @@ import { buildDraftContext } from "../lib/draft-context";
 import { allowedTwttrPath } from "../lib/twttr-policy";
 import { normalizeDailyGoals } from "../lib/daily-goals";
 import { dueReminderCount } from "../lib/schedule";
-import { replyPostUrl, statusIdFromPath } from "../lib/reply-handoff";
-import { readReplyTypingSession, replyTypingOwner, replyTypingSessionKey, sanitizeReplyTypingHandoff, REPLY_TYPING_TTL_MS, type ReplyTypingHandoff, type StoredReplyTypingSession } from "../lib/reply-typing-handoff";
+import { readReplyTypingSession, replyPostUrl, replyTypingOwner, replyTypingSessionKey, sanitizeReplyTypingHandoff, REPLY_TYPING_TTL_MS, type ReplyTypingHandoff, type StoredReplyTypingSession } from "../lib/reply-typing-handoff";
 import { isPersonalPostingModel, postingModelCommunityGuidance, postingModelIdeasGuidance } from "../lib/posting-analytics";
 import { LI_BROKER_PROTOCOL, LI_CONSENT_VERSION, canUseLinkedInBroker, hasSupportedLinkedInSenderUrl, isSupportedLinkedInUrl, sanitizeLinkedInDraftPayload, sanitizeLinkedInScorePayload } from "../lib/linkedin-policy";
-import { dismissCommentReview, markCommentPosted, normalizeCommentLog, startCommentReview, undoLatestComment, type CommentLog, type CommentLogEntry } from "../lib/linkedin-state";
+import { dismissCommentReview, markCommentPosted, normalizeCommentLog, undoLatestComment, type CommentLog, type CommentLogEntry } from "../lib/linkedin-state";
 import { linkedInStrategyConfigured, linkedInStrategyPrompt, normalizeLinkedInStrategy, type LinkedInStrategyV1 } from "../lib/linkedin-strategy";
 import { canUseXBroker, hasSupportedXSenderUrl, isSupportedXUrl, sanitizeXDraftPayload, sanitizeXScorePayload } from "../lib/x-policy";
 import { findContributionAnchor } from "../lib/contribution-evidence";
@@ -718,26 +717,6 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         }
         break;
       }
-      case "LI_START_COMMENT_REVIEW": {
-        if (!(await linkedInActivityAllowed(sender))) { sendResponse({ ok: false, error: "linkedin-disabled" }); break; }
-        const metadata = linkedInReviewMetadata(msg);
-        if (!metadata) { sendResponse({ ok: false, error: "invalid-linkedin-review" }); break; }
-        try {
-          const result = await mutateLinkedInLog(async (current) => {
-            const log = startCommentReview(current, { ...metadata, copiedAt: Date.now() });
-            await chrome.storage.local.set({ [CONFIG.LI_COMMENT_LOG_KEY]: log });
-            return {
-              ok: true as const,
-              log,
-              review: log.pending.find((candidate) => candidate.postId === metadata.postId),
-            };
-          });
-          sendResponse(result);
-        } catch (e) {
-          sendResponse({ ok: false, error: (e as Error).message });
-        }
-        break;
-      }
       case "LI_DISMISS_COMMENT_REVIEW": {
         if (!supportedLinkedInSender(sender)) { sendResponse({ ok: false, error: "unsupported-linkedin-sender" }); break; }
         const postId = boundedLinkedInText(msg.postId, LI_POST_ID_MAX);
@@ -850,24 +829,6 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           sendResponse({ reply });
         } catch (e) {
           sendResponse({ error: (e as Error).message });
-        }
-        break;
-      }
-      case "OPEN_REPLY_POST": {
-        if (!/^\d+$/.test(msg.postId)) { sendResponse({ ok: false, error: "invalid-post-id" }); break; }
-        const post = { postId: msg.postId, author: String(msg.author || "").replace(/^@+/, "") };
-        try {
-          const xTabs = await chrome.tabs.query({ url: ["https://x.com/*", "https://twitter.com/*"] });
-          const existing = xTabs.find((candidate) => {
-            try { return statusIdFromPath(new URL(candidate.url || "").pathname) === post.postId; }
-            catch { return false; }
-          });
-          const tab = existing?.id != null
-            ? await chrome.tabs.update(existing.id, { active: true })
-            : await chrome.tabs.create({ url: replyPostUrl(post), active: true });
-          sendResponse({ ok: true, tabId: tab.id });
-        } catch (e) {
-          sendResponse({ ok: false, error: (e as Error).message });
         }
         break;
       }

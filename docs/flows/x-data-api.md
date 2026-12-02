@@ -68,7 +68,7 @@ The header split follows RapidAPI's documented consumer contract: `x-ratelimit-r
 
 - `src/lib/twttr.ts` — shape-tolerant parsers (`parseUser`, `parseTimelineTweets`, `pickDiscoveryTweets`, `pickVoiceSamples`, `pickOwnPosts(WithStats)`, `buildVoiceProfile`); `TwttrUser`/`TwttrTweet` shapes; handles both new GraphQL and legacy JSON. Zero imports (unit-testable in isolation).
 - `src/lib/twttr-policy.ts` — pure cost/cache/provider-reset policy: class table, local fallback envelope, provider-usage math, cache pruning, and allowed paths.
-- `src/lib/twttr-scheduler.ts` — pure adaptive-rate, even-spacing, and bounded priority/fairness policy.
+- `src/lib/twttr-policy.ts` (scheduler section) — pure adaptive-rate, even-spacing, and bounded priority/fairness policy.
 - `src/lib/twttr-governor.ts` — IO orchestration: shared queue, provider headers/backpressure/circuit, one safe rate retry, 15-second timeout, meter, 6 MB cache, and coalescing.
 - `src/background/service-worker.ts` — `TWTTR_GET` / `GET_TWTTR_METER` routing; `twttrFetch` reads the BYO key + fixed host.
 - `src/content/x-copilot.ts` — all consumers: `send()`, `authorReach`/`maybeFetchReach`/`pumpReach`, `fetchOwnData`/`refreshOwnStats`, `runMeasurePass`/`maybeRunDailyLearn`, `generateIdeas`, `verifyApiAlive`.

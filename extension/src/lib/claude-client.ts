@@ -4,7 +4,7 @@ import { ADVISE_SYSTEM, CLASSIFY_SYSTEM, DM_DRAFT_SYSTEM, LINKEDIN_DRAFT_SYSTEM,
 import { linkedinCommentIssues, blockingLinkedInCommentIssues, linkedInCommentRevisionBrief } from "./linkedin-comment-quality";
 import { cleanDraft, cleanLinkedInComment } from "./text-clean";
 import { soulPrompt } from "./soul";
-import { observeCommentWithJev } from "./jev-shadow";
+import { observeCommentWithJev } from "./jev-review";
 import { scorePostsWithJev, JEV_ANALYSIS_CONSENT } from "./jev-analysis";
 import { authorContinuityPrompt, type AuthorContinuity } from "./author-continuity";
 import type { LinkedInCommentLane, LinkedInDecision, LinkedInPersonEvidence } from "./linkedin-opportunity-ranking";

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { runInNewContext } from "node:vm";
 const bundle = async name => (await build({ entryPoints: [new URL(`../src/lib/${name}.ts`, import.meta.url).pathname], bundle: true, platform: "node", format: "cjs", write: false })).outputFiles[0].text;
-const [reviewCode, shadowCode, clientCode] = await Promise.all([bundle("jev-review"), bundle("jev-shadow"), bundle("claude-client")]);
+const [reviewCode, shadowCode, clientCode] = await Promise.all([bundle("jev-review"), bundle("jev-review"), bundle("claude-client")]);
 const load = (code, extra = {}) => {
   const module = { exports: {} };
   runInNewContext(code, { module, exports: module.exports, AbortController, setTimeout, clearTimeout, ...extra });

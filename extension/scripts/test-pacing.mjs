@@ -11,33 +11,19 @@ const here = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(here, "../src/lib/human-pacing.ts"), "utf8");
 const js = esbuild.transformSync(src, { loader: "ts", format: "esm" }).code;
 const mod = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
-const { humanDelayMs, typeChunks, jitterGap } = mod;
+const { humanDelayMs, jitterGap } = mod;
 
 let pass = 0, fail = 0;
 const eq = (a, b, l) => { if (JSON.stringify(a) === JSON.stringify(b)) pass++; else { fail++; console.error("  FAIL:", l, "got", JSON.stringify(a), "want", JSON.stringify(b)); } };
 const ok = (c, l) => { if (c) pass++; else { fail++; console.error("  FAIL:", l); } };
 
 // humanDelayMs: rnd=0 -> lo, rnd=1 -> hi, and always within [lo, hi]
-eq(humanDelayMs("type", () => 0), 28, "type lo");
-eq(humanDelayMs("type", () => 1), 95, "type hi");
-eq(humanDelayMs("settle", () => 0), 650, "settle lo");
-eq(humanDelayMs("settle", () => 1), 1500, "settle hi");
-for (const k of ["type", "react", "menu", "settle"]) {
-  for (const r of [0, 0.25, 0.5, 0.75, 1]) {
-    const v = humanDelayMs(k, () => r);
-    ok(v >= humanDelayMs(k, () => 0) && v <= humanDelayMs(k, () => 1), `${k} within bounds @${r}`);
-  }
+eq(humanDelayMs("menu", () => 0), 320, "menu lo");
+eq(humanDelayMs("menu", () => 1), 780, "menu hi");
+for (const r of [0, 0.25, 0.5, 0.75, 1]) {
+  const v = humanDelayMs("menu", () => r);
+  ok(v >= 320 && v <= 780, `menu within bounds @${r}`);
 }
-ok(humanDelayMs("settle", () => 0) > humanDelayMs("type", () => 1), "settle is slower than typing");
-
-// typeChunks: words with trailing space; lossless; bounded
-eq(typeChunks("ship daily and measure"), ["ship ", "daily ", "and ", "measure"], "word chunks w/ trailing space");
-eq(typeChunks(""), [], "empty -> no chunks");
-eq(typeChunks("solo"), ["solo"], "single word");
-eq(typeChunks("a b c d e", 60).join(""), "a b c d e", "join restores input (short)");
-const long = Array.from({ length: 200 }, (_, i) => `w${i}`).join(" ");
-ok(typeChunks(long, 60).length <= 60, "long reply bounded to maxChunks");
-eq(typeChunks(long, 60).join(""), long, "join restores input (long/merged)");
 
 // jitterGap: stays within ±frac of base; rnd=0.5 -> base
 eq(jitterGap(20000, 0.15, () => 0.5), 20000, "midpoint = base");

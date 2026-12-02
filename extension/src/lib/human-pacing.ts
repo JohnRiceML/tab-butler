@@ -1,6 +1,6 @@
 /**
  * Human-pacing — randomized, bounded delays so the copilot's on-page actions
- * (typing a reply, liking, following) don't fire in robotic lockstep.
+ * (opening a menu before following) don't fire in robotic lockstep.
  *
  * IMPORTANT: this is the MECHANICAL layer only. What actually keeps you off X's
  * spam radar is the PATTERN layer in reply-hygiene.ts — reply volume, duplicate
@@ -10,34 +10,17 @@
  * on top of that. Pure (no DOM/chrome), unit-tested in scripts/test-pacing.mjs.
  */
 
-export type PaceKind = "type" | "react" | "menu" | "settle";
+export type PaceKind = "menu";
 
-/** [min, max] ms per kind. type = between words while typing; react = a quick
- *  focus/reaction; menu = reading a menu before clicking; settle = a beat before
- *  a secondary action (e.g. liking just after inserting). */
+/** [min, max] ms per kind. menu = reading a menu before clicking. */
 const RANGES: Record<PaceKind, readonly [number, number]> = {
-  type: [28, 95],
-  react: [180, 520],
   menu: [320, 780],
-  settle: [650, 1500],
 };
 
 /** A human-ish delay in ms for `kind`. `rnd` is injectable for tests. */
 export function humanDelayMs(kind: PaceKind, rnd: () => number = Math.random): number {
   const [lo, hi] = RANGES[kind];
   return Math.round(lo + (hi - lo) * rnd());
-}
-
-/** Split a reply into "typing" chunks — words with their trailing space, so the
- *  reply builds up word by word. Bounded by `maxChunks`: a very long reply merges
- *  words into groups so the total typing time stays sane. join('') === input. */
-export function typeChunks(text: string, maxChunks = 60): string[] {
-  const words = text.match(/\S+\s*/g) || (text ? [text] : []);
-  if (words.length <= maxChunks) return words;
-  const out: string[] = [];
-  const per = Math.ceil(words.length / maxChunks);
-  for (let i = 0; i < words.length; i += per) out.push(words.slice(i, i + per).join(""));
-  return out;
 }
 
 /** Jitter a base gap by ±frac (e.g. a 20s follow floor becomes ~17–23s) so paced

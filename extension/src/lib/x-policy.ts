@@ -1,6 +1,6 @@
 /** Pure validation for the X scoring/drafting broker; keep page data bounded. */
-export const X_CONSENT_VERSION = "v1" as const;
-export const X_SCORE_MAX_BATCH = 12;
+const X_CONSENT_VERSION = "v1" as const;
+const X_SCORE_MAX_BATCH = 12;
 export const X_PAYLOAD_LIMITS = {
   author: 120, text: 400, context: 320, meta: 220,
   angle: 40, product: 16_000, steer: 500, style: 40, reason: 120,

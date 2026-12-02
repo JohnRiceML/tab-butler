@@ -59,7 +59,7 @@ The reviewer mistook one X acknowledgement for an unsupported personal claim and
 - Facts are passed separately from SOUL and dated history. Learned voice samples and scorer briefs are excluded. The post and draft are explicitly untrusted data.
 - Request destination and model are fixed. Responses must contain every dimension, allowed choices, finite probabilities, a plausible distribution, and the pinned model. Provider error bodies are never logged or forwarded.
 - Review has a separate two-request capacity pool, no queue, a four-second deadline including body consumption, caller cancellation, and rate-limit cooldown. No automatic paid retry.
-- `jev-shadow.ts` requires a key, `jevReviewMode: "shadow"`, and `jevReviewConsent: "v1"`. Missing/invalid settings mean no call. Provider, validation, context-size, or storage failures leave the original draft unchanged. Normal social-context cancellation still cancels the draft request.
+- The shadow observer in `jev-review.ts` requires a key, `jevReviewMode: "shadow"`, and `jevReviewConsent: "v1"`. Missing/invalid settings mean no call. Provider, validation, context-size, or storage failures leave the original draft unchanged. Normal social-context cancellation still cancels the draft request.
 - Only potential flags with confidence at least 0.90 and selected-option probability at least 0.95 enter the summary. These are conservative heuristics, not calibrated correctness guarantees. No flag is not a clean bill of health.
 - The latest 50 metadata-only observations are serialized into a local bounded log. Neither review payloads nor generated text are retained there. Settings show the latest five summaries and let the user clear or disconnect.
 

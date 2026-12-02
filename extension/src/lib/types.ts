@@ -64,11 +64,9 @@ export type Message =
   | { type: "LI_BROKER_STATUS" }
   | { type: "LI_SCORE_POSTS"; posts: { i: number; author: string; text: string; meta?: string; context?: string; authorHeadline?: string; authorKind?: string; connectionDegree?: string }[] }
   | { type: "LI_DRAFT_COMMENT"; author: string; text: string; context?: string; steer?: string; currentDraft?: string; personalDetail?: string; reason?: string; category?: string; anchor?: string; replyMove?: string; replyBrief?: string; opportunityLine?: string; authorHeadline?: string; authorKind?: string; connectionDegree?: string; personReason?: string; commentLane?: string }
-  | { type: "LI_START_COMMENT_REVIEW"; postId: string; author: string; permalink?: string }
   | { type: "LI_DISMISS_COMMENT_REVIEW"; postId: string }
   | { type: "LI_MARK_POSTED"; postId: string; author: string; authorKey?: string; permalink?: string }
   | { type: "LI_UNDO_POSTED"; postId: string; postedAt: number; author?: string; permalink?: string }
-  | { type: "OPEN_REPLY_POST"; postId: string; author: string }
   | { type: "START_REPLY_TYPING"; postId: string; author: string; session: ReplyTypingHandoff }
   | { type: "GET_REPLY_TYPING_SESSION" }
   | { type: "CLEAR_REPLY_TYPING_SESSION" }

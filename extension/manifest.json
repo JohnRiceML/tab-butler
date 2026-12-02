@@ -3,7 +3,7 @@
   "name": "Goobi",
   "version": "0.1.0",
   "description": "A cute blob that tidies your tabs and helps you join good conversations on X and LinkedIn. Local-first, draft-only, and opt-in.",
-  "permissions": ["tabs", "tabGroups", "alarms", "idle", "storage", "sessions", "bookmarks", "system.memory", "history", "favicon", "sidePanel"],
+  "permissions": ["tabs", "tabGroups", "alarms", "idle", "storage", "bookmarks", "system.memory", "history", "favicon", "sidePanel"],
   "host_permissions": [
     "https://api.anthropic.com/*",
     "https://api.typesafe.ai/*",

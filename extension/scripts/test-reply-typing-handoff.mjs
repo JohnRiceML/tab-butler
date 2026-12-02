@@ -10,7 +10,7 @@ async function moduleAt(path) {
   return import("data:text/javascript;base64," + Buffer.from(built.outputFiles[0].text).toString("base64"));
 }
 const transport = await moduleAt("../src/lib/reply-typing-handoff.ts");
-const { replyPostUrl } = await moduleAt("../src/lib/reply-handoff.ts");
+const { replyPostUrl } = transport;
 const { isSupportedXUrl } = await moduleAt("../src/lib/x-policy.ts");
 const { sanitizeReplyTypingHandoff: clean, readReplyTypingSession: read, replyTypingSessionKey: key, REPLY_TYPING_TTL_MS: ttl } = transport;
 const target = { postId: "1234567890123456789", author: "builder" };

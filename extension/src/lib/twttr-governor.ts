@@ -11,7 +11,7 @@
 import { TWTTR_CLASS, TWTTR_BUDGET, classForPath, degradeMode, canFetch, monthKeyOf,
   PROVIDER_QUOTA_OBSERVATION_TTL_MS, providerRetryAt, providerUsedFraction,
   type TwttrCache, cacheExpiry, cacheFresh, pruneCache, TWTTR_CACHE_MAX_ENTRY } from "./twttr-policy";
-import { TWTTR_SCHEDULER_MAX_CONCURRENCY, adaptiveTwttrRate, nextTwttrQueueIndex, twttrDispatchDelayMs } from "./twttr-scheduler";
+import { TWTTR_SCHEDULER_MAX_CONCURRENCY, adaptiveTwttrRate, nextTwttrQueueIndex, twttrDispatchDelayMs } from "./twttr-policy";
 
 const METER_KEY = "twttrMeter";
 const CACHE_KEY = "twttrCache";
