@@ -252,7 +252,8 @@ ok(midBand.opportunity > edgeBand.opportunity, "mid-band reach beats the largest
 const massivePost = m.freshReachCandidate(post({ followers: 2_000_000 }), MY, NOW);
 ok(massivePost && massivePost.opportunity < midBand.opportunity, "massive-account eligibility carries a visibility-gap penalty instead of an automatic size reward");
 
-const copilot = readFileSync(join(here, "../src/content/x-copilot.ts"), "utf8");
+// The X copilot spans the main content script and its split-out Fresh Reach radar module.
+const copilot = ["x-copilot.ts", "x-fresh-reach.ts"].map((f) => readFileSync(join(here, "../src/content/" + f), "utf8")).join("\n");
 const dockCss = readFileSync(join(here, "../src/content/x-dock-styles.ts"), "utf8");
 ok(copilot.includes("findHeavyHitters(true, [nicheSearchQuery(q), ...explorationQueries])"), "manual hunt pairs the focused lens with rotating Top discovery lenses");
 ok(copilot.includes("filter((query) => query !== focused)"), "the first rotating Top lens cannot duplicate the always-on focused query");

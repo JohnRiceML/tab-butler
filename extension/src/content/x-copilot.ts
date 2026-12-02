@@ -1,6 +1,10 @@
 import { dockStyles } from "./x-dock-styles";
 import { draftStyles } from "./x-draft-styles";
 import { mountReplyTyping } from "./x-reply-typing";
+import {
+  captureFreshRadarTweets, findHeavyHitters, heavyHitters, heavyLoading, heavyTried, markFreshRadarTried, mergeHeavyHitterEntry,
+  resetFreshReachRadar, schedulePersistReach, showAllFreshRadar, syncFreshReachShortlistIntoRadar, toggleShowAllFreshRadar,
+} from "./x-fresh-reach";
 import type { ReplyPostTarget, ReplyTypingHandoff } from "../lib/reply-typing-handoff";
 import { CONFIG } from "../lib/config";
 import { rememberOverlayView } from "../lib/overlay-view";
@@ -57,7 +61,7 @@ const BATCH = 12;
 let scoreCalls = 0;
 let enabled = true;
 let paused = false; // temporary "take a break" — halts scanning/surfacing/API until resumed
-let selfHandle = "";
+export let selfHandle = "";
 let noKeyNotified = false;
 let scanCapNotified = false; // surface the per-session scan cap once, instead of silently stopping
 
@@ -72,11 +76,11 @@ let learnLoopOn = false;  // close-the-loop kill switch: MEASURED outcomes influ
 let debugOn = false;      // dev-only: exposes window.__goobiExport() for backtesting. No product effect.
 
 /** Twttr (X-data API) enrichment, all read-only + best-effort. */
-let xNiche = "";              // the niche query "Find spots" searches X for
+export let xNiche = "";              // the niche query "Find spots" searches X for
 let premiumTier = "";         // "", "free", "premium", "premium+" — an honest covariate, never a score input
 let dailyGoals: DailyGoals = DEFAULT_DAILY_GOALS;
 let profileState: ProfileState | undefined; // own-profile harvest (pinned id + bio length), $0
-let myFollowers = 0;          // the user's own follower count, for the reach sweet-spot
+export let myFollowers = 0;          // the user's own follower count, for the reach sweet-spot
 let twttrUnconfigured = false; // once the SW reports no key/host, stop trying until settings change
 let growthStore: GrowthStore = freshGrowthStore(""); // account-level strategy experiments + outcome windows
 
@@ -156,7 +160,7 @@ interface FreshReachEvidence {
   distributionScore: number;
   openingScore?: number;
 }
-interface HeavyHitterEntry {
+export interface HeavyHitterEntry {
   followers: number; engRate: number; n: number; at?: number;
   distributionScore?: number; distributionObservedAt?: number;
   viewRate?: number; viewRateObservedAt?: number;
@@ -169,7 +173,7 @@ interface HeavyHitterEntry {
   shortlisted?: boolean; replyViewOutcomes?: number; replyViewScore?: number; bestReplyViews?: number; shortlistAt?: number;
   source?: "top" | "latest";
 }
-interface HeavyHitterStore { ownerHandle?: string; niche?: string; entries?: Record<string, HeavyHitterEntry>; }
+export interface HeavyHitterStore { ownerHandle?: string; niche?: string; entries?: Record<string, HeavyHitterEntry>; }
 interface FreshReachWatchEntry {
   handle: string; followers: number; addedAt: number;
   lastCheckedAt?: number; checks?: number; strongOpenings?: number; openingPostIds?: string[];
@@ -223,7 +227,7 @@ function feedPostMatches(post: Queued): boolean {
   return !!live && feedInputKey(live) === feedInputKey(post);
 }
 
-function getLocal(key: string): Promise<unknown> {
+export function getLocal(key: string): Promise<unknown> {
   return new Promise((res) => {
     try { chrome.storage.local.get(key, (o) => res(chrome.runtime.lastError ? undefined : o[key])); }
     catch { res(undefined); } // context died mid-call
@@ -232,11 +236,11 @@ function getLocal(key: string): Promise<unknown> {
 /** chrome.storage.local.set THROWS SYNCHRONOUSLY once the context is invalidated — before
  *  it returns a promise — so a trailing `.catch()` never attaches and the error escapes.
  *  Gate on the live context + wrap, so every persist is best-effort and never uncaught. */
-function safeSet(obj: Record<string, unknown>): void {
+export function safeSet(obj: Record<string, unknown>): void {
   if (invalidated || !contextOK()) return;
   try { void chrome.storage.local.set(obj).catch(() => { /* best-effort */ }); } catch { /* context died mid-call */ }
 }
-function send<T>(msg: unknown): Promise<T | undefined> {
+export function send<T>(msg: unknown): Promise<T | undefined> {
   return new Promise((res) => {
     try {
       chrome.runtime.sendMessage(msg, (r) => res(chrome.runtime.lastError ? undefined : (r as T)));
@@ -312,7 +316,7 @@ function isPromoted(el: HTMLElement): boolean {
     return t === "Promoted" || t === "Ad";
   });
 }
-function getSelf(): string {
+export function getSelf(): string {
   const a = document.querySelector<HTMLAnchorElement>('[data-testid="AppTabBar_Profile_Link"]');
   return (a?.getAttribute("href") || "").replace(/^\//, "").toLowerCase();
 }
@@ -748,7 +752,7 @@ let freshReachWatchStore: FreshReachWatchStore = { ownerHandle: "", entries: [] 
 let freshReachWatchAdding = false;
 let freshReachWatchMsg = "";
 /** Canonical X handle key: no leading @, trimmed, lowercase. */
-function normalizeWatchHandle(value: string): string { return value.replace(/^@+/, "").trim().toLowerCase(); }
+export function normalizeWatchHandle(value: string): string { return value.replace(/^@+/, "").trim().toLowerCase(); }
 function normalizeFreshReachWatchStore(value: unknown, ownerHandle: string): FreshReachWatchStore {
   const owner = normalizeWatchHandle(ownerHandle);
   const raw = value && typeof value === "object" ? value as Partial<FreshReachWatchStore> : {};
@@ -821,7 +825,7 @@ function nextFreshReachExploreQuery(niche: string): string {
 }
 
 /** The compact user-specific massive-account keep-list, derived from settled reply views. */
-function currentFreshReachShortlist(): FreshReachShortlistAccount[] {
+export function currentFreshReachShortlist(): FreshReachShortlistAccount[] {
   return freshReachShortlist(replyLog.sent, myFollowers);
 }
 
@@ -944,7 +948,7 @@ interface FreshReachAuthorHunt {
   providerCalls: number; cacheHits: number; budgetLimited: boolean;
   providerStatus?: number; providerError?: string;
 }
-interface TwttrGetResponse {
+export interface TwttrGetResponse {
   ok?: boolean; status?: number; data?: unknown; error?: string;
   cached?: boolean; network?: boolean; networkAttempts?: number;
   cachedAt?: number; cacheAgeMs?: number;
@@ -2525,7 +2529,7 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
   if (opts.loading || opts.note) requestAnimationFrame(() => { if (panelRoot === root) x.focus(); });
 }
 
-function toast(msg: string) {
+export function toast(msg: string) {
   const host = document.createElement("div");
   Object.assign(host.style, { position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: "2147483647", pointerEvents: "none" } as Partial<CSSStyleDeclaration>);
   const root = host.attachShadow({ mode: "closed" });
@@ -2638,7 +2642,7 @@ function watchSetupGate(): void {
 
 /** handle(lower) -> follower lookup. `followers` set once known; `pending`
  *  while a request is in flight; `failed` + `at` to back off transient misses. */
-const authorReach = new Map<string, { followers?: number; following?: number; bio?: string; at: number; pending?: boolean; failed?: boolean }>();
+export const authorReach = new Map<string, { followers?: number; following?: number; bio?: string; at: number; pending?: boolean; failed?: boolean }>();
 const reachQueue: string[] = [];
 let reachInFlight = 0;
 let reachLookups = 0;            // lookup attempts this session (a failed author may retry after REACH_FAIL_TTL)
@@ -3622,7 +3626,7 @@ const OWN_POSTS_TTL = 24 * HOUR_MS;     // idea de-dupe text
 const OWN_STATS_TTL = 60 * 60_000;      // 60 min — real "views today" stat
 interface OwnPostsCache { posts: string[]; stats?: OwnPost[]; at: number; handle: string }
 let ownStats: OwnPost[] | undefined;    // in memory so the strip renders synchronously
-async function myHandle(): Promise<string> { return (((await getLocal(CONFIG.X_MY_HANDLE_KEY)) as string) || "").replace(/^@/, "").trim(); }
+export async function myHandle(): Promise<string> { return (((await getLocal(CONFIG.X_MY_HANDLE_KEY)) as string) || "").replace(/^@/, "").trim(); }
 /** One from:<handle> search-v3 call → cache both text (de-dupe) and stats (views). */
 async function fetchOwnData(handle: string): Promise<OwnPostsCache | null> {
   const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({
@@ -5131,325 +5135,6 @@ async function draftTargetReply(handle: string): Promise<void> {
   } finally { targetBusy.delete(handle); goobiDrafting = false; refreshGoobi(); renderDock(); }
 }
 
-/* ---- Fresh Reach radar: discover larger accounts through governed Top + Latest searches ---- */
-/** Cross-session persistence for the two coverage caches — implements the governor's stated v2.
- *  MERGE-into-stored (never overwrite: the long-session memory bound clears the in-memory maps,
- *  and a plain write would wipe the compounding history), prune past-TTL on both load and write,
- *  cap sizes. authorReach is PUBLIC author data (no owner stamp); heavyHitters is derived from
- *  the user's niche QUERY, so it's stamped with the niche and flushed when the niche changes. */
-const REACH_PERSIST_MAX = 600, HEAVY_PERSIST_MAX = 400;
-type ReachEntry = { followers?: number; following?: number; bio?: string; at: number };
-function mergeHeavyHitterEntry(stored: HeavyHitterEntry | undefined, live: HeavyHitterEntry): HeavyHitterEntry {
-  if (!stored) return live;
-  const allIds = [...new Set([...(stored.openingPostIds ?? []), ...(live.openingPostIds ?? [])])];
-  const ids = allIds.slice(-20);
-  const checkCounts = mergeFreshReachCounters(stored.checkCounts, live.checkCounts, stored.checks ?? 0, live.checks ?? 0);
-  const openingBaseCount = Math.max(
-    stored.openingBaseCount ?? stored.strongOpenings ?? stored.openingPostIds?.length ?? 0,
-    live.openingBaseCount ?? live.strongOpenings ?? live.openingPostIds?.length ?? 0,
-  );
-  const openingEventIds = [...new Set([...(stored.openingEventIds ?? []), ...(live.openingEventIds ?? [])])];
-  const liveIsNewer = (live.lastSeenAt ?? live.at ?? 0) >= (stored.lastSeenAt ?? stored.at ?? 0);
-  const shortlist = (live.shortlistAt ?? 0) >= (stored.shortlistAt ?? 0) ? live : stored;
-  const now = Date.now();
-  const storedFallback = stored.lastSeenAt ?? stored.discoveredAt ?? stored.at;
-  const liveFallback = live.lastSeenAt ?? live.discoveredAt ?? live.at;
-  const distribution = strongestFreshReachEvidence(
-    { value: stored.distributionScore, observedAt: stored.distributionObservedAt ?? storedFallback },
-    { value: live.distributionScore, observedAt: live.distributionObservedAt ?? liveFallback },
-    now,
-  );
-  const viewRate = strongestFreshReachEvidence(
-    { value: stored.viewRate, observedAt: stored.viewRateObservedAt ?? storedFallback },
-    { value: live.viewRate, observedAt: live.viewRateObservedAt ?? liveFallback },
-    now,
-  );
-  const peakViews = strongestFreshReachEvidence(
-    { value: stored.peakViews, observedAt: stored.peakViewsObservedAt ?? storedFallback },
-    { value: live.peakViews, observedAt: live.peakViewsObservedAt ?? liveFallback },
-    now,
-  );
-  const peakEngagements = strongestFreshReachEvidence(
-    { value: stored.peakEngagements, observedAt: stored.peakEngagementsObservedAt ?? storedFallback },
-    { value: live.peakEngagements, observedAt: live.peakEngagementsObservedAt ?? liveFallback },
-    now,
-  );
-  return {
-    ...stored, ...live,
-    followers: liveIsNewer ? live.followers : stored.followers,
-    engRate: liveIsNewer ? live.engRate : stored.engRate,
-    n: Math.max(stored.n, live.n),
-    at: Math.max(stored.at ?? 0, live.at ?? 0) || undefined,
-    discoveredAt: Math.min(stored.discoveredAt ?? Infinity, live.discoveredAt ?? Infinity) === Infinity ? undefined : Math.min(stored.discoveredAt ?? Infinity, live.discoveredAt ?? Infinity),
-    lastSeenAt: Math.max(stored.lastSeenAt ?? 0, live.lastSeenAt ?? 0) || undefined,
-    lastCheckedAt: Math.max(stored.lastCheckedAt ?? 0, live.lastCheckedAt ?? 0) || undefined,
-    checkCounts: Object.keys(checkCounts).length ? checkCounts : undefined,
-    checks: freshReachCounterTotal(checkCounts) || undefined,
-    openingPostIds: ids.length ? ids : undefined,
-    openingBaseCount: openingBaseCount || undefined,
-    openingEventIds: openingEventIds.length ? openingEventIds : undefined,
-    strongOpenings: Math.max(openingBaseCount + openingEventIds.length, allIds.length, stored.strongOpenings ?? 0, live.strongOpenings ?? 0) || undefined,
-    distributionScore: distribution.value,
-    distributionObservedAt: distribution.observedAt,
-    viewRate: viewRate.value,
-    viewRateObservedAt: viewRate.observedAt,
-    peakViews: peakViews.value,
-    peakViewsObservedAt: peakViews.observedAt,
-    peakEngagements: peakEngagements.value,
-    peakEngagementsObservedAt: peakEngagements.observedAt,
-    source: stored.source === "top" || live.source === "top" ? "top" : (live.source ?? stored.source),
-    shortlisted: shortlist.shortlisted,
-    replyViewOutcomes: shortlist.replyViewOutcomes,
-    replyViewScore: shortlist.replyViewScore,
-    bestReplyViews: shortlist.bestReplyViews,
-    shortlistAt: shortlist.shortlistAt,
-  };
-}
-async function persistReachCaches(): Promise<void> {
-  // Two-tab note: this read-modify-write can drop the OTHER tab's increments (both merge from the
-  // same stored snapshot; last writer wins). Accepted — every entry is a TTL'd, refetchable cache.
-  const now = Date.now();
-  // authorReach: merge fresh, real entries (pending/failed are session-only states, never persisted)
-  const storedR = (await getLocal(CONFIG.X_AUTHOR_REACH_KEY)) as Record<string, ReachEntry> | undefined;
-  const mergedR: Record<string, ReachEntry> = {};
-  for (const [k, v] of Object.entries(storedR ?? {})) if (v && now - v.at < AUTHOR_REACH_TTL_MS) mergedR[k] = v;
-  for (const [k, v] of authorReach) if (!v.pending && !v.failed && now - v.at < AUTHOR_REACH_TTL_MS) mergedR[k] = { followers: v.followers, following: v.following, bio: v.bio, at: v.at };
-  const rKeys = Object.keys(mergedR);
-  if (rKeys.length > REACH_PERSIST_MAX) for (const k of rKeys.sort((a, b) => mergedR[a].at - mergedR[b].at).slice(0, rKeys.length - REACH_PERSIST_MAX)) delete mergedR[k];
-  safeSet({ [CONFIG.X_AUTHOR_REACH_KEY]: mergedR });
-  // heavyHitters: same merge, stamped with the niche that produced it
-  const niche = xNiche.trim();
-  const ownerHandle = normalizeWatchHandle(await myHandle() || getSelf());
-  if (niche && ownerHandle) {
-    const storedH = (await getLocal(CONFIG.X_HEAVY_HITTERS_KEY)) as HeavyHitterStore | undefined;
-    const mergedH: Record<string, HeavyHitterEntry> = {};
-    if (storedH?.ownerHandle === ownerHandle && storedH.niche === niche) for (const [k, v] of Object.entries(storedH.entries ?? {})) if (v?.at && now - v.at < HEAVY_HITTER_TTL_MS) mergedH[k] = v;
-    for (const [k, v] of heavyHitters) if (v.at && now - v.at < HEAVY_HITTER_TTL_MS) mergedH[k] = mergeHeavyHitterEntry(mergedH[k], v);
-    const hKeys = Object.keys(mergedH);
-    if (hKeys.length > HEAVY_PERSIST_MAX) for (const k of hKeys.sort((a, b) => (mergedH[a].at ?? 0) - (mergedH[b].at ?? 0)).slice(0, hKeys.length - HEAVY_PERSIST_MAX)) delete mergedH[k];
-    safeSet({ [CONFIG.X_HEAVY_HITTERS_KEY]: { ownerHandle, niche, entries: mergedH } });
-  }
-}
-let persistReachTimer: number | undefined;
-function schedulePersistReach(): void {
-  if (persistReachTimer) clearTimeout(persistReachTimer);
-  persistReachTimer = setTimeout(() => { persistReachTimer = undefined; void persistReachCaches(); }, 2000) as unknown as number;
-}
-
-let heavyHitters = new Map<string, HeavyHitterEntry>(); // persistent Fresh Reach radar: size, observed engagement, checks, and strong openings
-let heavyLoading = false;
-let showAllFreshRadar = false;
-interface HeavyRefreshResult {
-  discovered: number; total: number; budgetLimited: boolean;
-  providerCalls: number; cacheHits: number;
-  status?: number; error?: string;
-}
-const heavyFlights = new Map<string, Promise<HeavyRefreshResult>>();
-let heavyTried = false; // auto-discover once per session on entering Targets
-
-/** Fold the max-10 settled reply-view keep-list into the durable radar. The reply ledger remains
- * the source of truth; these copied fields only keep API rotation/check timestamps useful. */
-function syncFreshReachShortlistIntoRadar(): FreshReachShortlistAccount[] {
-  const shortlist = currentFreshReachShortlist();
-  const desired = new Map(shortlist.map((winner) => [winner.handle, winner]));
-  let changed = false;
-  for (const [handle, entry] of heavyHitters) {
-    const winner = desired.get(handle);
-    if (!winner) {
-      if (entry.shortlisted || entry.replyViewOutcomes != null || entry.replyViewScore != null || entry.bestReplyViews != null || entry.shortlistAt != null) {
-        changed = true;
-        delete entry.shortlisted;
-        delete entry.replyViewOutcomes;
-        delete entry.replyViewScore;
-        delete entry.bestReplyViews;
-        delete entry.shortlistAt;
-      }
-      continue;
-    }
-    desired.delete(handle);
-    if (!entry.shortlisted || entry.followers !== winner.followers || entry.replyViewOutcomes !== winner.outcomes
-      || entry.replyViewScore !== winner.replyViewScore || entry.bestReplyViews !== winner.bestReplyViews || entry.shortlistAt !== winner.lastOutcomeAt) changed = true;
-    heavyHitters.set(handle, {
-      ...entry,
-      followers: winner.followers,
-      at: Math.max(entry.at ?? 0, winner.lastOutcomeAt),
-      discoveredAt: entry.discoveredAt ?? winner.lastOutcomeAt,
-      shortlisted: true,
-      replyViewOutcomes: winner.outcomes,
-      replyViewScore: winner.replyViewScore,
-      bestReplyViews: winner.bestReplyViews,
-      shortlistAt: winner.lastOutcomeAt,
-    });
-    authorReach.set(winner.handle, { ...(authorReach.get(winner.handle) ?? { at: winner.lastOutcomeAt }), followers: winner.followers, at: Date.now() });
-  }
-  for (const winner of desired.values()) {
-    if (!winner.followers) continue;
-    changed = true;
-    heavyHitters.set(winner.handle, {
-      followers: winner.followers,
-      engRate: 0,
-      n: 0,
-      at: winner.lastOutcomeAt,
-      discoveredAt: winner.lastOutcomeAt,
-      shortlisted: true,
-      replyViewOutcomes: winner.outcomes,
-      replyViewScore: winner.replyViewScore,
-      bestReplyViews: winner.bestReplyViews,
-      shortlistAt: winner.lastOutcomeAt,
-    });
-    authorReach.set(winner.handle, { followers: winner.followers, at: Date.now() });
-  }
-  if (changed) schedulePersistReach();
-  return shortlist;
-}
-
-/** Fold niche-search authors into the persistent radar. Top and Latest are discovery evidence only;
- * every individual post still has to pass the strict live/content gates before it becomes a reply. */
-function captureFreshRadarTweets(tweets: readonly TwttrTweet[], source: "top" | "latest"): number {
-  const now = Date.now();
-  let discovered = 0;
-  const grouped = new Map<string, { followers: number; observedAt: number; rates: number[]; viewRates: number[]; distribution: number[]; views: number[]; engagements: number[] }>();
-  for (const tweet of tweets) {
-    if (tweet.isReply || !tweet.author || !tweet.followers || tweet.followers < Math.max(2, myFollowers * 2)) continue;
-    if (!tweet.text || looksLikeRT(tweet.text) || !isEnglish(tweet.text, tweet.lang) || isBait(tweet.text)) continue;
-    const handle = tweet.author.toLowerCase();
-    if (!/^[a-z0-9_]{1,15}$/.test(handle) || handle === selfHandle) continue;
-    const snapshotAt = tweet.observedAt ?? now;
-    const signals = freshReachPostSignals(tweet, snapshotAt);
-    const engagementRate = signals.engagementRate ?? 0;
-    const group = grouped.get(handle) ?? { followers: tweet.followers, observedAt: snapshotAt, rates: [], viewRates: [], distribution: [], views: [], engagements: [] };
-    group.followers = tweet.followers;
-    group.observedAt = Math.min(group.observedAt, snapshotAt); // conservative when snapshots are mixed
-    group.rates.push(engagementRate);
-    if (signals.viewRate != null) group.viewRates.push(signals.viewRate);
-    group.distribution.push(signals.distributionScore);
-    if (tweet.views != null) group.views.push(tweet.views);
-    if (signals.engagements != null) group.engagements.push(signals.engagements);
-    grouped.set(handle, group);
-  }
-  const robust = (values: number[]): number => {
-    if (!values.length) return 0;
-    const sorted = [...values].sort((a, b) => a - b);
-    const median = sorted[Math.floor((sorted.length - 1) / 2)];
-    return 0.65 * sorted[sorted.length - 1] + 0.35 * median;
-  };
-  for (const [handle, group] of grouped) {
-    const evidenceAt = group.observedAt;
-    const previous = heavyHitters.get(handle);
-    if (!previous) discovered++;
-    const observedRate = robust(group.rates);
-    const observedDistribution = robust(group.distribution);
-    const observedViewRate = robust(group.viewRates);
-    const fallback = previous?.lastSeenAt ?? previous?.discoveredAt ?? previous?.at;
-    const distribution = strongestFreshReachEvidence(
-      { value: previous?.distributionScore, observedAt: previous?.distributionObservedAt ?? fallback },
-      { value: observedDistribution, observedAt: evidenceAt },
-      now,
-    );
-    const viewRate = strongestFreshReachEvidence(
-      { value: previous?.viewRate, observedAt: previous?.viewRateObservedAt ?? fallback },
-      { value: observedViewRate, observedAt: group.viewRates.length ? evidenceAt : undefined },
-      now,
-    );
-    const peakViews = strongestFreshReachEvidence(
-      { value: previous?.peakViews, observedAt: previous?.peakViewsObservedAt ?? fallback },
-      { value: group.views.length ? Math.max(...group.views) : undefined, observedAt: group.views.length ? evidenceAt : undefined },
-      now,
-    );
-    const peakEngagements = strongestFreshReachEvidence(
-      { value: previous?.peakEngagements, observedAt: previous?.peakEngagementsObservedAt ?? fallback },
-      { value: group.engagements.length ? Math.max(...group.engagements) : undefined, observedAt: group.engagements.length ? evidenceAt : undefined },
-      now,
-    );
-    heavyHitters.set(handle, {
-      ...previous,
-      followers: group.followers,
-      engRate: source === "top" ? observedRate : (previous?.engRate ?? observedRate),
-      distributionScore: distribution.value,
-      distributionObservedAt: distribution.observedAt,
-      viewRate: viewRate.value,
-      viewRateObservedAt: viewRate.observedAt,
-      peakViews: peakViews.value,
-      peakViewsObservedAt: peakViews.observedAt,
-      peakEngagements: peakEngagements.value,
-      peakEngagementsObservedAt: peakEngagements.observedAt,
-      n: source === "top" ? group.rates.length : (previous?.n ?? group.rates.length),
-      at: Math.max(previous?.at ?? 0, evidenceAt),
-      discoveredAt: previous?.discoveredAt ?? evidenceAt,
-      lastSeenAt: Math.max(previous?.lastSeenAt ?? 0, evidenceAt),
-      source: previous?.source === "top" ? "top" : source,
-    });
-    authorReach.set(handle, { ...(authorReach.get(handle) ?? { at: evidenceAt }), followers: group.followers, at: Math.max(authorReach.get(handle)?.at ?? 0, evidenceAt) });
-  }
-  if (heavyHitters.size > HEAVY_PERSIST_MAX) {
-    const overflow = heavyHitters.size - HEAVY_PERSIST_MAX;
-    const oldest = [...heavyHitters.entries()].sort((a, b) => (a[1].at ?? 0) - (b[1].at ?? 0)).slice(0, overflow);
-    for (const [handle] of oldest) heavyHitters.delete(handle);
-  }
-  if (grouped.size) schedulePersistReach();
-  return discovered;
-}
-/** Top search supplies account-discovery evidence and normalized observed distribution. A manual
- * Fresh hunt uses the focused niche query and up to two rotating exploration queries; the governor
- * still owns caching and monthly-budget enforcement for every request. */
-function findHeavyHitters(silent = false, queryOverride?: string | readonly string[]): Promise<HeavyRefreshResult> {
-  const niche = xNiche.trim();
-  if (!niche) return Promise.resolve({ discovered: 0, total: heavyHitters.size, budgetLimited: false, providerCalls: 0, cacheHits: 0 });
-  const requested = Array.isArray(queryOverride) ? queryOverride : [queryOverride || nicheSearchQuery(niche)];
-  const queries = [...new Set(requested.map((query) => query.trim()).filter(Boolean))].slice(0, FRESH_REACH_TOP_LENSES);
-  const flightKey = queries.join("\n");
-  const existing = heavyFlights.get(flightKey);
-  if (existing) return existing;
-  heavyLoading = true; if (!silent) renderDock();
-  let flight!: Promise<HeavyRefreshResult>;
-  flight = (async () => { try {
-    // LIVE-VERIFIED 2026-07: the provider's Top tab REJECTS search operators (-filter:/lang: →
-    // zero results) while honoring the OR-topic form — so the query is operator-FREE and the
-    // quality filtering happens entirely in the client-side screen below (isBait/RT/lang), which
-    // was already in place. (The operator suffix added in the "hardening" pass silently killed
-    // this feature: 0 parsed → empty pool, no error.)
-    const results = await Promise.all(queries.map((query) => send<TwttrGetResponse>({
-      type: "TWTTR_GET", path: "search-v3", query: { type: "Top", count: "40", query }, intent: true,
-    })));
-    const providerCalls = results.reduce((sum, result) => sum + (result?.networkAttempts ?? (result?.network ? 1 : 0)), 0);
-    const cacheHits = results.filter((result) => result?.cached).length;
-    const successful = results.filter((result) => result?.ok);
-    const firstFailure = results.find((result) => !result?.ok);
-    const firstError = firstFailure?.error;
-    if (!successful.length) {
-      if (!silent) {
-        if (firstError === "no-twttr-config") toast("Add your RapidAPI key in the Goobi panel to expand the Fresh Reach radar.");
-        else if (firstError?.startsWith("budget-")) toast("Local/provider X-data safety budget nearly used — check RapidAPI for the billing-cycle reset.");
-        else if ([401, 402, 403].includes(firstFailure?.status ?? 0)) toast(`Fresh Reach radar blocked (HTTP ${firstFailure?.status}) — the key is invalid or not subscribed to twitter241.`);
-        else if (firstFailure?.status === 429 || firstError?.startsWith("provider-backoff")) toast("Fresh Reach radar is waiting for the provider rate-limit/backoff window to reset.");
-        else toast("Couldn't expand the Fresh Reach radar — try again.");
-      }
-      return {
-        discovered: 0, total: heavyHitters.size,
-        budgetLimited: !!firstError?.startsWith("budget-"),
-        providerCalls, cacheHits,
-        status: firstFailure?.status, error: firstError,
-      };
-    }
-    const now = Date.now();
-    for (const [handle, value] of heavyHitters) if (!value.at || now - value.at >= HEAVY_HITTER_TTL_MS) heavyHitters.delete(handle);
-    const discovered = captureFreshRadarTweets(results.flatMap((result) => result?.ok
-      ? parseTimelineTweets(result.data).map((post) => ({ ...post, observedAt: result.cachedAt ?? now }))
-      : []), "top");
-    return {
-      discovered, total: heavyHitters.size,
-      budgetLimited: results.some((result) => result?.error?.startsWith("budget-")),
-      providerCalls, cacheHits,
-    };
-  } finally {
-    if (heavyFlights.get(flightKey) === flight) heavyFlights.delete(flightKey);
-    heavyLoading = heavyFlights.size > 0;
-    if (!silent) renderDock();
-  } })();
-  heavyFlights.set(flightKey, flight);
-  return flight;
-}
-
 function buildTargets(): HTMLElement {
   const wrap = document.createElement("div"); wrap.className = "ideas"; // reuse the flex-scroll container
   const head = document.createElement("div"); head.className = "ideahead";
@@ -5506,7 +5191,7 @@ function buildTargets(): HTMLElement {
   hhB.onclick = () => void findHeavyHitters(false, nextFreshReachExploreQuery(xNiche));
   head.append(hhB);
   const hasDiscoveredRadar = [...heavyHitters.values()].some((entry) => entry.source === "top" || entry.source === "latest");
-  if (xNiche.trim() && !hasDiscoveredRadar && !heavyLoading && !heavyTried) { heavyTried = true; void findHeavyHitters(); }
+  if (xNiche.trim() && !hasDiscoveredRadar && !heavyLoading && !heavyTried) { markFreshRadarTried(); void findHeavyHitters(); }
   wrap.append(head);
 
   const now = Date.now();
@@ -5592,7 +5277,7 @@ function buildTargets(): HTMLElement {
       const more = document.createElement("button"); more.className = "lk";
       more.textContent = showAllFreshRadar ? "Show strongest 12" : `Show all ${radarAccounts.length} saved accounts`;
       more.title = showAllFreshRadar ? "Collapse the radar list" : `${radarAccounts.length - 12} more accounts remain in automatic scan rotation even while hidden`;
-      more.onclick = () => { showAllFreshRadar = !showAllFreshRadar; renderDock(); };
+      more.onclick = () => { toggleShowAllFreshRadar(); renderDock(); };
       body.append(more);
     }
   }
@@ -6195,7 +5880,7 @@ function buildGrowth(): HTMLElement {
   return wrap;
 }
 
-function renderDock() {
+export function renderDock() {
   if (!enabled || invalidated || isOverlayResizing()) return;
   if (dockPlayOpen && dockRoot?.querySelector(".dplay")) return; // playground is live — ambient re-renders must not tear it down under the user
   const root = ensureDock();
@@ -6777,7 +6462,7 @@ async function boot() {
     }
     if (changes[CONFIG.X_NICHE_KEY]) {
       xNiche = (changes[CONFIG.X_NICHE_KEY].newValue as string) || "";
-      heavyHitters = new Map(); heavyTried = false; showAllFreshRadar = false; // the radar is tied to the active scoring context; re-discover when that context changes
+      resetFreshReachRadar(); // the radar is tied to the active scoring context; re-discover when that context changes
       syncFreshReachShortlistIntoRadar(); // measured winners survive a niche change; every new post is still content-gated against the new niche
     }
     if (changes[CONFIG.X_NICHE_KEY] || changes[CONFIG.X_PRODUCTS_KEY]) {
@@ -6813,7 +6498,7 @@ async function boot() {
     if (changes[CONFIG.X_MY_HANDLE_KEY]) {
       resetFeedScores(); opps.clear();
       selfHandle = ""; ownStats = undefined; growthOwnerProblem = "";
-      heavyHitters = new Map(); heavyTried = false; showAllFreshRadar = false;
+      resetFreshReachRadar();
       replyLog = freshReplyLog(normalizeWatchHandle(String(changes[CONFIG.X_MY_HANDLE_KEY].newValue || getSelf())));
       commentedIds.clear(); invalidateLearnedMults();
       void ensureTargetOwner(); void ensureFreshReachWatchOwner(); void ensureDmOwner(); void ensureGrowthOwner().then(() => renderDock());
