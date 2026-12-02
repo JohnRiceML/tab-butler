@@ -2,7 +2,7 @@
 
 > The X-copilot settings screen where you tell Goobi who you are — handle, niche, voice, SOUL.md, daily goals, products — and one-click "learn" your reply voice from your real X history.
 
-**Surface:** the extension popup, the **"X copilot"** tab (the second vtab next to "Tabs"). Lives entirely in `src/popup/popup.ts` → rendered into `#view-x`. None of this is on x.com itself; it is the config that the on-page dock and background scoring read.
+**Surface:** the extension popup, the side panel's X settings. Rendered by `src/popup/popup-x.ts` into `#view-x`. None of this is on x.com itself; it is the config that the on-page dock and background scoring read.
 
 ## What it does for the user
 This is the one place you describe yourself so every draft sounds like *you* and targets the right posts. You fill in what's worth replying to (niche), a reply-voice sample, and a user-owned **SOUL.md** for your beliefs/themes/boundaries; set daily Reply/Post/DM-person goals; then optionally add products and draft defaults. **Learn my voice** reads recent replies for style only. Everything is stored locally.
@@ -56,7 +56,7 @@ This is bounded continuity, not a complete long-term memory or a semantic proof 
 - **What it cannot know:** replies typed natively in X remain invisible until provider verification or explicit confirmation. Follower count is best-effort and can be stale/zero until a successful resolve.
 
 ## Key files
-- `src/popup/popup.ts` — all render + dispatch logic for the X-copilot tab (save-x, learn-voice, product rows, safety/showcase cards).
+- `src/popup/popup-x.ts` — all render + dispatch logic for the X settings (save-x, learn-voice, product rows, safety/showcase cards).
 - `src/popup/popup.html` — popup shell, theme tokens, vtab/switch/card CSS, mounts `popup.js`.
 - `src/lib/config.ts` — `CONFIG` storage-key constants (`X_NICHE_KEY`, `X_VOICE_KEY`, `X_MY_HANDLE_KEY`, `X_MY_FOLLOWERS_KEY`, `TWTTR_KEY_KEY`, `TWTTR_HOST`, etc.).
 - `src/lib/twttr.ts` — provider-shape-tolerant parsers: `parseUser`, `pickVoiceSamples`, `buildVoiceProfile`, `cleanSample` (+ timeline/own-post parsers shared with other flows).

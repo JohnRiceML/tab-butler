@@ -64,7 +64,7 @@ No API or Claude calls are involved in the safety logic itself — it is pure lo
 - `extension/src/lib/reply-recommendation.ts` — pure pre-draft account-spread scoring and the structured recent-author warning. Unit-tested.
 - `extension/src/lib/momentum.ts` — `computeMomentum` + the safety override (the honest-mirror keystone). Unit-tested.
 - `extension/src/content/x-copilot.ts` — the `replyLog` store + persistence, `recordSentReply`/`recordReplyAndNudge`/`logSentReply`, `currentReplyPace`, reset action, dock pace chip + momentum strip (`renderDock`), Goobi mood (`goobiMood`/`goobiReactLove`), and Targets ease-off lock (`buildTargets`).
-- `extension/src/popup/popup.ts` — `accountSafetyHTML` + the read of `X_REPLY_LOG_KEY` into the `safety` view-model.
+- `extension/src/popup/popup-x.ts` (`accountSafetyHTML`) and `popup-data.ts` — the read of `X_REPLY_LOG_KEY` into the `safety` view-model.
 - `extension/src/lib/config.ts` — `X_REPLY_LOG_KEY` (`"xReplyLog"`), `X_PACE_RESET_KEY` (`"xPaceResetAt"`), `X_TARGETS_KEY`.
 
 ## Before you change it

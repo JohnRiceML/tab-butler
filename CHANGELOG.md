@@ -8,8 +8,8 @@ Notable changes + the phase-transition record. The day-to-day lives in git histo
   comment copilots plus the pet. Tab grouping, Claude cleanup suggestions, tab recall,
   the memory card, and the Tab tools switcher are gone. Goobi no longer closes tabs on
   its own: the idle-archive alarm (cleared on update) and the default-on auto-dedupe
-  are removed. The `tabGroups`, `bookmarks`, `history`, `idle`, and `system.memory`
-  permissions are dropped. Existing local data (`archive`, `lastArchiveBatch`,
+  are removed. The `tabGroups`, `bookmarks`, `history`, `idle`, `sessions`, and
+  `system.memory` permissions are dropped. Existing local data (`archive`, `lastArchiveBatch`,
   `smartEnabled`, `autoDedupe`) and any "Goobi" bookmark folder are left in place untouched.
 
 - **Removed the DM workspace and the growth loop:** both sat outside the draft-only
@@ -17,6 +17,10 @@ Notable changes + the phase-transition record. The day-to-day lives in git histo
   people daily goal, DM drafting, the 14-day strategy test (and its Post ideas brief),
   and the side-panel profile-change experiment are gone. Existing local data under
   `goobi_x_dm_workspace_v1:*` and `xGrowthLoop:*` is left in place untouched.
+
+- **Fixed:** an unknown or retired Claude model id (404 `not_found_error`) now triggers
+  the Sonnet fallback instead of failing the request. The first-run X data disclosure and
+  PRIVACY.md no longer describe the removed DM and growth features.
 
 - **Native X typing tracking:** connects reply dialogs that omit the post permalink
   by following the user's Reply click and matching the displayed source. Tracking

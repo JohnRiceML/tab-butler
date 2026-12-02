@@ -110,7 +110,7 @@
 
       .row-flex { display: flex; align-items: center; }
       .between { justify-content: space-between; }
-      .gap8 { gap: 8px; } .gap10 { gap: 10px; } .gap12 { gap: 12px; }
+      .gap10 { gap: 10px; }
       .trunc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .muted { color: var(--t2); } .dim { color: var(--t3); }
 
@@ -129,7 +129,7 @@
               padding: 4px 9px; border-radius: 999px; }
       .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 
-      /* smart toggle */
+      /* toggle switch */
       .switch { position: relative; width: 38px; height: 22px; flex: none; cursor: pointer; }
       .switch input { opacity: 0; width: 0; height: 0; }
       .track { position: absolute; inset: 0; background: #3a3f4a; border-radius: 999px; transition: background .15s; }
@@ -143,8 +143,6 @@
               border-radius: 14px; overflow: hidden; }
       .li { display: flex; align-items: center; gap: 12px; padding: 9px 13px; cursor: default; }
       .li + .li { border-top: 1px solid var(--line); }
-      .li.click { cursor: pointer; }
-      .li.click:hover { background: var(--row-hover); }
       .li .name { font-size: 13.5px; font-weight: 500; }
 
       .sec { display: flex; align-items: center; justify-content: space-between;
@@ -163,15 +161,10 @@
       .btn svg { width: 16px; height: 16px; }
       .btn.primary { background: var(--blue); border-color: transparent; color: var(--ink); font-weight: 600; }
       .btn.primary:hover { background: var(--accent-hover); }
-      .btn.ghost { background: transparent; }
-      .chip { font-size: 11.5px; font-weight: 500; padding: 3px 8px; border-radius: 999px; }
 
-      .status { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; flex: none; }
       .act { font-size: 12.5px; font-weight: 500; color: var(--blue); background: none;
              border: none; padding: 4px 6px; }
       .act.danger { color: var(--red); }
-      .chev { color: var(--t3); display: flex; }
-      .chev svg { width: 16px; height: 16px; }
 
       .note { display: flex; gap: 7px; align-items: flex-start; margin-top: 12px;
               font-size: 11.5px; color: var(--t2); line-height: 1.5; }
@@ -214,6 +207,7 @@
       .soul-foot { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-top:7px; color:var(--t2); font-size:10.5px; line-height:1.4; }
       .soul-foot .act { flex:0 0 auto; }
       .goal-inputs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:7px; }
+      .goal-inputs.two { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .goal-inputs label { display:flex; flex-direction:column; gap:5px; color:var(--t2); font-size:10.5px; font-weight:600; }
       .goal-inputs .control { text-align:center; font-size:14px; font-weight:700; }
       .profile-fold > summary { background: linear-gradient(145deg, rgba(214,154,92,.07), transparent); }
@@ -242,7 +236,7 @@
       .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
       /* keyboard focus — visible on the dark theme */
-      .btn:focus-visible, .act:focus-visible, .click:focus-visible {
+      .btn:focus-visible, .act:focus-visible {
         outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 10px;
       }
       .switch input:focus-visible + .track { outline: 2px solid var(--blue); outline-offset: 2px; }

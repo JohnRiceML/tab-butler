@@ -43,8 +43,8 @@ node scripts/eval-post-ideas.mjs   # Post-ideas exemplar-quality + virality-band
 |---|---|---|
 | **X reply copilot** (the product) | `src/content/x-copilot.ts` → `dist/x-copilot.js` | content script on `x.com` / `twitter.com`, top frame only |
 | **LinkedIn comment copilot** | `src/content/linkedin-copilot.ts` → `dist/linkedin-copilot.js` | content script on `www.linkedin.com`, top frame only |
-| **Service worker** (Claude + Twttr broker, tab features) | `src/background/service-worker.ts` | MV3 background, ES module |
-| **Side panel** (settings, voice, products, account-safety, Goobi playground) | `src/popup/popup.ts` (entry) + `popup-{shared,data,x,tabs}.ts` + `popup.html` | `chrome.sidePanel`, opens on the toolbar icon |
+| **Service worker** (Claude + Jev + Twttr broker) | `src/background/service-worker.ts` | MV3 background, ES module |
+| **Side panel** (settings, voice, products, account-safety, Goobi playground) | `src/popup/popup.ts` (entry) + `popup-{shared,data,x}.ts` + `popup.html` | `chrome.sidePanel`, opens on the toolbar icon |
 | **Guided X setup** | `src/popup/x-onboarding.ts` + `src/lib/x-onboarding.ts` | first-install welcome tab and resumable side-panel guide; progress at `xOnboarding` |
 | **CLI** (separate product) | `cli/tab-butler.mjs` | terminal — `ls`/`kill`/`clean` for localhost dev servers. Not part of the extension. |
 
@@ -60,7 +60,7 @@ scroll → MutationObserver → requestScan (rAF-coalesced) → scan()
        → dock card, ranked live across separate discovery / relationship / community lanes
          (reply count is a thread-room heuristic; displayed scores are not X probabilities)
   → Draft → SW {type: DRAFT_REPLY} → Claude (Sonnet) → reply text
-       → runReplyDraftAction(): copy draft; never click Reply or touch X's composer
+       → handoffReply(): copy draft; never click Reply or touch X's composer
             ↳ off-page only: open/focus the exact status page, with no stored draft handoff
        → user clicks Reply, pastes, reviews, and submits in X; explicit confirmation records it
 ```
@@ -77,7 +77,7 @@ One injected script. Sections, by responsibility:
 - **scan → score → badge** — `scan` / `requestScan` / `scheduleFlush` / `flush`; per-session caps (`MAX_SCORE_CALLS`, `THRESHOLD`).
 - **X DOM extraction** — `statusInfo`, `outerText`/`quotedText` (quote-tweet-resilient), `displayName`, `isVerified`, `avatarUrl`, `engagement`/`snapStats`.
 - **in-feed decision overlay** — `badge` / `addButton` (`catId`/`catLabel`); a compact growth-lane pill that expands into Why now, three decision signals, evidence confidence, cautions, and Draft/Open/Mark replied/Skip controls. A recent confirmed reply to the author lowers all three lanes and turns the pill amber with `↻ Replied X ago` before drafting. Passed posts explain the pass and support an explicit override. It flips to green `✓ Replied` via `commentedIds`.
-- **draft panel + steering** — `draftFor`, `paintPanel`, `angleRow`, `replyStyleControl`, `productRow`, `runReplyDraftAction`, `handoffReply`; angle selects the substantive move while the accessible Community Spark component compresses it into a short, post-specific, conversation-opening delivery. Spark is on by default, and its explicit on/off preference is saved locally and shared across X tabs for future drafts. A request sequence prevents stale overlapping drafts from repainting the newest choice. The reply action is copy-only: visible posts smoothly scroll to the exact matched article and receive a temporary motion-safe accent outline, while off-page posts open/focus their exact status page. Goobi never clicks Reply, likes, or writes into X's composer. Explicit posted confirmation remains required.
+- **draft panel + steering** — `draftFor`, `paintPanel`, `angleRow`, `replyStyleControl`, `productRow`, `handoffReply`; angle selects the substantive move while the accessible Community Spark component compresses it into a short, post-specific, conversation-opening delivery. Spark is on by default, and its explicit on/off preference is saved locally and shared across X tabs for future drafts. A request sequence prevents stale overlapping drafts from repainting the newest choice. The reply action is copy-only: visible posts smoothly scroll to the exact matched article and receive a temporary motion-safe accent outline, while off-page posts open/focus their exact status page. Goobi never clicks Reply, likes, or writes into X's composer. Explicit posted confirmation remains required.
 - **dock** — `renderDock`, `renderList`, `topOpps`, `ensureDock`; launcher pill ↔ expanded panel, sort tabs, pace chip, kebab.
 - **Comments workspace** — `buildComments`, `renderThreadsPanel`; a primary warm-conversation queue from recent notification replies/mentions. Targets remains a secondary Replies → Find people drill-in.
 - **daily goals** — `dailyGoalTracker` + `daily-goals.ts`; an always-visible verified Replies / detected-or-marked Posts scorecard with locally configurable, conservatively bounded targets.
@@ -86,7 +86,7 @@ One injected script. Sections, by responsibility:
 - **launcher avatar stack** — `launcherAvatars`, `lavInitial`.
 - **Goobi driver** — `goobiMood`, `goobiStatus`, `goobiReact`/`goobiReactLove`, `refreshGoobi`, `touchGoobi` (maps dock signals → mascot moods).
 - **in-dock playground** — `buildPlay`, `feedTreat`, `petGoobi`, `syncPlay`, `openPlay`/`closePlay`/`togglePlay`, `resetPlay`; `fedEver`/`fedTotal` persisted.
-- **author-reach** — `maybeFetchReach`/`pumpReach` (Twttr `/user`), `reachFactor`, `reciprocityFactor`, `inReachSweetSpot`, `builderTierFor`, `effectiveScore`, `freshnessFactor`, `scoreVerdict`, `easyScore`.
+- **author-reach** — `maybeFetchReach`/`pumpReach` (Twttr `/user`), `reachFactor`, `reciprocityFactor`, `inReachSweetSpot`, `builderTierFor`, `effectiveScore`, `freshnessFactor`, `easyScore`.
 - **storage / reply log** — `boot`, `ReplyLog`/`SentRecord`, `recordSentReply`, `recordReplyAndNudge`, `logSentReply`, `replyStreak`.
 - **resilience** — `contextOK`/`teardown` + `invalidated` (extension-reload shutdown); `trapKeys` (stops X's single-key shortcuts hijacking our shadow-DOM inputs).
 - **discovery + routing** — `findSpots("niche"|"fresh-reach")` (recent niche search; Fresh Reach pairs a focused Top lens with up to two guaranteed-distinct rotating exploration lenses, merges decaying public distribution evidence into a persistent 30-day/400-account radar, supports a private max-12 massive watchlist, derives a max-10 massive-account keep-list from settled reply views, runs up to 24 due per-handle checks six-wide with four bounded watchlist lanes plus measured-winner/evidence-backed exploration coverage, keeps up to 36/two-per-author candidates through three content-scoring batches, then selects the best strict live/content opening per author), `urlPoll` (SPA navigation).

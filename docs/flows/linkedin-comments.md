@@ -63,7 +63,7 @@ ephemeral UI data and are never included in model messages or activity storage.
 - `extension/src/lib/linkedin-strategy.ts`
 - `extension/src/lib/linkedin-opportunity-ranking.ts`
 - `extension/src/background/service-worker.ts`
-- `extension/src/popup/popup.ts`
+- `extension/src/popup/popup-x.ts`
 - `extension/manifest.json`
 
 ## Before you change it

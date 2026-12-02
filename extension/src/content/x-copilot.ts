@@ -2861,7 +2861,7 @@ const IDEAS_MAX = 30;
 function newIdeaId(): string { return "i" + Date.now().toString(36) + (ideaSeq++).toString(36); }
 
 function profileStateForCurrentOwner(): ProfileState | undefined {
-  const owner = (learn.handle || selfHandle).replace(/^@+/, "").toLowerCase();
+  const owner = (freshReachWatchStore.ownerHandle || learn.handle || selfHandle).replace(/^@+/, "").toLowerCase();
   const measured = (profileState?.ownerHandle || "").replace(/^@+/, "").toLowerCase();
   return owner && measured === owner ? profileState : undefined;
 }
@@ -5905,7 +5905,7 @@ async function boot() {
       opportunityMetrics = mergeOpportunityMetricStores(opportunityMetrics, changes[CONFIG.X_OPPORTUNITY_METRICS_KEY].newValue as OpportunityMetricStore | undefined, Date.now());
       if (!dockInputFocused()) renderDock();
     }
-    if (changes[CONFIG.X_TARGETS_KEY]) { const nv = changes[CONFIG.X_TARGETS_KEY].newValue as TargetStore | undefined; if (nv && Array.isArray(nv.targets) && (!freshReachWatchStore.ownerHandle || !nv.handle || nv.handle.toLowerCase() === freshReachWatchStore.ownerHandle)) { targetStore = nv; renderDock(); } } // synced only for the active owner
+    if (changes[CONFIG.X_TARGETS_KEY]) { const nv = changes[CONFIG.X_TARGETS_KEY].newValue as TargetStore | undefined; if (nv && Array.isArray(nv.targets) && (!freshReachWatchStore.ownerHandle || !nv.handle || nv.handle.toLowerCase() === freshReachWatchStore.ownerHandle || nv.handle.toLowerCase() === targetStore.handle.toLowerCase())) { targetStore = nv; renderDock(); } } // synced only for the active owner
     if (changes[CONFIG.X_FRESH_REACH_WATCHLIST_KEY]) {
       const owner = freshReachWatchStore.ownerHandle || learn.handle || selfHandle;
       freshReachWatchStore = normalizeFreshReachWatchStore(changes[CONFIG.X_FRESH_REACH_WATCHLIST_KEY].newValue, owner);

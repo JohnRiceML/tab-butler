@@ -66,7 +66,7 @@ Primary implementation entry points:
 - `extension/src/content/x-copilot.ts`: X DOM integration and Goobi dock.
 - `extension/src/content/linkedin-copilot.ts`: focused LinkedIn feed/comment integration.
 - `extension/src/background/service-worker.ts`: extension orchestration and provider calls.
-- `extension/src/popup/popup.ts`: side-panel settings and activity UI.
+- `extension/src/popup/popup.ts` (entry) with `popup-x.ts`, `popup-data.ts`, `popup-shared.ts`: side-panel settings and activity UI.
 - `extension/src/lib/`: pure policy, parsing, scoring, learning, and workspace modules.
 
 ## Manual browser smoke test

@@ -24,7 +24,7 @@ export const CONFIG = {
   X_NICHE_KEY: "xNiche", // what posts are worth replying to
   X_VOICE_KEY: "xVoice", // reply voice / examples
   X_SOUL_KEY: "xSoulMd", // user-authored beliefs, themes, earned experience, and creative boundaries
-  X_DAILY_GOALS_KEY: "xDailyGoals", // {replies,posts,dms}; zero disables a goal
+  X_DAILY_GOALS_KEY: "xDailyGoals", // {replies,posts}; zero disables a goal
   X_PRODUCT_KEY: "xProduct", // legacy single-product string (fallback)
   X_PRODUCTS_KEY: "xProducts", // ProductItem[] — the user's products, for relevance-tagged promotion
   X_DEFAULT_ANGLE_KEY: "xDefaultAngle", // preferred default reply angle ("" = auto, else a REPLY_ANGLES id)

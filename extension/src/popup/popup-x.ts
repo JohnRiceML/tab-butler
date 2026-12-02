@@ -470,11 +470,11 @@ export function renderXTab(d: ViewData): string {
     <details class="fold"><summary>Daily goals <span class="field-hint">optional</span></summary><div class="list">
     <div class="li" style="display:block">
       <div class="field">X daily goals <span class="field-hint">— X only · zero turns a goal off</span></div>
-      <div class="goal-inputs">
+      <div class="goal-inputs two">
         <label><span>Replies</span><input class="control" id="xgoalreplies" type="number" min="0" max="30" inputmode="numeric" value="${d.dailyGoals.replies}"/></label>
         <label><span>Posts</span><input class="control" id="xgoalposts" type="number" min="0" max="5" inputmode="numeric" value="${d.dailyGoals.posts}"/></label>
       </div>
-      <div class="field-hint" style="margin-top:7px">The X dock counts verified replies, and detected/marked posts. Safety limits still win over goals.</div>
+      <div class="field-hint" style="margin-top:7px">The X dock counts verified replies and detected/marked posts. Safety limits still win over goals.</div>
       <button class="btn primary" data-action="save-x" style="margin-top:10px">Save goals</button>
     </div>
     </div></details>
@@ -652,16 +652,6 @@ export async function handleXAction(action: string, el: HTMLElement, refresh: ()
       toast(hasProfile ? "LinkedIn data use accepted — the copilot is ready." : "LinkedIn data use accepted. The copilot stays off — set your comment thesis next.");
       break;
     }
-    case "focus-shared-profile": {
-      const profile = document.getElementById("shared-conversation-profile") as HTMLDetailsElement | null;
-      if (profile) profile.open = true;
-      const focus = document.getElementById("xniche") as HTMLTextAreaElement | null;
-      if (focus) {
-        focus.focus();
-        focus.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-      }
-      break;
-    }
     case "focus-li-strategy": {
       const setup = document.getElementById("linkedin-setup") as HTMLDetailsElement | null;
       if (setup) setup.open = true;
@@ -756,7 +746,7 @@ export async function handleXAction(action: string, el: HTMLElement, refresh: ()
     }
     case "learn-voice": {
       // Feedback goes to toasts + this button + the voice box (all near the button),
-      // NOT to #toparea at the top of the popup — that scrolls out of view down here.
+      // not to the top of the panel, which is scrolled out of view down here.
       const btn = el as HTMLButtonElement;
       const handle = ((document.getElementById("xmyhandle") as HTMLInputElement | null)?.value ?? "").trim().replace(/^@+/, "");
       if (!handle) { toast("Type your X handle in the field first, then Learn my voice."); return true; }

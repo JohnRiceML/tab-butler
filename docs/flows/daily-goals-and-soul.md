@@ -49,5 +49,5 @@ With sparse context, Goobi should offer a grounded observation or question inste
 - `extension/src/lib/soul.ts` — template, length/sanitization, and the shared prompt block.
 - `extension/src/lib/prompts.ts` — shared POV policy and creative generation/review instructions.
 - `extension/src/content/x-copilot.ts` — top-level tracker and measured/manual daily counts.
-- `extension/src/popup/popup.ts` — goal inputs and the SOUL.md editor/template action.
+- `extension/src/popup/popup-x.ts` — goal inputs and the SOUL.md editor/template action.
 - `extension/src/background/service-worker.ts` / `extension/src/lib/claude-client.ts` — explicit-action prompt wiring.

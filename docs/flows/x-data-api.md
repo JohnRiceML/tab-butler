@@ -71,7 +71,7 @@ The header split follows RapidAPI's documented consumer contract: `x-ratelimit-r
 - `src/background/service-worker.ts` — `TWTTR_GET` / `GET_TWTTR_METER` routing; `twttrFetch` reads the BYO key + fixed host.
 - `src/content/x-copilot.ts` — all consumers: `send()`, `authorReach`/`maybeFetchReach`/`pumpReach`, `fetchOwnData`/`refreshOwnStats`, `runMeasurePass`/`maybeRunDailyLearn`, `generateIdeas`, `verifyApiAlive`.
 - `src/lib/config.ts` — `TWTTR_HOST = "twitter241.p.rapidapi.com"` (fixed), `TWTTR_KEY_KEY = "twttrKey"`.
-- `src/popup/popup.ts` — local meter, latest provider-plan quota, live scheduler telemetry, and billing-cycle disclosure.
+- `src/popup/popup-x.ts` and `popup-data.ts` — local meter, latest provider-plan quota, live scheduler telemetry, and billing-cycle disclosure.
 - `scripts/test-policy.mjs`, `scripts/test-twttr-scheduler.mjs`, `scripts/test-twttr-governor-load.mjs`, `scripts/test-twttr.mjs` — pure policy/parser tests plus mocked burst, priority, concurrency, and 429-load verification.
 
 ## Before you change it

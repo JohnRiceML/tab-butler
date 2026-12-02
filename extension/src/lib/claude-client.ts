@@ -445,7 +445,7 @@ export async function generatePostIdeas(posts: { author: string; text: string; l
   return refinePostIdeas(key, ideas, userMsg);
 }
 
-/** The reject-and-regenerate second pass. Judge (Haiku) flags swap-test failures → regen (Sonnet)
+/** The reject-and-regenerate second pass. Judge flags swap-test failures → regen
  *  rewrites just those. Best-effort: any error returns the pass-1 ideas, so it never breaks a
  *  generation. A regenerated idea is an original on a new point, so its source attribution is
  *  dropped (honest — it bands as an own-theme idea, no false proof post). */
