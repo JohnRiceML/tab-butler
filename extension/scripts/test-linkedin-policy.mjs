@@ -126,7 +126,7 @@ ok(sanitizeLinkedInDraftPayload({ ...validDraft, text: "Contains\u0000control" }
 eq(sanitizeLinkedInDraftPayload({ ...validDraft, context: "  Reposted\n context.  ", steer: "   " }),
   { ...validDraft, context: "Reposted context.", steer: undefined }, "optional text is normalized and blank optional fields are dropped");
 ok(sanitizeLinkedInDraftPayload(validDraft)?.personalDetail.includes("\n"), "transient personal detail preserves meaningful line breaks");
-ok(sanitizeLinkedInBrokerPayload({ type: "DRAFT_DM" }) === null, "unrecognized broker action is rejected");
+ok(sanitizeLinkedInBrokerPayload({ type: "DRAFT_UNKNOWN" }) === null, "unrecognized broker action is rejected");
 ok(sanitizeLinkedInBrokerPayload(null) === null, "non-object broker payload is rejected");
 
 console.log(fail === 0 ? `\n✓ LinkedIn policy: ${pass} assertions passed` : `\n✗ LinkedIn policy: ${fail} failed, ${pass} passed`);

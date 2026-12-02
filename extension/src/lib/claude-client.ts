@@ -1,6 +1,6 @@
 import { CONFIG } from "./config";
 import { idleMinutes } from "./heuristics";
-import { ADVISE_SYSTEM, CLASSIFY_SYSTEM, DM_DRAFT_SYSTEM, LINKEDIN_DRAFT_SYSTEM, LINKEDIN_SCORE_SYSTEM, POST_IDEA_REWRITE_SYSTEM, POST_IDEAS_SYSTEM, POST_IDEAS_JUDGE_SYSTEM, POST_IDEAS_REGEN_SYSTEM, RECALL_SYSTEM, REPLY_ANGLES, REPLY_STYLES, X_DRAFT_SYSTEM, X_SCORE_SYSTEM } from "./prompts";
+import { ADVISE_SYSTEM, CLASSIFY_SYSTEM, LINKEDIN_DRAFT_SYSTEM, LINKEDIN_SCORE_SYSTEM, POST_IDEA_REWRITE_SYSTEM, POST_IDEAS_SYSTEM, POST_IDEAS_JUDGE_SYSTEM, POST_IDEAS_REGEN_SYSTEM, RECALL_SYSTEM, REPLY_ANGLES, REPLY_STYLES, X_DRAFT_SYSTEM, X_SCORE_SYSTEM } from "./prompts";
 import { linkedinCommentIssues, blockingLinkedInCommentIssues, linkedInCommentRevisionBrief } from "./linkedin-comment-quality";
 import { cleanDraft, cleanLinkedInComment } from "./text-clean";
 import { soulPrompt } from "./soul";
@@ -456,29 +456,6 @@ export async function draftReply(post: { author: string; text: string; context?:
   return cleaned; // dashes + quote-wrapping net (prompt says it, this guarantees it)
 }
 
-export interface DmDraftInput {
-  handle: string; intent: string; phase: "first" | "follow_up" | "reply"; goal?: string;
-  recipient?: { name?: string; bio?: string; followers?: number };
-  product?: { name: string; url?: string; blurb?: string };
-  reasons?: { label: string; detail?: string; source?: string }[];
-  context?: { kind: string; text?: string; url?: string }[];
-  priorMessages?: { direction: string; phase: string; text?: string; at?: number }[];
-}
-
-/** Draft-only private outreach. Context is sent to Claude only after this explicit user action. */
-export async function draftDm(input: DmDraftInput, voice: string): Promise<string> {
-  const key = await getKey(); if (!key) throw new Error("no-key");
-  const reasons = (input.reasons ?? []).slice(-8).map((r) => `- ${r.label}${r.detail ? `: ${r.detail}` : ""}`).join("\n") || "- none supplied";
-  const context = (input.context ?? []).filter((c) => !!c.text || !!c.url).slice(-8).map((c) => `- [${c.kind}] ${c.text ?? ""}${c.url ? ` (${c.url})` : ""}`).join("\n") || "- none supplied";
-  const history = (input.priorMessages ?? []).filter((m) => !!m.text).slice(-12).map((m) => `- ${m.direction === "inbound" ? "THEM" : "USER"}: ${m.text}`).join("\n") || "- no private history supplied";
-  const product = input.product ? `${input.product.name}${input.product.blurb ? ` — ${input.product.blurb}` : ""}${input.product.url ? ` (${input.product.url})` : ""}` : "none selected";
-  const msg = await rawCall(key, CLAUDE_MODEL, DM_DRAFT_SYSTEM,
-    `User voice:\n${voice || "(not set — write plainly, warmly, and specifically)"}\n\nRecipient: @${input.handle}${input.recipient?.name ? ` (${input.recipient.name})` : ""}\nPublic bio: ${input.recipient?.bio || "not available"}\nIntent: ${input.intent}\nPhase: ${input.phase}\nUser's goal/note: ${input.goal || "not supplied"}\nSelected product/resource: ${product}\n\nWhy this person / evidence:\n${reasons}\n\nCaptured public or user context:\n${context}\n\nPrivate conversation history the user explicitly saved:\n${history}`,
-    500,
-  );
-  return cleanDraft(msg).slice(0, 2_000);
-}
-
 /** Per-idea quality call-out from the judge — surfaced in the UI so the user can triage (ship the
  *  strong, fix the ok/weak, skip the rest). Distinct from the virality band (which is source reach). */
 export interface Grade { tier: "strong" | "ok" | "weak"; lever?: string; callout?: string; fixable?: boolean; }
@@ -489,7 +466,7 @@ export interface OwnPostLite { text: string; likes?: number; reposts?: number; }
  *  their voice. Remixes the winning PATTERNS, never the content. Quality → Sonnet.
  *  The model scores ONLY hookStrength (0-3); the honest virality band is computed in the
  *  content script from hookStrength + the real measured rank of the source it remixed. */
-export async function generatePostIdeas(posts: { author: string; text: string; likes?: number; reposts?: number; followers?: number; shape?: string }[], voice: string, niche: string, ownPosts: OwnPostLite[] = [], followers?: number, shapeLine?: string, strategyLine?: string, soulMd?: string, postingModelLine?: string): Promise<PostIdea[]> {
+export async function generatePostIdeas(posts: { author: string; text: string; likes?: number; reposts?: number; followers?: number; shape?: string }[], voice: string, niche: string, ownPosts: OwnPostLite[] = [], followers?: number, shapeLine?: string, soulMd?: string, postingModelLine?: string): Promise<PostIdea[]> {
   const key = await getKey();
   if (!key) throw new Error("no-key");
   const list = posts.map((p, i) => {
@@ -505,9 +482,8 @@ export async function generatePostIdeas(posts: { author: string; text: string; l
     : "\n\n(The user's own posts were not available — the VOICE blurb is from REPLIES, so lean on it for tone only. COLD-START RULE: with no real person visible, contrarian / myth-bust / say-the-quiet-part shapes read as an LLM's idea of spicy — prefer plain, concrete, understated observations and questions; earn edge only from specifics you can actually ground.)";
   const fol = followers ? `\n\nUser approximate followers: ~${followers} (aim the post at this reach tier).` : "";
   const shp = shapeLine?.trim() ? `\n\nMEASURED shape signal for this user (X-reported, settled posts only): ${shapeLine.trim()} When two seeds are equally strong, prefer that shape for 1-2 of the 5 — never force it onto a weak seed.` : "";
-  const strategy = strategyLine?.trim() ? `\n\nACTIVE 14-DAY STRATEGY TEST: ${strategyLine.trim()} Make 3 of the 5 ideas valid executions of this bet, while preserving source honesty and never inventing evidence. Keep 2 ideas exploratory so the batch does not become repetitive.` : "";
   const personal = postingModelLine?.trim() ? `\n\nIMPORTED PERSONAL POSTING EVIDENCE: ${postingModelLine.trim()}` : "";
-  const userMsg = `User niche / what they post about:\n${niche || "(not set)"}\n\nUser voice (from their REPLIES — tone + word choice only, NOT post structure):\n${voice || "(not set — write terse and specific; no marketing language, no emojis, no hashtags)"}${soulPrompt(soulMd)}${ownBlock}${fol}${shp}${strategy}${personal}\n\nOver-performing posts from others in the space (remix the PATTERNS, never copy the content):\n${list}`;
+  const userMsg = `User niche / what they post about:\n${niche || "(not set)"}\n\nUser voice (from their REPLIES — tone + word choice only, NOT post structure):\n${voice || "(not set — write terse and specific; no marketing language, no emojis, no hashtags)"}${soulPrompt(soulMd)}${ownBlock}${fol}${shp}${personal}\n\nOver-performing posts from others in the space (remix the PATTERNS, never copy the content):\n${list}`;
   const raw = await callDirect<{ ideas: { text: string; source?: string; pattern: string; why: string; critique?: string; hookStrength?: number }[] }>(
     key,
     CLAUDE_MODEL,

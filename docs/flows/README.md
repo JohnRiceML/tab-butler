@@ -14,8 +14,6 @@ Every doc follows the same template: **What it does for the user → How the use
 - [Reply spots](reply-spots.md) — the core copilot: scan the feed → Jev or Claude scores reply-worthiness → badge the good ones → Claude drafts a reply in your voice → copy it and open the exact post for a manual paste/review/post.
 - [Comments / Tend your threads](tend-threads.md) — the warmest queue: reply to people who already replied to or mentioned you, freshest first, with exact completion matches and manual done.
 - [Post ideas](post-ideas.md) — remix the patterns over-performing in your niche into original posts in your voice, with an honest virality band anchored to the source's real rank.
-- [DM workspace](dms.md) — turn evidenced relationships or researched targets into deliberate sponsor, backlink, connection, co-marketing, customer, or partner conversations; draft-only, manually tracked, and never bulk-sent.
-- [Account growth loop](growth-loop.md) — run one 14-day reason-to-follow experiment across the profile, posts, and replies; compare it with the prior window; then double down, tighten, or shake it up without pretending correlation proves causation.
 
 ### Relationship context — one secondary accordion row
 The two analytical surfaces below stay behind Relationships in the Replies workspace. The actionable
@@ -34,7 +32,7 @@ Threads queue graduated out of this accordion into the primary **Comments** work
 - [X-data API + budget governor](x-data-api.md) — the BYO-key RapidAPI (twitter241) integration, the parsers, and the byte-meter + token-bucket budget governor.
 - [Target accounts + suggestions](targets.md) — optional cold discovery under More tools → Target accounts, after warm comments and high-fit reply spots are handled.
 - [Voice + profile (the popup)](voice-and-profile.md) — where the handle, follower count, niche, voice, and products are set, and how they feed every other flow.
-- [Daily goals + SOUL.md](daily-goals-and-soul.md) — the expandable Replies / Posts / DM-people scorecard and the user-owned beliefs/themes/boundaries creative brief.
+- [Daily goals + SOUL.md](daily-goals-and-soul.md) — the expandable Replies / Posts scorecard and the user-owned beliefs/themes/boundaries creative brief.
 - [Goobi the pixel-pet + playground](goobi-pet.md) — the mascot, its moods (driven by real signals), and the in-dock feed-and-play loop.
 
 ## How to use these (for agents)

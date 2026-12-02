@@ -1,7 +1,7 @@
 import { CONFIG } from "../lib/config";
 import { shouldShowXOnboarding } from "../lib/x-onboarding";
 import { archiveAndClose, undoLast } from "../lib/archive";
-import { advise, classify, draftDm, draftLinkedInComment, draftReply, generatePostIdeaRewrite, generatePostIdeas, isSmartEnabled, scorePosts } from "../lib/claude-client";
+import { advise, classify, draftLinkedInComment, draftReply, generatePostIdeaRewrite, generatePostIdeas, isSmartEnabled, scorePosts } from "../lib/claude-client";
 import { archivableTabs, groupByDomain, normalizeUrl } from "../lib/heuristics";
 import { governedFetch, readMeter, type GovResult } from "../lib/twttr-governor";
 import { buildDraftContext } from "../lib/draft-context";
@@ -843,14 +843,6 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         await clearReplyTypingSession(sender.tab!.id!);
         sendResponse({ ok: true });
         break;
-      case "DRAFT_DM":
-        try {
-          const voice = ((await chrome.storage.local.get(CONFIG.X_VOICE_KEY))[CONFIG.X_VOICE_KEY] as string) || "";
-          sendResponse({ text: await draftDm(msg, voice) });
-        } catch (e) {
-          sendResponse({ error: (e as Error).message });
-        }
-        break;
       case "GET_FAVICONS":
         sendResponse({ favicons: await fetchFavicons(msg.hosts) });
         break;
@@ -870,7 +862,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           const postingModelLine = isPersonalPostingModel(storedModel)
             ? postingModelIdeasGuidance(storedModel, (profile[CONFIG.X_MY_HANDLE_KEY] as string) || "")
             : "";
-          sendResponse({ ideas: await generatePostIdeas(msg.posts, voice, niche, msg.ownPosts, msg.followers, msg.shapeLine, msg.strategyLine, soul, postingModelLine) });
+          sendResponse({ ideas: await generatePostIdeas(msg.posts, voice, niche, msg.ownPosts, msg.followers, msg.shapeLine, soul, postingModelLine) });
         } catch (e) {
           sendResponse({ error: (e as Error).message });
         }

@@ -5,7 +5,7 @@ local-first **tab manager** it grew out of. The recommended setup uses **Jev to 
 conversations and Claude to draft replies**, with your own API keys.
 
 Start with one loop: browse X, choose a reply spot, draft, then type and post yourself.
-Replies and Comments are the main views; search, post ideas, DMs, and growth tools
+Replies and Comments are the main views; search, post ideas, and target accounts
 remain available from **More tools**. No RapidAPI key is needed for the basic feed flow.
 
 **What makes it different:** scoring and coaching are grounded in **X's
@@ -46,8 +46,8 @@ A public, standalone version of that algorithm read — how X's For You ranking 
   live candidate is pinned as **Best observed reach opening now**, using content fit × live
   opportunity with only a bounded measured-momentum lift—not simply the biggest account.
   Premium is conversation context, never a promised For You or impressions boost.
-- **Keeps today's work available** — expand today's pace details for a scorecard of verified replies,
-  posts, and unique people you marked as DM'd against your own conservative goals.
+- **Keeps today's work available** — expand today's pace details for a scorecard of verified replies
+  and posts against your own conservative goals.
 - **Writes from your `SOUL.md`** — a local, user-owned creative brief supplies beliefs,
   earned experience, recurring themes, and boundaries while learned voice controls style.
 - **Offers Jev-only fast analysis** — one toggle switches X and LinkedIn opportunity
@@ -58,12 +58,6 @@ A public, standalone version of that algorithm read — how X's For You ranking 
   requested X and LinkedIn drafts for unsupported experience, POV conflicts, and empty
   contributions. Observation mode records potential issues without altering drafts. See
   [the evaluation and setup notes](docs/flows/jev-comment-review.md).
-- **Plans thoughtful DMs** — a per-account relationship workspace for sponsor,
-  backlink, connection, co-marketing, customer, and partner conversations. Public
-  API context helps you research; Goobi drafts and tracks only what you mark.
-- **Runs account-level growth tests** — a Growth workspace holds one 14-day
-  profile/post/reply strategy, compares it with the prior window, and tells you when
-  to double down, tighten the execution, or try a new reason to follow.
 - **Keeps reply activity deliberate** — volume / repeat-author / duplicate guards
   support a manual typing and posting flow. Goobi never clicks Reply, inserts text,
   or submits for you. Manual typing does not guarantee X will not flag a reply.
@@ -190,7 +184,7 @@ Local-first + BYO-key, but the two surfaces differ:
 - **X copilot** sends **post text** to Claude — that's inherent to scoring + drafting
   a reply. Author handles also go to the Twttr (RapidAPI) provider for follower
   counts. Your saved SOUL.md is sent only when you explicitly request a reply draft,
-  Post ideas, or an idea rewrite; it is not sent for ambient scoring or DMs.
+  Post ideas, or an idea rewrite; it is not sent for ambient scoring.
   An off-page typing reference stays in per-tab Chrome session storage for up to
   30 minutes and restores only for the same account and exact target post.
 - **LinkedIn copilot** sends feed post text visible to you, displayed author names, bounded visible headline/person-or-company/connection-label context, your user-written LinkedIn comment thesis, and shared focus when set to Claude for enabled ambient scoring. It does not fetch profiles. The selected post plus the same thesis/author context, shared focus when set, shared and
@@ -198,9 +192,6 @@ Local-first + BYO-key, but the two surfaces differ:
   when you request a comment draft; redrafting also sends your edited draft. Real detail is not stored.
   Its activity ledger is separate from X, and it does not
   read LinkedIn messages.
-- **DM workspace** stores the people, notes, drafts, and manually recorded conversation
-  context you add in Chrome local storage. That person's selected context goes to Claude
-  only when you explicitly click Draft. Goobi does not read the native X inbox or send DMs.
 - **Personal posting model** parses an optional X account-content CSV in the side panel and
   discards its raw rows after building an owner-scoped aggregate. Only correlation-labeled
   structure/length counts and rates go to Claude when you explicitly generate Ideas or select
@@ -214,8 +205,8 @@ disclosures + a posted privacy policy must cover public post text from both soci
 
 ## Status
 
-v1, actively iterated. The full X copilot (scan → score → badge → draft, five-mode dock,
-Goobi + playground, account safety, profile/reply/post/DM learning loops), focused
+v1, actively iterated. The full X copilot (scan → score → badge → draft, Replies/Comments/Ideas/Targets dock,
+Goobi + playground, account safety, profile/reply/post learning loops), focused
 LinkedIn comment copilot, and tab manager + CLI all work. Not yet wired: the managed proxy tier (parked and excluded
 from the shipping extension) and a few store-prep items, including the public privacy policy. See
 [CHANGELOG.md](CHANGELOG.md).

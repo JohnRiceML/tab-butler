@@ -95,14 +95,6 @@ ok(/any dash character, including a hyphen, em dash, or en dash/.test(LD), "Link
 ok(/quotation marks of any kind/.test(LD) && /Normal apostrophes in contractions are allowed/.test(LD), "LinkedIn drafting bans quotation marks while preserving natural contractions");
 ok(/Output ONLY the comment text/.test(LD), "LinkedIn drafting retains deterministic cleanup-compatible output rules");
 
-// ---- DM_DRAFT_SYSTEM: consent, specificity, and manual-send boundaries ----
-const DM = m.DM_DRAFT_SYSTEM;
-ok(/ONE thoughtful X Direct Message/.test(DM) && /send manually/.test(DM), "DM prompt stays one-message and manual-send only");
-ok(/Never invent familiarity/.test(DM) && /recipient intent/.test(DM), "DM prompt cannot manufacture relationship or buying intent");
-ok(/One clear ask maximum/.test(DM) && /easy to decline/.test(DM), "DM prompt keeps a single low-pressure ask");
-ok(/one unanswered follow-up maximum/i.test(DM) && /add new value/i.test(DM), "DM prompt keeps the one-follow-up, new-value rule");
-ok(/Never propose a link swap/.test(DM) && /Never invent budget/.test(DM), "DM commercial angles preserve backlink and sponsor honesty guards");
-
 // ---- POST_IDEA_REWRITE_SYSTEM: mirrors the tone gate so a rewrite can't undo it ----
 ok(/constructive/i.test(m.POST_IDEA_REWRITE_SYSTEM) && /(dunk|sneer)/i.test(m.POST_IDEA_REWRITE_SYSTEM), "rewrite prompt mirrors the constructive-tone rule");
 

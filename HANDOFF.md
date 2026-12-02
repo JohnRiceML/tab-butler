@@ -83,7 +83,7 @@ extension commit, and result in the handoff/release notes.
 3. Accept each disclosure under test, save an Anthropic key and focus, then refresh X/LinkedIn.
 4. Confirm feed scanning produces explainable reply spots. Verify Replies and Comments
    are the main dock views, Scan this page works without RapidAPI, and More tools
-   still reaches search, post ideas, DMs, growth, and target accounts. Verify each
+   still reaches search, post ideas, and target accounts. Verify each
    secondary view can return to Replies. Expand today's pace details for goals.
 5. Confirm a visible `Replying to @you` post is labeled **Comment on your post**.
 6. Draft a reply and verify the voice/steer controls regenerate the same context.

@@ -6,7 +6,7 @@ Goobi is a local-first browser extension for finding and drafting contributions 
 
 ## What stays in the browser
 
-Goobi stores settings and working data in Chrome local storage, including API keys, X handle and focus, shared voice examples, optional LinkedIn-specific voice notes/examples, an explicit LinkedIn comment thesis, the user-authored SOUL.md, daily goals, products, X reply activity, LinkedIn in-review and Commented activity, post drafts, target lists, manually entered DM notes and outcomes, local profile-check booleans, and growth experiments. The LinkedIn thesis contains only user-entered professional arena, reputation goal, target audiences/post situations/contribution lanes, exclusions, and relationship-spacing preferences. LinkedIn activity receipts contain post identity, displayed author, optional visible profile-path key, optional permalink, and timestamps, but not draft text or per-draft Real detail. X and LinkedIn activity use separate ledgers.
+Goobi stores settings and working data in Chrome local storage, including API keys, X handle and focus, shared voice examples, optional LinkedIn-specific voice notes/examples, an explicit LinkedIn comment thesis, the user-authored SOUL.md, daily goals, products, X reply activity, LinkedIn in-review and Commented activity, post drafts, target lists, and local profile-check booleans. The LinkedIn thesis contains only user-entered professional arena, reputation goal, target audiences/post situations/contribution lanes, exclusions, and relationship-spacing preferences. LinkedIn activity receipts contain post identity, displayed author, optional visible profile-path key, optional permalink, and timestamps, but not draft text or per-draft Real detail. X and LinkedIn activity use separate ledgers.
 
 Goobi has no production server, account system, advertising SDK, or product-analytics service. The developer does not receive this locally stored data.
 
@@ -20,13 +20,12 @@ Claude features use the Anthropic API directly with the API key supplied by the 
 - post text visible in the user's LinkedIn feed, displayed author names, bounded visible headline/person-or-company/connection-label context, the saved focus, and the user-written LinkedIn comment thesis for person/post/contribution scoring while the LinkedIn copilot is enabled;
 - selected public post/context, saved voice examples, the user-authored SOUL.md, optional product context, a bounded selection of cached original X posts matching the saved account (with dates, for continuity of experience and positions), and user steering when the user requests a reply draft;
 - selected LinkedIn feed post/context, the same bounded author context and comment thesis, Goobi's person/post/contribution guidance, saved conversation focus, shared voice, optional LinkedIn-specific voice notes/examples, SOUL.md, a bounded selection of cached original X posts matching the saved account (with dates, for cross-platform continuity), and user steering when the user requests a LinkedIn comment draft; redrafting also sends the user's edited draft, and an optional Real detail is sent only for that draft and is not stored;
-- public source posts, recent public posts from the user's account, niche, voice, SOUL.md, follower tier, and active growth-strategy brief when the user requests Post ideas or rewrites one;
-- the selected public relationship context, saved voice, intent, and DM context the user has entered when the user requests a DM draft;
+- public source posts, recent public posts from the user's account, niche, voice, SOUL.md, and follower tier when the user requests Post ideas or rewrites one;
 - tab titles, URLs, identifiers, and idle timing when the user explicitly enables and invokes Claude-powered tab grouping, cleanup, or archive search.
 
 LinkedIn author profile-image URLs and canonical visible `/in/` or `/company/` paths may be read from the visible post. Images render only in the local Goobi card and are neither sent nor stored. The normalized profile path is retained only as an author-spacing key in local Commented activity and is not sent to Anthropic. Goobi does not open or fetch author profiles.
 
-The extension does not send browser cookies, X or LinkedIn passwords, native X direct-message inbox contents, LinkedIn messages, or an automatically read private-message history. SOUL.md is not sent with DM drafting. Anthropic processes API data under the terms and settings of the user's Anthropic API account. See the [Anthropic Privacy Center](https://privacy.anthropic.com/).
+The extension does not send browser cookies, X or LinkedIn passwords, native X direct-message inbox contents, LinkedIn messages, or an automatically read private-message history. Anthropic processes API data under the terms and settings of the user's Anthropic API account. See the [Anthropic Privacy Center](https://privacy.anthropic.com/).
 
 ## Optional data sent to TypeSafe (Jev)
 

@@ -15,5 +15,4 @@ const client = await fs.readFile(new URL("../src/lib/claude-client.ts", import.m
 const worker = await fs.readFile(new URL("../src/background/service-worker.ts", import.meta.url), "utf8");
 assert.ok((client.match(/soulPrompt\(soulMd\)/g) || []).length >= 3, "reply, idea generation, and rewrite all include SOUL.md");
 assert.ok((worker.match(/CONFIG\.X_SOUL_KEY/g) || []).length >= 4, "service worker reads SOUL.md for explicit creative actions");
-assert.doesNotMatch(worker.slice(worker.indexOf('case "DRAFT_DM"'), worker.indexOf('case "GET_FAVICONS"')), /X_SOUL_KEY/, "DM drafting intentionally does not receive SOUL.md");
-console.log("\n✓ soul: 8 assertions passed");
+console.log("\n✓ soul: 7 assertions passed");

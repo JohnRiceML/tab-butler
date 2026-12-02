@@ -70,11 +70,10 @@ export type Message =
   | { type: "START_REPLY_TYPING"; postId: string; author: string; session: ReplyTypingHandoff }
   | { type: "GET_REPLY_TYPING_SESSION" }
   | { type: "CLEAR_REPLY_TYPING_SESSION" }
-  | { type: "DRAFT_DM"; handle: string; intent: string; phase: "first" | "follow_up" | "reply"; goal?: string; recipient?: { name?: string; bio?: string; followers?: number }; product?: { name: string; url?: string; blurb?: string }; reasons?: { label: string; detail?: string; source?: string }[]; context?: { kind: string; text?: string; url?: string }[]; priorMessages?: { direction: string; phase: string; text?: string; at?: number }[] }
   | { type: "GET_FAVICONS"; hosts: string[] }
   | { type: "TWTTR_GET"; path: string; query?: Record<string, string>; intent?: boolean }
   | { type: "GET_TWTTR_METER" }
-  | { type: "POST_IDEAS"; posts: { author: string; text: string; likes?: number; reposts?: number; followers?: number; shape?: string }[]; ownPosts?: { text: string; likes?: number; reposts?: number }[]; followers?: number; shapeLine?: string; strategyLine?: string }
+  | { type: "POST_IDEAS"; posts: { author: string; text: string; likes?: number; reposts?: number; followers?: number; shape?: string }[]; ownPosts?: { text: string; likes?: number; reposts?: number }[]; followers?: number; shapeLine?: string }
   | { type: "POST_IDEA_REWRITE"; text: string; steer: string; source?: string; pattern?: string };
 
 /** One of the user's products, for relevance-tagged promotion on X. */

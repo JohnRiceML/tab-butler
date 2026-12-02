@@ -57,7 +57,6 @@ export const CONFIG = {
   X_SUPPORTERS_KEY: "xSupporters", // reciprocity engine: who engages with ME (reply/mention events harvested from the notifications page DOM), device-local
   X_THREADS_DONE_KEY: "xThreadsDone", // reply postIds the user has explicitly marked DONE in "tend your threads" (device-local; pruned to the live harvest)
   X_TARGETS_KEY: "xTargets", // "Target accounts" mode: large in-reach niche accounts to comment on early, device-local
-  X_DM_WORKSPACE_KEY: "goobi_x_dm_workspace_v1", // prefix for per-account, device-local DM planning + user-marked conversation history
   X_AUTHOR_REACH_KEY: "xAuthorReach", // persisted author-reach cache (PUBLIC data: followers/following/bio per handle) — compounds target-selection coverage across sessions
   X_HEAVY_HITTERS_KEY: "xHeavyHitters", // persisted 30-day Fresh Reach radar: niche distribution + max-10 measured massive-account keep-list and check history
   X_FRESH_REACH_WATCHLIST_KEY: "xFreshReachWatchlist", // owner-scoped private pins for massive accounts the user wants checked directly
@@ -66,7 +65,6 @@ export const CONFIG = {
   X_PROFILE_KEY: "xProfile", // own-profile harvest (pinned post id + bio length) — the profile coach's $0 input
   X_PREMIUM_KEY: "xPremium", // the user's X Premium tier ("", "premium", "premium+") — an honest covariate, NEVER a score input
   X_LEARN_LOOP_KEY: "xLearnLoop", // close-the-loop flag: when on, MEASURED per-account/per-angle outcomes influence ranking + the drafter's default angle (default OFF until a real-data backtest validates the signal out of sample). Reversible kill switch.
-  X_GROWTH_LOOP_KEY: "xGrowthLoop", // account-scoped 14-day strategy experiments + daily follower/post snapshots
   X_POSTING_MODEL_KEY: "xPostingModelV1", // aggregate-only, owner-scoped model built locally from an imported X account-content CSV
   X_DEBUG_KEY: "xDebug", // dev-only: exposes window.__goobiExport() to dump the learning data (reply log + trend snaps) for backtesting. No effect on the product.
 

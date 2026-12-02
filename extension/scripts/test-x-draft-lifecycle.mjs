@@ -52,7 +52,7 @@ function fixture() {
     initialAngle: () => "value", preferredReplyStyle: () => "community-spark", catId: (id) => id,
     hasCompleteXScores: (scores) => scores?.length === 1 && scores[0].i === 0,
     pickFreshReachCandidates: () => [], freshReachContentEligible: () => false, myFollowers: 100,
-    dmStore: { ownerHandle: "" }, growthStore: { ownerHandle: "" }, replyLog: { authors: {} }, friendlyErr: (s) => s,
+    replyLog: { authors: {} }, friendlyErr: (s) => s,
     toast: (notice) => notices.push(notice),
     send: (msg) => {
       if (msg.type === "DRAFT_REPLY") assert(sanitizeXDraftPayload(msg), "real panel and target requests pass the broker policy");

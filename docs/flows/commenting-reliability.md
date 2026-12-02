@@ -39,7 +39,7 @@ Content scripts independently reject results invalidated by navigation, settings
 The X typing flow never clicks Reply, fills a composer, or submits. Off-page references move to the
 exact status in the same tab through per-tab `chrome.storage.session` data, expire within 30 minutes,
 and restore only for the same account and target. The match display is local guidance, not posting
-verification or protection against X flagging a reply. LinkedIn and DMs retain their copy flows.
+verification or protection against X flagging a reply. LinkedIn retains its copy flow.
 
 All Claude HTTP attempts share `claude-request-governor.ts`: two active requests, up to eight waiting,
 a 15-second queue deadline, and a 25-second transport deadline including response-body consumption.

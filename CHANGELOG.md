@@ -4,6 +4,12 @@ Notable changes + the phase-transition record. The day-to-day lives in git histo
 
 ## Unreleased
 
+- **Removed the DM workspace and the growth loop:** both sat outside the draft-only
+  reply loop, so the DMs and Growth dock views, Plan DM / Plan a DM buttons, the DM
+  people daily goal, DM drafting, the 14-day strategy test (and its Post ideas brief),
+  and the side-panel profile-change experiment are gone. Existing local data under
+  `goobi_x_dm_workspace_v1:*` and `xGrowthLoop:*` is left in place untouched.
+
 - **Native X typing tracking:** connects reply dialogs that omit the post permalink
   by following the user's Reply click and matching the displayed source. Tracking
   also recovers when X focuses the editor before its reply context has loaded, and

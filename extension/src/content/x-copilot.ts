@@ -15,7 +15,7 @@ import { parseTimelineTweets, parseUser, pickDiscoveryTweets, pickOwnPostsWithSt
 import { computeMomentum, dailyShape } from "../lib/momentum";
 import { activityCells, chain, pickCallout } from "../lib/activity";
 import { profileCheck, analyzeBio, type ProfileState } from "../lib/profile-check";
-import { aggregateAccounts, rankAccounts, concentration, cadenceTrend, foldOwnDelta, matchOutcomes, accountTrend, learnFeatures, accountRankMultipliers, fillAuthorReplied, isConfirmedReply, replyVerificationSummary, mergeReplyOutcomes, GLOBAL_THIN, type PostMetrics, type DailyDelta, type FetchedReply } from "../lib/learn-stats";
+import { aggregateAccounts, rankAccounts, concentration, cadenceTrend, foldOwnDelta, matchOutcomes, accountTrend, learnFeatures, accountRankMultipliers, fillAuthorReplied, replyVerificationSummary, mergeReplyOutcomes, GLOBAL_THIN, type PostMetrics, type DailyDelta, type FetchedReply } from "../lib/learn-stats";
 import { aggregateSupporters, rankSupporters, fuseMutual, cadence as supCadence, reciprocalConcentration, GLOBAL_THIN as SUP_GLOBAL_THIN, type EngagedRecord, type EngagedKind, type Rel } from "../lib/supporters";
 import { ideaTokens, jaccard, TOO_SIMILAR, INPUT_DEDUP, COPY_LEAK, copyLeak, isEnglish, isBait, looksLikeRT, classifyShape, scoreWinner, percentile, bandFor, isBreakout, calibrateRates, setRateTable, shapePerformance, type Band, type Shape } from "../lib/idea-quality";
 import { reconcileIdeaPublications, type IdeaPublication } from "../lib/idea-outcomes";
@@ -32,9 +32,6 @@ import { freshOpportunityMetricStore, observeMany, momentumFor, applyMomentum, a
 import { connectionEvidence, foldCompletedExchanges, freshRelationshipMemory, mergeRelationshipMemory, pruneRelationshipMemory, type RelationshipMemoryStore } from "../lib/relationship-memory";
 import { recommendReply, repeatAuthorWarning, replyFreshness, type ReplyRecommendation } from "../lib/reply-recommendation";
 import { FRESH_REACH_ACCOUNT_CHECKS, FRESH_REACH_ACCOUNT_CONCURRENCY, FRESH_REACH_CONTENT_CANDIDATES, FRESH_REACH_MAX_AGE_MS, FRESH_REACH_TOP_LENSES, FRESH_REACH_WATCHLIST_MAX, decayFreshReachEvidence, decayFreshReachMetric, freshReachAbsoluteDistribution, freshReachCandidate, freshReachContentEligible, freshReachCounterTotal, freshReachOpeningBand, freshReachOpeningScore, freshReachPostSignals, freshReachShortlist, incrementFreshReachCounter, isMassiveFreshReachAccount, mergeFreshReachCounters, pickFreshReachAccounts, pickFreshReachCandidates, pickFreshReachContentCandidates, recordFreshReachOpening, strongestFreshReachEvidence, type FreshReachAccount, type FreshReachCounterComponents, type FreshReachOpportunityKind, type FreshReachShortlistAccount } from "../lib/fresh-reach";
-import { GROWTH_STRATEGIES, GROWTH_WINDOW_DAYS, activeGrowthExperiment, captureGrowthSnapshot, evaluateGrowthExperiment, finishGrowthExperiment, freshGrowthStore, growthStrategy, mergeGrowthStores, recommendedGrowthStrategy, seedFollowerSnapshot, settleGrowthExperiments, startGrowthExperiment, summarizeGrowthWindow, type GrowthExperiment, type GrowthStore, type GrowthStrategyId, type TaggedGrowthAction } from "../lib/growth-loop";
-import { DM_INTENT_LABEL, DM_STAGE_LABEL, addDmCandidate, appendDmContext, canDraftDm, canMarkDmSend, canMoveDmReady, dmPacingStatus, dueFollowUps, findDmDuplicate, followUpCount, freshDmStore, markDmReplied, markDmSent, mergeDmStores, pruneDmStore, rankDmSuggestions, redactDmTouch, removeDmCandidate, removeDmContext, sortDmCandidates, updateDmCandidate, type DmCandidate, type DmContextKind, type DmIntent, type DmPhase, type DmStore, type DmSuggestionInput } from "../lib/dm-workspace";
-import { candidateDmSignal, deriveDmMetrics, rankDmNextActions } from "../lib/dm-intelligence";
 import { DEFAULT_DAILY_GOALS, dailyGoalPercent, normalizeDailyGoals, type DailyGoals } from "../lib/daily-goals";
 import type { Message, ProductItem } from "../lib/types";
 import { assessXContribution } from "../lib/x-contribution";
@@ -82,7 +79,6 @@ let dailyGoals: DailyGoals = DEFAULT_DAILY_GOALS;
 let profileState: ProfileState | undefined; // own-profile harvest (pinned id + bio length), $0
 export let myFollowers = 0;          // the user's own follower count, for the reach sweet-spot
 let twttrUnconfigured = false; // once the SW reports no key/host, stop trying until settings change
-let growthStore: GrowthStore = freshGrowthStore(""); // account-level strategy experiments + outcome windows
 
 /** product host -> favicon data URL ("" = known no-favicon). Resolved by the SW
  *  from Chrome's built-in `_favicon` cache (no network, no CORS) and inlined as a
@@ -1857,8 +1853,6 @@ interface SentRecord {
   source?: Opp["source"];// discovery provenance; lets measured cohorts compare Fresh reach honestly
   lane?: ReplyRecommendation["lane"]; // recommendation policy lane at handoff time
   freshReach?: FreshReachEvidence; // observed opening evidence at selection time (optional for old/non-Fresh records)
-  growthExperimentId?: string; // top-level strategy active when this reply was handed off
-  growthStrategyId?: GrowthStrategyId;
   norm?: string;         // normalized reply text (match + dedup)
   snippet?: string;      // first 80 chars of the reply (match via /user-replies)
   avatar?: string;       // the author's profile picture (so the playground treat wears their face)
@@ -2176,7 +2170,6 @@ function bumpDaily(now: number): void {
  *  learnFeatures/aggregateAccounts turn it into per-angle/per-account signal, and (behind
  *  learnLoopOn) accountRankMultipliers + learnedBestAngle feed it back into ranking + drafting. */
 function logSentReply(now: number, text: string, opp?: Opp, angle?: string, draftStyle?: ReplyStyleId, confirmation?: "rapidapi" | "manual"): void {
-  const gx = activeGrowthExperiment(growthStore);
   const recommendation = opp ? recommendationFor(opp, now) : undefined;
   const rec: SentRecord = {
     id: `${now}.${sentSeq++}`,
@@ -2192,8 +2185,6 @@ function logSentReply(now: number, text: string, opp?: Opp, angle?: string, draf
     source: opp?.source,
     lane: recommendation?.lane,
     freshReach: opp?.freshReach ? { ...opp.freshReach, contentFit: opp.score } : undefined,
-    growthExperimentId: gx?.id,
-    growthStrategyId: gx?.strategyId,
     norm: normalizeReply(text) || undefined,
     snippet: text.slice(0, 80),
     avatar: opp?.avatar,
@@ -2832,11 +2823,8 @@ function easyScore(o: Opp): number {
 
 type DockSort = "best" | "recent" | "reach" | "easy";
 let dockSort: DockSort = "best";
-type DockView = "replies" | "comments" | "ideas" | "targets" | "dms" | "growth"; // replies/comments are primary; the rest open through More
+type DockView = "replies" | "comments" | "ideas" | "targets"; // replies/comments are primary; the rest open through More
 let dockView: DockView = "replies";
-let growthStrategyChoice: GrowthStrategyId | undefined;
-let growthOwnerProblem = "";
-let growthEndArmedUntil = 0;
 interface IdeaSource { handle: string; id: string; text: string; likes?: number; reposts?: number; views?: number; } // the real over-performing post we remixed
 interface IdeaGrade { tier: "strong" | "ok" | "weak"; lever?: string; callout?: string; fixable?: boolean; } // per-idea quality call-out from the judge (distinct from the virality band = source reach)
 interface IdeaRecord {
@@ -2850,7 +2838,6 @@ interface IdeaRecord {
   remindAt?: number;   // draft-and-remind: when the user asked to be nudged to ship this
   remindedAt?: number; // when the one-shot due toast fired (the chip + badge stay until acted on)
   createdAt: number; lastEditedAt: number; postedAt?: number;
-  growthExperimentId?: string; growthStrategyId?: GrowthStrategyId; // stamped when shipped/matched
   publication?: IdeaPublication; // exact, unique RapidAPI match to the real post + latest measured outcome
 }
 let ideaQueue: IdeaRecord[] = [];          // persisted drafts queue (X_IDEAS_KEY): working drafts + shipped
@@ -2873,66 +2860,8 @@ let clearedSuggestions: IdeaRecord[] = [];
 const IDEAS_MAX = 30;
 function newIdeaId(): string { return "i" + Date.now().toString(36) + (ideaSeq++).toString(36); }
 
-const growthStorageKey = (handle: string): string => `${CONFIG.X_GROWTH_LOOP_KEY}:${normalizeWatchHandle(handle)}`;
-function growthActions(): TaggedGrowthAction[] {
-  const replies: TaggedGrowthAction[] = replyLog.sent.flatMap((r) => r.growthExperimentId && r.growthStrategyId ? [{ at: r.at, experimentId: r.growthExperimentId, strategyId: r.growthStrategyId, kind: "reply" as const, confirmed: isConfirmedReply(r) }] : []);
-  const posts: TaggedGrowthAction[] = ideaQueue.flatMap((i) => i.postedAt && i.growthExperimentId && i.growthStrategyId ? [{ at: i.postedAt, experimentId: i.growthExperimentId, strategyId: i.growthStrategyId, kind: "post" as const, confirmed: !!i.publication }] : []);
-  return [...replies, ...posts];
-}
-function growthExperimentAt(at: number): GrowthExperiment | undefined {
-  return growthStore.experiments.find((e) => at >= e.startedAt && at <= (e.endedAt ?? e.endsAt));
-}
-function tagIdeaGrowth(rec: IdeaRecord, at = rec.postedAt ?? Date.now()): boolean {
-  if (rec.growthExperimentId) return false;
-  const gx = growthExperimentAt(at); if (!gx) return false;
-  rec.growthExperimentId = gx.id; rec.growthStrategyId = gx.strategyId; return true;
-}
-async function persistGrowth(snapshot: GrowthStore = growthStore): Promise<void> {
-  if (!snapshot.ownerHandle) return;
-  const key = growthStorageKey(snapshot.ownerHandle);
-  const stored = await getLocal(key) as GrowthStore | undefined;
-  growthStore = mergeGrowthStores(stored, snapshot, snapshot.ownerHandle, Date.now());
-  safeSet({ [key]: growthStore });
-}
-function captureGrowthData(now = Date.now()): void {
-  if (growthOwnerProblem) return;
-  const owner = growthStore.ownerHandle || learn.handle || selfHandle;
-  if (!owner) return;
-  const posts = (ownStats ?? []).flatMap((p) => p.postedAt ? [{ id: p.id, day: dayKey(p.postedAt), postedAt: p.postedAt, views: p.views, likes: p.likes, reposts: p.reposts, replies: p.replies }] : []);
-  growthStore = captureGrowthSnapshot(growthStore, owner, now, dayKey(now), myFollowers || undefined, posts);
-  let ideaChanged = false;
-  for (const idea of ideaQueue) if (idea.status === "posted" && idea.postedAt) ideaChanged = tagIdeaGrowth(idea, idea.postedAt) || ideaChanged;
-  const settled = settleGrowthExperiments(growthStore, growthActions(), now);
-  growthStore = settled.store;
-  if (ideaChanged) persistIdeas();
-  void persistGrowth();
-}
-async function ensureGrowthOwner(): Promise<void> {
-  const configured = await myHandle();
-  const session = getSelf() || selfHandle;
-  if (configured && session && configured.toLowerCase() !== session.toLowerCase()) {
-    growthOwnerProblem = `Goobi is configured for @${configured}, but this X session is @${session}. Match the handle in the side panel before tracking growth.`;
-    growthStore = freshGrowthStore("");
-    return;
-  }
-  const owner = configured || session;
-  if (!owner) {
-    growthOwnerProblem = "Open Goobi while signed into X, or set your X handle in the side panel, before starting a growth test.";
-    growthStore = freshGrowthStore("");
-    return;
-  }
-  growthOwnerProblem = "";
-  const stored = await getLocal(growthStorageKey(owner)) as GrowthStore | undefined;
-  growthStore = mergeGrowthStores(growthStore, stored, owner, Date.now());
-  if (learn.handle.toLowerCase() === owner.toLowerCase()) for (const sn of Object.values(learn.snaps)) {
-    if (sn.followers == null) continue;
-    const at = new Date(`${sn.day}T12:00:00`).getTime();
-    if (Number.isFinite(at)) growthStore = seedFollowerSnapshot(growthStore, owner, sn.day, at, sn.followers, Date.now());
-  }
-  captureGrowthData();
-}
 function profileStateForCurrentOwner(): ProfileState | undefined {
-  const owner = (growthStore.ownerHandle || learn.handle || selfHandle).replace(/^@+/, "").toLowerCase();
+  const owner = (learn.handle || selfHandle).replace(/^@+/, "").toLowerCase();
   const measured = (profileState?.ownerHandle || "").replace(/^@+/, "").toLowerCase();
   return owner && measured === owner ? profileState : undefined;
 }
@@ -2951,7 +2880,6 @@ function reconcileIdeasWithOwnPosts(now = Date.now()): boolean {
   const result = reconcileIdeaPublications(ideaQueue, ownStats, now);
   if (!result.changed) return false;
   ideaQueue = result.ideas;
-  for (const idea of ideaQueue) if (idea.status === "posted" && idea.postedAt) tagIdeaGrowth(idea, idea.postedAt);
   persistIdeas();
   if (result.matched) toast(`${result.matched === 1 ? "A post" : `${result.matched} posts`} matched on X — outcome tracking is now live.`);
   return true;
@@ -3367,10 +3295,9 @@ function renderList(list: HTMLElement) {
         else if (result === "paced") { follow.disabled = false; follow.textContent = "+ Follow"; toast("Slow down on follows — give it a minute."); }
         else { follow.disabled = false; follow.textContent = "+ Follow"; toast("Couldn't follow here — open the post and follow from X."); }
       })(); }); follow.disabled = followed.has(o.author);
-      const dm = action("Plan DM", () => planDmFromReplySpot(o)); dm.title = "Save this public context in the draft-only DM workspace.";
       const replied = action("Mark replied", () => { expandedReplyCards.delete(o.id); opps.delete(o.id); recordSentReply("", o, undefined, Date.now(), "manual"); toast("Marked as replied — counted as manually verified."); }); replied.title = "Manual record only: counts this toward today's replies and removes it from the queue.";
       const skip = action("Skip", () => { expandedReplyCards.delete(o.id); opps.delete(o.id); renderDock(); }, true); skip.title = "Remove from the queue without counting a reply.";
-      actions.append(openX, follow, dm, replied, skip); detail.append(actions); card.append(detail);
+      actions.append(openX, follow, replied, skip); detail.append(actions); card.append(detail);
     }
     list.appendChild(card);
   }
@@ -3638,7 +3565,6 @@ async function fetchOwnData(handle: string): Promise<OwnPostsCache | null> {
   safeSet({ [CONFIG.X_MY_POSTS_KEY]: cache });
   ownStats = stats;
   reconcileIdeasWithOwnPosts();
-  captureGrowthData();
   return cache;
 }
 async function getOwnPosts(): Promise<{ text: string; likes?: number; reposts?: number }[]> {
@@ -3660,7 +3586,6 @@ async function refreshOwnStats(): Promise<void> {
   if (cached && cached.handle === handle && Date.now() - cached.at < OWN_STATS_TTL) {
     ownStats = cached.stats;
     if (reconcileIdeasWithOwnPosts()) renderDock();
-    captureGrowthData();
     return;
   }
   const before = ownStats;
@@ -3680,12 +3605,7 @@ function postedToday(): number {
   return ideaQueue.filter((i) => i.status === "posted" && i.postedAt && dayKey(i.postedAt) === today).length;
 }
 
-function dmPeopleToday(): number {
-  const today = dayKey(Date.now());
-  return new Set(dmStore.candidates.filter((c) => c.touches.some((t) => t.direction === "outbound" && dayKey(t.at) === today)).map((c) => c.handle)).size;
-}
-
-function dailyGoalTracker(counts: { replies: number; posts: number; dms: number }): HTMLElement {
+function dailyGoalTracker(counts: { replies: number; posts: number }): HTMLElement {
   const wrap = document.createElement("section"); wrap.className = "day-goals"; wrap.setAttribute("aria-label", "Today's activity goals");
   const active = (Object.keys(dailyGoals) as Array<keyof DailyGoals>).filter((key) => dailyGoals[key] > 0);
   const complete = active.filter((key) => counts[key] >= dailyGoals[key]).length;
@@ -3698,7 +3618,6 @@ function dailyGoalTracker(counts: { replies: number; posts: number; dms: number 
   const specs: Array<{ key: keyof DailyGoals; label: string; view: DockView; title: string }> = [
     { key: "replies", label: "Replies", view: "replies", title: "Only replies matched through RapidAPI or explicitly marked as posted count here." },
     { key: "posts", label: "Posts", view: "ideas", title: "X-detected originals today, or posts explicitly marked shipped in Goobi when X data is unavailable." },
-    { key: "dms", label: "DM people", view: "dms", title: "Unique people with an outbound DM you explicitly marked sent today. Goobi cannot read or verify the X inbox." },
   ];
   for (const spec of specs) {
     const target = dailyGoals[spec.key], done = counts[spec.key], met = target > 0 && done >= target;
@@ -3850,7 +3769,6 @@ async function maybeRunDailyLearn(): Promise<void> {
         learn.scanDay = day2;
         pruneSnaps(learn.snaps);
         safeSet({ [CONFIG.X_LEARN_STATS_KEY]: learn });
-        captureGrowthData();
       }
     }
     // (B) Tier-2 measure-pass — the real engagement your replies earned.
@@ -4325,7 +4243,6 @@ async function generateIdeas() {
       ownPosts,
       followers: myFollowers || undefined,
       shapeLine: (measuredIdeaShapeLine() ?? measuredShapeLine())?.line,
-      strategyLine: (() => { const gx = activeGrowthExperiment(growthStore); if (!gx) return undefined; const s = growthStrategy(gx.strategyId); return `${s.label}. Hypothesis: ${s.hypothesis} Post brief: ${s.postBrief}`; })(),
     });
     if (resp?.error === "no-key") { ideasError = "Add your Anthropic key in the Goobi panel to write post ideas."; return; }
     if (!resp || resp.error || !resp.ideas?.length) { ideasError = resp?.error ? `Couldn't write ideas: ${friendlyErr(resp.error)}` : "Couldn't write ideas — try again."; return; }
@@ -4388,8 +4305,7 @@ function markPosted(rec: IdeaRecord, posted: boolean): void {
   rec.status = posted ? "posted" : "working";
   rec.postedAt = posted ? Date.now() : undefined;
   if (posted) clearReminderFields(rec); // a shipped draft's reminder is served (chip + badge clear)
-  if (!posted) { rec.publication = undefined; rec.growthExperimentId = undefined; rec.growthStrategyId = undefined; }
-  else tagIdeaGrowth(rec, rec.postedAt);
+  if (!posted) rec.publication = undefined;
   if (posted) reconcileIdeasWithOwnPosts();
   if (posted) goobiReact("cheer", "Posted! 🎉", "saved to your history", 3200);
   persistIdeas(); renderDock();
@@ -4717,182 +4633,6 @@ let targetAdding = false;
 let targetAddMsg = "";
 const dismissedSuggestions = new Set<string>(); // session-only (resets on reload) — "× not interested"
 function persistTargets(): void { safeSet({ [CONFIG.X_TARGETS_KEY]: targetStore }); }
-
-/* ---------- DM workspace: deliberate, draft-only relationship growth ---------- */
-let dmStore: DmStore = freshDmStore("");
-const dmExpanded = new Set<string>();
-const dmBusy = new Set<string>();
-const dmContextDrafts = new Map<string, string>();
-let dmAdding = false;
-let dmAddMsg = "";
-let dmContextRefreshes = 0;
-let dmPersistChain: Promise<void> = Promise.resolve();
-
-function dmStorageKey(owner = dmStore.ownerHandle): string { return `${CONFIG.X_DM_WORKSPACE_KEY}:${owner.toLowerCase()}`; }
-function persistDms(snapshot: DmStore = dmStore): void {
-  const owner = snapshot.ownerHandle;
-  if (!owner) return;
-  dmPersistChain = dmPersistChain.then(async () => {
-    const stored = await getLocal(dmStorageKey(owner)) as DmStore | undefined;
-    const now = Date.now();
-    const normalizedStored = pruneDmStore(stored, owner, now);
-    const merged = mergeDmStores(normalizedStored, snapshot, owner, now);
-    if (invalidated || !contextOK()) return;
-    if (JSON.stringify(merged) !== JSON.stringify(normalizedStored)) {
-      try { await chrome.storage.local.set({ [dmStorageKey(owner)]: merged }); } catch { return; }
-    }
-    if (dmStore.ownerHandle === owner) dmStore = mergeDmStores(dmStore, merged, owner, Date.now());
-  }).catch(() => { /* best-effort local CRM persistence */ });
-}
-async function ensureDmOwner(): Promise<void> {
-  const owner = (await myHandle()).toLowerCase();
-  if (!owner) { if (dmStore.ownerHandle) { dmStore = freshDmStore(""); dmExpanded.clear(); dmContextDrafts.clear(); renderDock(); } return; }
-  if (owner === dmStore.ownerHandle) return;
-  dmStore = pruneDmStore(await getLocal(dmStorageKey(owner)) as DmStore | undefined, owner, Date.now());
-  dmExpanded.clear(); dmContextDrafts.clear();
-  if (dockView === "dms") renderDock();
-}
-function dmMutate(next: DmStore): void { dmStore = next; persistDms(); renderDock(); }
-function dmAge(at?: number): string {
-  if (!at) return "";
-  const mins = Math.max(0, Math.floor((Date.now() - at) / 60_000));
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60); if (hours < 48) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-}
-function dmDueLabel(candidate: DmCandidate): string {
-  const at = candidate.snoozedUntil ?? candidate.dueAt; if (!at) return "";
-  const days = Math.ceil((at - Date.now()) / DAY_MS);
-  return days <= 0 ? "follow-up due" : candidate.snoozedUntil ? `snoozed ${days}d` : `follow-up in ${days}d`;
-}
-
-function dmSuggestions(): ReturnType<typeof rankDmSuggestions> {
-  const owner = dmStore.ownerHandle;
-  const inputs: DmSuggestionInput[] = [];
-  for (const handle of Object.keys(relationshipMemory.owners[owner]?.accounts ?? {})) {
-    const e = connectionEvidence(relationshipMemory, owner, handle, Date.now());
-    if (!e) continue;
-    const reach = authorReach.get(handle);
-    inputs.push({ handle, followers: reach?.followers, bio: reach?.bio, source: "relationship", exactExchanges: e.completed, activeWeeks: e.activeWeeks, lastAt: e.lastAt });
-  }
-  if (targetStore.handle.toLowerCase() === owner) for (const target of targetStore.targets) {
-    const reach = authorReach.get(target.handle.toLowerCase()), post = targetPosts.get(target.handle);
-    inputs.push({ handle: target.handle, followers: target.followers, bio: reach?.bio, source: "target", publicContext: post?.text, lastAt: post?.postedAt });
-  }
-  return rankDmSuggestions(inputs, new Set(dmStore.candidates.map((c) => c.handle)), Date.now(), 5);
-}
-
-function planDm(input: Parameters<typeof addDmCandidate>[2]): void {
-  const result = addDmCandidate(dmStore, dmStore.ownerHandle, input, Date.now());
-  if (result.error && !result.candidate) { toast(result.error); return; }
-  dmStore = result.store;
-  if (result.candidate) { dmExpanded.add(result.candidate.handle); dmAddMsg = ""; }
-  persistDms();
-  if (dockView !== "dms") dockView = "dms";
-  renderDock();
-}
-
-function planDmFromTarget(handle: string): void {
-  if (targetStore.handle.toLowerCase() !== dmStore.ownerHandle) { toast("That Target list belongs to another configured account. Reopen Goobi on the current account first."); return; }
-  const target = targetStore.targets.find((t) => t.handle.toLowerCase() === handle.toLowerCase());
-  if (!target) return;
-  const now = Date.now(), post = targetPosts.get(target.handle), reach = authorReach.get(target.handle.toLowerCase());
-  planDm({ handle: target.handle, followers: target.followers, bioSnapshot: reach?.bio, source: "target", stage: "warming", intent: "connect",
-    reasons: [{ id: `target:${target.handle}`, label: "Saved target · research before reaching out", detail: post?.text, source: post?.text ? "observed" : "user", capturedAt: now }],
-    context: post?.text ? [{ id: `post:${post.id || now}`, kind: "public_post", source: "observed", text: post.text, postId: post.id, url: post.id ? `https://x.com/${target.handle}/status/${post.id}` : undefined, capturedAt: now }] : [],
-  });
-}
-
-function planDmFromReplySpot(opportunity: Opp): void {
-  const now = Date.now();
-  const connection = connectionEvidence(relationshipMemory, dmStore.ownerHandle, opportunity.author, now);
-  planDm({ handle: opportunity.author, name: opportunity.name, avatar: opportunity.avatar, followers: knownFollowers(opportunity),
-    source: connection?.established ? "relationship" : "reply_spot", stage: connection?.established ? "ready" : "warming", intent: "connect",
-    reasons: [{ id: `reply-spot:${opportunity.id}`, label: connection?.established ? `${connection.completed} exact exchanges across ${connection.activeWeeks} weeks` : "Relevant public post · warm up before moving private", detail: opportunity.text, source: connection?.established ? "measured" : "observed", sourceRef: opportunity.id, capturedAt: now }],
-    context: [{ id: `post:${opportunity.id}`, kind: "public_post", source: "observed", text: opportunity.text, postId: opportunity.id, url: `https://x.com/${opportunity.author}/status/${opportunity.id}`, capturedAt: now }],
-  });
-}
-
-async function addDmByHandle(raw: string, why: string): Promise<void> {
-  if (dmAdding) return;
-  const handle = raw.replace(/^@+/, "").trim();
-  if (!handle) { dmAddMsg = "Enter an @handle."; renderDock(); return; }
-  if (why.replace(/\s/g, "").length < 20) { dmAddMsg = "Add a specific ‘why now?’ note (at least 20 characters)."; renderDock(); return; }
-  const owner = dmStore.ownerHandle;
-  dmAdding = true; dmAddMsg = `Checking @${handle}…`; renderDock();
-  let profile: ReturnType<typeof parseUser> = null;
-  try {
-    const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({ type: "TWTTR_GET", path: "user", query: { username: handle }, intent: true });
-    if (dmStore.ownerHandle !== owner) return;
-    if (res?.ok) profile = parseUser(res.data);
-    else if (res?.error && res.error !== "no-twttr-config") { dmAddMsg = `Couldn't refresh @${handle}; saved from your note instead.`; }
-    const now = Date.now();
-    const result = addDmCandidate(dmStore, owner, {
-      handle: profile?.handle || handle, name: profile?.name, userId: profile?.id, followers: profile?.followers, bioSnapshot: profile?.bio,
-      source: "manual", stage: "research", goal: why, intent: "connect",
-      reasons: [{ id: `note:${now}`, label: "Why now", detail: why, source: "user", capturedAt: now }],
-      context: profile?.bio ? [{ id: `profile:${profile.id || now}`, kind: "profile", source: "observed", text: profile.bio, capturedAt: now }] : [],
-    }, now);
-    dmStore = result.store;
-    if (result.error) dmAddMsg = result.error;
-    else if (result.candidate) { dmExpanded.add(result.candidate.handle); dmAddMsg = ""; persistDms(); }
-  } finally { dmAdding = false; renderDock(); }
-}
-
-async function refreshDmContext(handle: string): Promise<void> {
-  if (dmBusy.has(handle) || dmContextRefreshes >= 2) { if (dmContextRefreshes >= 2) toast("Public-context refresh is capped at two people per session."); return; }
-  const owner = dmStore.ownerHandle;
-  dmBusy.add(handle); dmContextRefreshes++; renderDock();
-  try {
-    const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({ type: "TWTTR_GET", path: "search-v3", query: { type: "Latest", count: "10", query: `from:${handle}` }, intent: true });
-    if (dmStore.ownerHandle !== owner) return;
-    if (!res?.ok) { toast(res?.error === "no-twttr-config" ? "Add your RapidAPI key to refresh public context." : "Couldn't refresh public context."); return; }
-    const post = parseTimelineTweets(res.data).filter((t) => t.author.toLowerCase() === handle && !t.isReply && t.text).sort((a, b) => (b.postedAt ?? 0) - (a.postedAt ?? 0))[0];
-    if (!post) { toast(`No recent original post found for @${handle}.`); return; }
-    dmStore = appendDmContext(dmStore, handle, "public_post", "observed", post.text, Date.now(), { postId: post.id, url: `https://x.com/${handle}/status/${post.id}` });
-    persistDms();
-  } finally { dmBusy.delete(handle); renderDock(); }
-}
-
-async function draftDmFor(candidate: DmCandidate, phase: DmPhase): Promise<void> {
-  const owner = dmStore.ownerHandle;
-  candidate = dmStore.candidates.find((c) => c.handle === candidate.handle) ?? candidate;
-  const check = canDraftDm(candidate, phase, Date.now());
-  if (!check.ok) { toast(check.reason || "Add more context before drafting."); return; }
-  const sendGate = canMarkDmSend(dmStore, phase, Date.now()); if (!sendGate.ok) { toast(sendGate.reason || "Pause DMs for now."); return; }
-  if (dmBusy.has(candidate.handle)) return;
-  dmBusy.add(candidate.handle); renderDock();
-  try {
-    const product = xProducts.find((p) => p.name === candidate.productName);
-    const resp = await send<{ text?: string; error?: string }>({ type: "DRAFT_DM", handle: candidate.handle, intent: candidate.intent, phase, goal: candidate.goal,
-      recipient: { name: candidate.name, bio: candidate.bioSnapshot, followers: candidate.followers }, product,
-      reasons: candidate.reasons, context: candidate.context.filter((x) => !x.removedAt), priorMessages: candidate.touches });
-    if (dmStore.ownerHandle !== owner) return;
-    if (resp?.error) { toast(`Couldn't draft: ${friendlyErr(resp.error)}.`); return; }
-    if (resp?.text) { dmStore = updateDmCandidate(dmStore, candidate.handle, { draft: resp.text, draftPhase: phase }, Date.now()); persistDms(); }
-  } finally { dmBusy.delete(candidate.handle); renderDock(); }
-}
-
-function markCurrentDmSent(handle: string): void {
-  const candidate = dmStore.candidates.find((c) => c.handle === handle);
-  if (!candidate) return;
-  const text = candidate.draft?.trim(), phase = candidate.draftPhase;
-  if (!text || !phase) return;
-  const lifecycle = canDraftDm(candidate, phase, Date.now());
-  if (!lifecycle.ok && !window.confirm(`${lifecycle.reason}\n\nIf you already sent it on X, record that fact anyway?`)) return;
-  const dupe = findDmDuplicate(dmStore, text);
-  if (dupe && !window.confirm(`This is too similar to a recent DM to @${dupe.handle}. Goobi recommends editing it.\n\nIf you already sent it on X, record it anyway?`)) return;
-  const sendGate = canMarkDmSend(dmStore, phase, Date.now());
-  if (!sendGate.ok && !window.confirm(`${sendGate.reason}\n\nIf you already sent it on X, record that fact anyway?`)) return;
-  dmMutate(markDmSent(dmStore, candidate.handle, text, phase, Date.now()));
-}
-
-function saveDmContext(candidate: DmCandidate, kind: DmContextKind, asReply = false): void {
-  const text = (dmContextDrafts.get(candidate.handle) || "").trim();
-  if (!text) { toast("Paste a message or write a note first."); return; }
-  dmStore = asReply ? markDmReplied(dmStore, candidate.handle, text, Date.now()) : appendDmContext(dmStore, candidate.handle, kind, "user", text, Date.now());
-  dmContextDrafts.delete(candidate.handle); persistDms(); renderDock();
-}
 
 /** The ONLY measured-on-our-data factor: how our replies to this handle have actually done.
  *  Neutral (undefined → 1.0 in the ranker) for a new candidate — never imputed. */
@@ -5349,7 +5089,6 @@ function buildTargets(): HTMLElement {
     rm.onclick = () => { targetStore = removeTarget(targetStore, tg.handle); targetPosts.delete(tg.handle); targetDrafts.delete(tg.handle); persistTargets(); renderDock(); };
     top.append(rm); c.append(top);
     const st = targetStanding(tg.handle, agg); const stEl = document.createElement("div"); stEl.className = `tg-stand ${st.cls}`; stEl.textContent = st.text; c.append(stEl);
-    const planDmB = document.createElement("button"); planDmB.className = "tg-find dm-from-target"; planDmB.textContent = "Plan a DM"; planDmB.title = "Keep this target and add a separate, draft-only private conversation plan."; planDmB.onclick = () => planDmFromTarget(tg.handle); c.append(planDmB);
 
     const busy = targetBusy.has(tg.handle);
     const post = targetPosts.get(tg.handle);
@@ -5404,196 +5143,6 @@ function buildTargets(): HTMLElement {
   return wrap;
 }
 
-function buildDms(): HTMLElement {
-  const wrap = document.createElement("div"); wrap.className = "ideas dm-workspace";
-  const head = document.createElement("div"); head.className = "ideahead dm-head";
-  const sub = document.createElement("div"); sub.className = "ideasub";
-  sub.textContent = "Turn real public signals into thoughtful private conversations. Goobi finds context and drafts; you decide whom to contact and send every message yourself.";
-  head.append(sub);
-  if (!dmStore.ownerHandle) {
-    const gate = document.createElement("div"); gate.className = "idea-gate";
-    const gt = document.createElement("div"); gt.className = "ideagate-t"; gt.textContent = "Set your X handle first";
-    const gp = document.createElement("div"); gp.className = "ideasub"; gp.textContent = "The DM workspace is isolated per account. Add your handle in the Goobi side panel, then reopen it here.";
-    gate.append(gt, gp); head.append(gate); wrap.append(head); return wrap;
-  }
-
-  const pace = dmPacingStatus(dmStore, Date.now()), due = dueFollowUps(dmStore, Date.now());
-  const visibleCandidates = dmStore.candidates.filter((c) => !c.removedAt);
-  const stats = document.createElement("div"); stats.className = "dm-stats";
-  const stat = (label: string, value: number, hot = false) => { const s = document.createElement("span"); s.className = "dm-stat" + (hot ? " hot" : ""); s.textContent = `${label} ${value}`; return s; };
-  stats.append(stat("Due", due.length, due.length > 0), stat("Ready", visibleCandidates.filter((c) => c.stage === "ready").length), stat("Conversations", visibleCandidates.filter((c) => c.stage === "active").length));
-  const paceEl = document.createElement("span"); paceEl.className = `dm-pace ${pace.level}`; paceEl.textContent = `${pace.firstDay} first · ${pace.totalDay} total today`; paceEl.title = "Based only on messages you marked sent in Goobi."; stats.append(paceEl); head.append(stats);
-
-  // One decision, not a dashboard wall: real conversations and due follow-ups always beat new outreach.
-  const intelligence = deriveDmMetrics(dmStore), nextAction = rankDmNextActions(dmStore, Date.now())[0];
-  if (nextAction) {
-    const next = document.createElement("div"); next.className = "dm-next";
-    const mark = document.createElement("span"); mark.className = "dm-next-mark"; mark.textContent = "NEXT";
-    const copy = document.createElement("div"); copy.className = "dm-next-copy";
-    const label = document.createElement("div"); label.className = "dm-next-label"; label.textContent = nextAction.label;
-    const whyNext = document.createElement("div"); whyNext.className = "dm-next-why"; whyNext.textContent = nextAction.why; copy.append(label, whyNext); next.append(mark, copy);
-    const act = document.createElement("button"); act.className = "idea-open dm-next-act";
-    act.textContent = nextAction.kind === "reply" ? "Reply" : nextAction.kind === "follow_up" ? "Follow up" : nextAction.kind === "draft_first" ? "Draft" : nextAction.kind === "mark_ready" ? "Mark ready" : "Open plan";
-    act.onclick = () => {
-      const candidate = dmStore.candidates.find((c) => c.handle === nextAction.handle); if (!candidate) return;
-      dmExpanded.add(candidate.handle);
-      if (nextAction.kind === "mark_ready") dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "ready" }, Date.now()));
-      else if (nextAction.kind === "reply" && !candidate.draft) void draftDmFor(candidate, "reply");
-      else if (nextAction.kind === "follow_up" && !candidate.draft) void draftDmFor(candidate, "follow_up");
-      else if (nextAction.kind === "draft_first" && !candidate.draft) void draftDmFor(candidate, "first");
-      else renderDock();
-    };
-    next.append(act); head.append(next);
-  }
-  const outcomes = document.createElement("div"); outcomes.className = "dm-outcomes";
-  if (intelligence.firstSent) {
-    const rate = document.createElement("b"); rate.textContent = `${Math.round(intelligence.replyRate * 100)}% marked reply rate`;
-    outcomes.append(rate, document.createTextNode(` · ${intelligence.conversations} conversations · ${intelligence.wins} won`));
-  }
-  const learning = document.createElement("span"); learning.className = "dm-learning"; learning.textContent = intelligence.insight; outcomes.append(learning); outcomes.title = "Based only on first messages, replies, and outcomes you manually marked in Goobi. Display-only; this does not change ranking or automate outreach."; head.append(outcomes);
-  if (intelligence.peopleInsight) { const people = document.createElement("span"); people.className = "dm-learning dm-people-learning"; people.textContent = intelligence.peopleInsight; outcomes.append(people); }
-
-  const add = document.createElement("div"); add.className = "dm-add";
-  const handle = document.createElement("input"); handle.className = "idea-steerin"; handle.placeholder = "@handle"; handle.setAttribute("aria-label", "X handle to add");
-  const why = document.createElement("input"); why.className = "idea-steerin dm-why-input"; why.placeholder = "Why now? Add a specific reason…"; why.setAttribute("aria-label", "Why contact this person now");
-  const addB = document.createElement("button"); addB.className = "scanb"; addB.textContent = dmAdding ? "Checking…" : "Add person"; addB.disabled = dmAdding;
-  const doAdd = () => { const h = handle.value, note = why.value; handle.value = ""; why.value = ""; void addDmByHandle(h, note); };
-  addB.onclick = doAdd; why.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); doAdd(); } };
-  add.append(handle, why, addB); head.append(add);
-  if (dmAddMsg) { const msg = document.createElement("div"); msg.className = "dm-message"; msg.textContent = dmAddMsg; head.append(msg); }
-  wrap.append(head);
-
-  const body = document.createElement("div"); body.className = "dl dm-list";
-  const suggestions = dmSuggestions();
-  if (suggestions.length) {
-    const block = document.createElement("section"); block.className = "dm-suggestions";
-    const sh = document.createElement("div"); sh.className = "dm-section-title"; sh.textContent = "People worth considering"; block.append(sh);
-    const note = document.createElement("div"); note.className = "dm-section-sub"; note.textContent = "Warm relationships first; saved targets stay research—not assumed interest."; block.append(note);
-    for (const s of suggestions) {
-      const row = document.createElement("div"); row.className = "dm-suggestion"; row.append(avatarChip(s.handle, s.avatar));
-      const mid = document.createElement("div"); mid.className = "dm-suggestion-main";
-      const name = document.createElement("a"); name.className = "ins-h"; name.textContent = `@${s.handle}`; name.href = `https://x.com/${s.handle}`; name.target = "_blank"; name.rel = "noopener";
-      const reason = document.createElement("div"); reason.className = "ins-meta"; reason.textContent = s.reason; mid.append(name, reason); row.append(mid);
-      const badge = document.createElement("span"); badge.className = `dm-warm ${s.warm ? "warm" : "research"}`; badge.textContent = s.warm ? "Warm" : "Research"; row.append(badge);
-      const plan = document.createElement("button"); plan.className = "scanb dm-plan"; plan.textContent = "+ Plan";
-      plan.onclick = () => { const now = Date.now(); planDm({ handle: s.handle, name: s.name, avatar: s.avatar, followers: s.followers, bioSnapshot: s.bio, source: s.source, intent: s.intent, stage: s.warm ? "ready" : "research", reasons: [{ id: `suggest:${s.handle}`, label: s.reason, detail: s.publicContext, source: s.warm ? "measured" : "observed", capturedAt: now }], context: s.publicContext ? [{ id: `suggest-context:${s.handle}`, kind: "public_post", source: "observed", text: s.publicContext, capturedAt: now }] : [] }); };
-      row.append(plan); block.append(row);
-    }
-    body.append(block);
-  }
-
-  const candidates = sortDmCandidates(dmStore, Date.now());
-  if (!candidates.length) {
-    const empty = document.createElement("div"); empty.className = "idea-empty dm-empty";
-    empty.textContent = suggestions.length ? "Plan someone above, add an @handle, or move a person here from Targets." : "Add an @handle or move someone here from Targets. Start with a real reason—not a list.";
-    body.append(empty);
-  }
-  for (const candidate of candidates) {
-    const open = dmExpanded.has(candidate.handle), isDue = due.some((c) => c.handle === candidate.handle);
-    const card = document.createElement("article"); card.className = `dm-card${open ? " open" : ""}${isDue ? " due" : ""}`;
-    const top = document.createElement("div"); top.className = "dm-card-top"; top.append(avatarChip(candidate.handle, candidate.avatar));
-    const ident = document.createElement("div"); ident.className = "dm-ident";
-    const name = document.createElement("a"); name.className = "ins-h"; name.textContent = `@${candidate.handle}`; name.href = `https://x.com/${candidate.handle}`; name.target = "_blank"; name.rel = "noopener";
-    const meta = document.createElement("div"); meta.className = "ins-meta"; meta.textContent = [DM_INTENT_LABEL[candidate.intent], candidate.followers != null ? `${fmtCount(candidate.followers)} followers` : "", candidate.touches.length ? `${candidate.touches.length} logged touch${candidate.touches.length === 1 ? "" : "es"}` : "No private history yet", dmDueLabel(candidate)].filter(Boolean).join(" · ");
-    ident.append(name, meta); top.append(ident);
-    const stage = document.createElement("span"); stage.className = `dm-stage ${candidate.stage}`; stage.textContent = isDue ? "Follow-up due" : DM_STAGE_LABEL[candidate.stage]; top.append(stage);
-    const toggle = document.createElement("button"); toggle.className = "dm-toggle"; toggle.textContent = open ? "▾" : "▸"; toggle.title = open ? "Collapse" : "Open plan"; toggle.setAttribute("aria-expanded", String(open));
-    toggle.onclick = () => { open ? dmExpanded.delete(candidate.handle) : dmExpanded.add(candidate.handle); renderDock(); }; top.append(toggle); card.append(top);
-
-    const evidence = document.createElement("div"); evidence.className = "dm-evidence";
-    evidence.textContent = candidate.reasons.length ? candidate.reasons.map((r) => `◆ ${r.label}${r.detail ? ` — ${r.detail}` : ""}`).join("\n") : "Add a real reason before drafting."; card.append(evidence);
-    const learnedSignals = candidateDmSignal(candidate, intelligence);
-    if (learnedSignals.length) { const signal = document.createElement("div"); signal.className = "dm-candidate-signal"; signal.textContent = `✓ Your marked history · ${learnedSignals.join(" · ")}`; signal.title = "Observed correlation from your manually marked first messages and replies. It does not prove this person will reply and does not change their rank."; card.append(signal); }
-    if (!open) { body.append(card); continue; }
-
-    const controls = document.createElement("div"); controls.className = "dm-controls";
-    const intent = document.createElement("select"); intent.className = "dm-select"; intent.setAttribute("aria-label", "DM angle");
-    (Object.keys(DM_INTENT_LABEL) as DmIntent[]).forEach((id) => { const o = document.createElement("option"); o.value = id; o.textContent = DM_INTENT_LABEL[id]; o.selected = candidate.intent === id; intent.append(o); });
-    intent.onchange = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { intent: intent.value as DmIntent, draft: undefined, draftPhase: undefined, stage: candidate.stage === "ready" ? "research" : candidate.stage }, Date.now())); controls.append(intent);
-    if (xProducts.length) {
-      const product = document.createElement("select"); product.className = "dm-select dm-product"; product.setAttribute("aria-label", "Product or resource");
-      const none = document.createElement("option"); none.value = ""; none.textContent = "No product/resource"; product.append(none);
-      xProducts.forEach((p) => { const o = document.createElement("option"); o.value = p.name; o.textContent = p.name; o.selected = candidate.productName === p.name; product.append(o); });
-      product.onchange = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { productName: product.value || undefined, draft: undefined, draftPhase: undefined, stage: candidate.stage === "ready" ? "research" : candidate.stage }, Date.now())); controls.append(product);
-    }
-    card.append(controls);
-    const goal = document.createElement("textarea"); goal.className = "dm-goal"; goal.rows = 2; goal.value = candidate.goal || ""; goal.placeholder = "Goal and angle: what would make this conversation useful for both of you?";
-    goal.oninput = () => { dmStore = updateDmCandidate(dmStore, candidate.handle, { goal: goal.value, draft: undefined, draftPhase: undefined, stage: candidate.stage === "ready" ? "research" : candidate.stage }, Date.now()); };
-    goal.onblur = () => { persistDms(); renderDock(); }; card.append(goal);
-
-    const visibleContext = candidate.context.filter((x) => !x.removedAt);
-    if (visibleContext.length) {
-      const context = document.createElement("div"); context.className = "dm-context";
-      const label = document.createElement("div"); label.className = "dm-mini-title"; label.textContent = "Saved context"; context.append(label);
-      for (const item of visibleContext.slice().reverse()) {
-        const row = document.createElement("div"); row.className = "dm-context-row";
-        const copy = document.createElement("div"); copy.className = "dm-context-copy"; copy.textContent = `${item.kind.replace("_", " ")} · ${item.text || item.url || ""}`; row.append(copy);
-        const rm = document.createElement("button"); rm.className = "dm-remove"; rm.textContent = "×"; rm.title = "Remove this saved context"; rm.onclick = () => dmMutate(removeDmContext(dmStore, candidate.handle, item.id, Date.now())); row.append(rm); context.append(row);
-      }
-      card.append(context);
-    }
-
-    if (candidate.draft) {
-      const draft = document.createElement("textarea"); draft.className = "idea-ta dm-draft"; draft.rows = Math.min(9, Math.max(4, Math.ceil(candidate.draft.length / 60))); draft.value = candidate.draft; draft.setAttribute("aria-label", "Editable DM draft");
-      draft.oninput = () => { dmStore = updateDmCandidate(dmStore, candidate.handle, { draft: draft.value }, Date.now()); };
-      draft.onblur = () => persistDms(); card.append(draft);
-      const duplicate = findDmDuplicate(dmStore, candidate.draft);
-      if (duplicate) { const warning = document.createElement("div"); warning.className = "dm-warning"; warning.textContent = `Too similar to a recent DM to @${duplicate.handle}. Add something specific before marking sent.`; card.append(warning); }
-      const actions = document.createElement("div"); actions.className = "dm-actions";
-      const draftLifecycle = candidate.draftPhase ? canDraftDm(candidate, candidate.draftPhase, Date.now()) : { ok: false, reason: "Regenerate this draft." };
-      const copy = document.createElement("button"); copy.className = "idea-copy"; copy.textContent = "Copy"; copy.disabled = !!duplicate || !draftLifecycle.ok; copy.title = duplicate ? "Edit this draft until it is specific enough to differ from recent DMs." : draftLifecycle.reason || "Copy this draft"; copy.onclick = async () => { try { const live = dmStore.candidates.find((c) => c.handle === candidate.handle); const gate = live?.draftPhase ? canDraftDm(live, live.draftPhase, Date.now()) : { ok: false }; if (!live?.draft || !gate.ok || findDmDuplicate(dmStore, live.draft)) { toast("This draft is stale or too similar. Regenerate or edit it before copying."); return; } await navigator.clipboard.writeText(live.draft); copy.textContent = "Copied ✓"; setTimeout(() => (copy.textContent = "Copy"), 1400); } catch { /* ignore */ } };
-      const openProfile = document.createElement("button"); openProfile.className = "idea-copy"; openProfile.textContent = "Open profile ↗"; openProfile.onclick = () => window.open(`https://x.com/${candidate.handle}`, "_blank", "noopener");
-      const sent = document.createElement("button"); sent.className = "idea-open"; sent.textContent = "Mark sent"; sent.title = "Manual record only—Goobi cannot verify DM delivery or reads."; sent.onclick = () => markCurrentDmSent(candidate.handle);
-      actions.append(copy, openProfile, sent); card.append(actions);
-    } else {
-      const actions = document.createElement("div"); actions.className = "dm-actions";
-      const phase: DmPhase = candidate.stage === "active" ? "reply" : candidate.stage === "waiting" ? "follow_up" : "first";
-      const draft = document.createElement("button"); draft.className = "idea-open"; draft.textContent = dmBusy.has(candidate.handle) ? "Drafting…" : candidate.stage === "research" || candidate.stage === "warming" ? "Mark ready first" : candidate.stage === "closed" || candidate.stage === "won" ? "Reopen first" : phase === "follow_up" ? "Draft follow-up" : phase === "reply" ? "Draft reply" : "Draft first DM"; draft.disabled = dmBusy.has(candidate.handle) || (phase === "follow_up" && !isDue) || candidate.stage === "research" || candidate.stage === "warming" || candidate.stage === "closed" || candidate.stage === "won"; draft.onclick = () => void draftDmFor(candidate, phase); actions.append(draft);
-      const profile = document.createElement("button"); profile.className = "idea-copy"; profile.textContent = "Open profile ↗"; profile.onclick = () => window.open(`https://x.com/${candidate.handle}`, "_blank", "noopener"); actions.append(profile); card.append(actions);
-    }
-
-    const secondary = document.createElement("div"); secondary.className = "dm-secondary";
-    if (candidate.stage === "research" || candidate.stage === "warming") {
-      const ready = document.createElement("button"); ready.className = "idea-pin"; ready.textContent = "Mark ready"; ready.onclick = () => { const live = dmStore.candidates.find((c) => c.handle === candidate.handle) ?? candidate; const gate = canMoveDmReady(live); if (!gate.ok) { toast(gate.reason || "Add specific context first."); return; } dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "ready", draft: undefined, draftPhase: undefined }, Date.now())); }; secondary.append(ready);
-    }
-    if (candidate.stage === "waiting") {
-      const snooze = document.createElement("button"); snooze.className = "idea-pin"; snooze.textContent = "Snooze 7d"; snooze.onclick = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { snoozedUntil: Date.now() + 7 * DAY_MS, draft: undefined, draftPhase: undefined }, Date.now())); secondary.append(snooze);
-    }
-    if (candidate.stage === "active") {
-      const won = document.createElement("button"); won.className = "idea-pin"; won.textContent = "Mark won"; won.onclick = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "won", draft: undefined, draftPhase: undefined, dueAt: undefined, snoozedUntil: undefined }, Date.now())); secondary.append(won);
-    }
-    if (candidate.stage === "won" || candidate.stage === "closed") {
-      const reopen = document.createElement("button"); reopen.className = "idea-pin"; reopen.textContent = "Reopen"; reopen.onclick = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "research", draft: undefined, draftPhase: undefined }, Date.now())); secondary.append(reopen);
-    } else {
-      const close = document.createElement("button"); close.className = "idea-pin"; close.textContent = "Close"; close.onclick = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "closed", draft: undefined, draftPhase: undefined, dueAt: undefined, snoozedUntil: undefined }, Date.now())); secondary.append(close);
-    }
-    const refresh = document.createElement("button"); refresh.className = "idea-pin"; refresh.textContent = dmBusy.has(candidate.handle) ? "Refreshing…" : "Refresh public context"; refresh.disabled = dmBusy.has(candidate.handle) || dmContextRefreshes >= 2; refresh.onclick = () => void refreshDmContext(candidate.handle); secondary.append(refresh);
-    const remove = document.createElement("button"); remove.className = "idea-pin idea-delete"; remove.textContent = "Remove"; remove.onclick = () => { if (window.confirm(`Remove @${candidate.handle} and its locally saved DM context?`)) dmMutate(removeDmCandidate(dmStore, candidate.handle, Date.now())); }; secondary.append(remove); card.append(secondary);
-
-    const capture = document.createElement("div"); capture.className = "dm-capture";
-    const captureInput = document.createElement("textarea"); captureInput.className = "dm-goal"; captureInput.rows = 2; captureInput.placeholder = "Paste what they said, or add a private conversation note…"; captureInput.value = dmContextDrafts.get(candidate.handle) || ""; captureInput.oninput = () => dmContextDrafts.set(candidate.handle, captureInput.value); capture.append(captureInput);
-    const captureActions = document.createElement("div"); captureActions.className = "dm-actions compact";
-    const reply = document.createElement("button"); reply.className = "idea-copy"; reply.textContent = "They replied"; reply.onclick = () => saveDmContext(candidate, "message", true);
-    const noteB = document.createElement("button"); noteB.className = "idea-copy"; noteB.textContent = "Save note"; noteB.onclick = () => saveDmContext(candidate, "note"); captureActions.append(reply, noteB); capture.append(captureActions); card.append(capture);
-
-    if (candidate.touches.length) {
-      const timeline = document.createElement("div"); timeline.className = "dm-timeline";
-      const tl = document.createElement("div"); tl.className = "dm-mini-title"; tl.textContent = "Conversation history (you marked)"; timeline.append(tl);
-      for (const touch of candidate.touches.slice().reverse()) {
-        const row = document.createElement("div"); row.className = `dm-touch ${touch.direction}`;
-        const copy = document.createElement("span"); copy.textContent = `${touch.direction === "outbound" ? "You" : "Them"} · ${touch.phase.replace("_", " ")} · ${dmAge(touch.at)}${touch.text ? ` — ${touch.text}` : " · text removed"}`; row.append(copy);
-        if (touch.text) { const redact = document.createElement("button"); redact.className = "dm-remove"; redact.textContent = "×"; redact.title = "Remove the saved private message text; keep the manual event marker"; redact.onclick = () => dmMutate(redactDmTouch(dmStore, candidate.handle, touch.id, Date.now())); row.append(redact); }
-        timeline.append(row);
-      }
-      card.append(timeline);
-    }
-    const disclosure = document.createElement("div"); disclosure.className = "dm-disclosure"; disclosure.textContent = `Manual record · ${followUpCount(candidate)}/1 unanswered follow-up used. Private context stays in Chrome local storage; only the most recent 8 visible context items and 12 visible message texts go to Claude when you click Draft.`; card.append(disclosure);
-    body.append(card);
-  }
-  const foot = document.createElement("div"); foot.className = "dm-footer"; foot.textContent = "Goobi never sends DMs automatically. X delivery, reads, and replies are not verified; the pipeline reflects what you mark."; body.append(foot);
-  wrap.append(body); return wrap;
-}
-
 function buildIdeas(): HTMLElement {
   const wrap = document.createElement("div"); wrap.className = "ideas";
   const nicheReady = !!xNiche.trim();
@@ -5630,14 +5179,6 @@ function buildIdeas(): HTMLElement {
   }
 
   const head = document.createElement("div"); head.className = "ideahead";
-  const activeStrategy = activeGrowthExperiment(growthStore);
-  if (activeStrategy) {
-    const strategy = growthStrategy(activeStrategy.strategyId);
-    const test = document.createElement("div"); test.className = "idea-trend";
-    test.textContent = `14-day test · ${strategy.label}: 3 ideas follow this bet; 2 stay exploratory.`;
-    test.title = `Active hypothesis: ${strategy.hypothesis}`;
-    head.append(test);
-  }
   // Row 1 — streak (left) + the Generate action anchored top-right (no longer buried mid-stack).
   const top = document.createElement("div"); top.className = "ideahead-top";
   const left = document.createElement("div");
@@ -5743,143 +5284,6 @@ function buildIdeas(): HTMLElement {
   return wrap;
 }
 
-/* ---------- Growth loop: one account-level strategy bet at a time ---------- */
-
-function growthDecisionLabel(decision: ReturnType<typeof evaluateGrowthExperiment>["decision"]): string {
-  return decision === "double-down" ? "Double down" : decision === "switch" ? "Shake it up" : decision === "tighten" ? "Tighten one lever" : "Keep collecting";
-}
-function growthExecutionInsights(experimentId: string, now: number): string[] {
-  const lines: string[] = [];
-  const fl = learnFeatures(replyLog.sent.filter((r) => r.growthExperimentId === experimentId), now);
-  const strongAngle = fl.angles.find((a) => a.rel >= 1.15);
-  const weakAngle = [...fl.angles].reverse().find((a) => a.rel <= 0.85);
-  if (strongAngle) lines.push(`${catLabel(strongAngle.angle)} replies ran at ${strongAngle.rel.toFixed(1)}× this test's average (n=${strongAngle.n})`);
-  if (weakAngle && weakAngle.angle !== strongAngle?.angle) lines.push(`${catLabel(weakAngle.angle)} replies ran at ${weakAngle.rel.toFixed(1)}× this test's average (n=${weakAngle.n})`);
-  const ideaPosts = ideaQueue.filter((i) => i.growthExperimentId === experimentId && i.publication).map((i) => ({ text: i.text, postedAt: i.publication!.postedAt ?? i.postedAt, views: i.publication!.views, likes: i.publication!.likes, reposts: i.publication!.reposts }));
-  const shapes = shapePerformance(ideaPosts, now);
-  const strongShape = shapes?.shapes.find((s) => s.rel >= 1.15);
-  if (strongShape) lines.push(`${strongShape.shape} posts ran at ${strongShape.rel.toFixed(1)}× this test's median (${shapes!.metric}, n=${strongShape.n})`);
-  return lines.slice(0, 2);
-}
-function buildGrowth(): HTMLElement {
-  const now = Date.now();
-  const wrap = document.createElement("div"); wrap.className = "growth";
-  const current = summarizeGrowthWindow(growthStore, now - GROWTH_WINDOW_DAYS * DAY_MS, now);
-  const prior = summarizeGrowthWindow(growthStore, now - 2 * GROWTH_WINDOW_DAYS * DAY_MS, now - GROWTH_WINDOW_DAYS * DAY_MS - 1);
-  const currentProfileState = profileStateForCurrentOwner();
-  const findings = profileCheck(currentProfileState, ownStats ?? []);
-  const profileNeedsWork = findings.some((f) => f.level === "act");
-  const active = activeGrowthExperiment(growthStore);
-
-  const hero = document.createElement("section"); hero.className = "gx-hero";
-  const kick = document.createElement("div"); kick.className = "gx-kicker"; kick.textContent = "Your profile · last 14 days";
-  const title = document.createElement("div"); title.className = "gx-title";
-  title.textContent = myFollowers ? `${fmtCount(myFollowers)} followers${current.followerDelta != null ? ` · ${current.followerDelta >= 0 ? "+" : ""}${current.followerDelta}` : ""}` : "Growth tracking is warming up";
-  const copy = document.createElement("div"); copy.className = "gx-copy";
-  copy.textContent = "Goobi compares one strategic bet with the previous window. Profile clicks are not exposed, so follower and post changes are reported as co-movement, never attribution. Growth history stays local to this browser and X account.";
-  const metrics = document.createElement("div"); metrics.className = "gx-metrics";
-  const metric = (value: string, label: string, tip: string) => { const m = document.createElement("div"); m.className = "gx-metric"; m.title = tip; const b = document.createElement("b"); b.textContent = value; const s = document.createElement("span"); s.textContent = label; m.append(b, s); return m; };
-  metrics.append(
-    metric(current.followerDelta == null ? "—" : `${current.followerDelta >= 0 ? "+" : ""}${current.followerDelta}`, "followers", "First vs latest observed follower snapshot in this 14-day window."),
-    metric(current.viewsPerPost == null ? "—" : fmtCount(Math.round(current.viewsPerPost))!, "views / post", `${current.measuredPosts} measured post${current.measuredPosts === 1 ? "" : "s"}; prior window ${prior.viewsPerPost == null ? "unavailable" : `~${fmtCount(Math.round(prior.viewsPerPost))}`}.`),
-    metric(current.engagementPerPost == null ? "—" : current.engagementPerPost.toFixed(1), "eng / post", `${current.posts} post${current.posts === 1 ? "" : "s"} captured by their actual publish dates.`),
-  );
-  hero.append(kick, title, copy, metrics); wrap.append(hero);
-
-  const bet = document.createElement("section"); bet.className = "gx-card";
-  if (active) {
-    const strategy = growthStrategy(active.strategyId);
-    const elapsed = Math.max(1, Math.min(GROWTH_WINDOW_DAYS, Math.ceil((now - active.startedAt) / DAY_MS)));
-    const evaluation = evaluateGrowthExperiment(growthStore, active, growthActions(), now);
-    const head = document.createElement("div"); head.className = "gx-head";
-    const h3 = document.createElement("h3"); h3.textContent = strategy.label;
-    const day = document.createElement("span"); day.className = "gx-day"; day.textContent = `Day ${elapsed} / ${GROWTH_WINDOW_DAYS}`; head.append(h3, day);
-    const hyp = document.createElement("div"); hyp.className = "gx-hyp"; hyp.textContent = strategy.hypothesis;
-    const play = document.createElement("div"); play.className = "gx-play";
-    [strategy.profileBrief, strategy.postBrief, strategy.replyBrief].forEach((line) => { const d = document.createElement("div"); d.textContent = line; play.append(d); });
-    const read = document.createElement("div"); read.className = "gx-read";
-    const rb = document.createElement("b"); rb.textContent = `${growthDecisionLabel(evaluation.decision)} · ${evaluation.headline}`; read.append(rb);
-    const adherence = document.createElement("div"); adherence.textContent = `Execution recorded: ${evaluation.taggedPosts} on-strategy post${evaluation.taggedPosts === 1 ? "" : "s"} · ${evaluation.taggedReplies} confirmed repl${evaluation.taggedReplies === 1 ? "y" : "ies"}`; read.append(adherence);
-    for (const reason of evaluation.reasons.filter((r) => !r.startsWith("Execution recorded:")).slice(0, 2)) { const d = document.createElement("div"); d.textContent = reason; read.append(d); }
-    for (const signal of growthExecutionInsights(active.id, now)) { const d = document.createElement("div"); d.textContent = `Angle signal: ${signal}`; d.title = "Measured within this strategy window, shrunk and sample-gated. Correlation, not causation."; read.append(d); }
-    const actions = document.createElement("div"); actions.className = "gx-actions";
-    const endingEarly = now < active.endsAt;
-    const endArmed = endingEarly && Date.now() < growthEndArmedUntil;
-    const end = document.createElement("button"); end.className = "gx-btn secondary"; end.textContent = endingEarly ? (endArmed ? "End early?" : "End test") : "Review window";
-    end.title = "Freeze this experiment's comparison. Early endings may stay 'keep collecting' when the sample is thin.";
-    end.onclick = () => {
-      if (endingEarly && Date.now() >= growthEndArmedUntil) {
-        growthEndArmedUntil = Date.now() + 4_000;
-        renderDock();
-        window.setTimeout(() => { if (Date.now() >= growthEndArmedUntil && dockView === "growth") renderDock(); }, 4_100);
-        return;
-      }
-      growthEndArmedUntil = 0;
-      growthStore = finishGrowthExperiment(growthStore, active.id, growthActions(), Date.now());
-      void persistGrowth(); renderDock();
-    };
-    const ideas = document.createElement("button"); ideas.className = "gx-btn"; ideas.textContent = "Make on-strategy ideas"; ideas.onclick = () => { dockView = "ideas"; renderDock(); };
-    actions.append(end, ideas); bet.append(head, hyp, play, read, actions);
-  } else {
-    const recommended = recommendedGrowthStrategy(growthStore, profileNeedsWork);
-    const chosen = growthStrategy(growthStrategyChoice ?? recommended.id);
-    const head = document.createElement("div"); head.className = "gx-head";
-    const h3 = document.createElement("h3"); h3.textContent = "Next 14-day bet";
-    const rec = document.createElement("span"); rec.className = "gx-day"; rec.textContent = chosen.id === recommended.id ? "Recommended" : "Your choice"; head.append(h3, rec);
-    const hyp = document.createElement("div"); hyp.className = "gx-hyp"; hyp.textContent = `${chosen.label}: ${chosen.hypothesis}`;
-    const play = document.createElement("div"); play.className = "gx-play";
-    [chosen.profileBrief, chosen.postBrief, chosen.replyBrief].forEach((line) => { const d = document.createElement("div"); d.textContent = line; play.append(d); });
-    const actions = document.createElement("div"); actions.className = "gx-actions";
-    const select = document.createElement("select"); select.className = "gx-select"; select.setAttribute("aria-label", "Growth strategy to test");
-    for (const s of GROWTH_STRATEGIES) { const o = document.createElement("option"); o.value = s.id; o.textContent = s.label; o.selected = s.id === chosen.id; select.append(o); }
-    select.onchange = () => { growthStrategyChoice = select.value as GrowthStrategyId; renderDock(); };
-    const start = document.createElement("button"); start.className = "gx-btn"; start.textContent = "Start test";
-    start.disabled = !!growthOwnerProblem || !growthStore.ownerHandle;
-    start.title = start.disabled ? growthOwnerProblem || "Goobi needs your X account before it can save this test." : "Start this 14-day strategy test.";
-    start.onclick = () => {
-      captureGrowthData();
-      const result = startGrowthExperiment(growthStore, chosen.id, Date.now());
-      if (result.error) { toast(result.error); return; }
-      growthStore = result.store; growthStrategyChoice = undefined; void persistGrowth(); renderDock();
-    };
-    actions.append(select, start); bet.append(head, hyp, play, actions);
-    if (growthOwnerProblem) { const setup = document.createElement("div"); setup.className = "gx-find act"; setup.textContent = growthOwnerProblem; bet.append(setup); }
-  }
-  wrap.append(bet);
-
-  const profile = document.createElement("section"); profile.className = "gx-card";
-  const ph = document.createElement("div"); ph.className = "gx-head"; const ptitle = document.createElement("h3"); ptitle.textContent = "What makes the profile click";
-  const open = document.createElement("button"); open.className = "gx-btn secondary"; open.textContent = "Open profile ↗"; open.onclick = () => { const h = growthStore.ownerHandle || selfHandle; if (h) window.open(`https://x.com/${h}`, "_blank", "noopener"); };
-  ph.append(ptitle, open); profile.append(ph);
-  const core = document.createElement("div"); core.className = "gx-copy"; core.textContent = "Specific competence earns curiosity. A clear promise, believable proof, and a strong pin give that curiosity a reason to follow."; profile.append(core);
-  if (!currentProfileState) { const f = document.createElement("div"); f.className = "gx-find act"; f.textContent = "Visit your own X profile once so Goobi can inspect this account's conversion surface locally."; profile.append(f); }
-  else if (!findings.length) { const f = document.createElement("div"); f.className = "gx-find good"; f.textContent = "No measurable profile blocker found. Test the content promise next."; profile.append(f); }
-  else for (const finding of findings.slice(0, 3)) { const f = document.createElement("div"); f.className = `gx-find ${finding.level}`; f.textContent = `${finding.level === "good" ? "✓" : "→"} ${finding.text}`; f.title = finding.why; profile.append(f); }
-  wrap.append(profile);
-
-  const history = growthStore.experiments.filter((e) => e.status === "completed").slice(0, 3);
-  if (history.length) {
-    const card = document.createElement("section"); card.className = "gx-card";
-    const h = document.createElement("div"); h.className = "gx-head"; const ht = document.createElement("h3"); ht.textContent = "What Goobi learned"; h.append(ht); card.append(h);
-    const rows = document.createElement("div"); rows.className = "gx-history";
-    for (const exp of history) {
-      const row = document.createElement("div"); row.className = "gx-hrow"; row.tabIndex = 0;
-      const top = document.createElement("div"); top.className = "gx-hmain";
-      const s = document.createElement("b"); s.textContent = growthStrategy(exp.strategyId).label;
-      const result = document.createElement("span"); result.textContent = exp.outcome ? growthDecisionLabel(exp.outcome.decision) : "Not enough data"; top.append(s, result);
-      const meta = document.createElement("div"); meta.className = "gx-hmeta";
-      const ended = exp.endedAt ?? exp.endsAt;
-      const evidence = exp.outcome ? `${exp.outcome.taggedPosts} posts · ${exp.outcome.taggedReplies} replies` : "No settled evidence";
-      meta.textContent = `${new Date(exp.startedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}–${new Date(ended).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ${evidence}${exp.outcome?.reasons[0] ? ` · ${exp.outcome.reasons[0]}` : ""}`;
-      row.title = [...(exp.outcome?.reasons ?? []), ...growthExecutionInsights(exp.id, ended)].join(" · ") || "The window ended before a comparable result settled.";
-      row.setAttribute("aria-label", `${s.textContent}: ${result.textContent}. ${meta.textContent}`);
-      row.append(top, meta); rows.append(row);
-    }
-    card.append(rows); wrap.append(card);
-  }
-  return wrap;
-}
-
 export function renderDock() {
   if (!enabled || invalidated || isOverlayResizing()) return;
   if (dockPlayOpen && dockRoot?.querySelector(".dplay")) return; // playground is live — ambient re-renders must not tear it down under the user
@@ -5907,8 +5311,6 @@ export function renderDock() {
       // pass reads a warm cache (no double-bill), then the once-a-day trend + measure-pass.
       void refreshOwnStats().catch(() => {}).then(() => { if (!invalidated) void maybeRunDailyLearn(); });
       void ensureTargetOwner(); // reset the target list if the account changed
-      void ensureDmOwner(); // load the signed-in account's isolated DM workspace
-      void ensureGrowthOwner(); // refresh account-level experiment snapshots + settle due windows
       renderDock();
     };
     const gh = document.createElement("span"); gh.className = "lgoobi"; l.append(gh); // Goobi IS the launcher icon
@@ -5936,7 +5338,7 @@ export function renderDock() {
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(mood);
     return;
   }
-  const d = document.createElement("div"); d.className = "d" + (dockView === "comments" || dockView === "ideas" || dockView === "targets" || dockView === "dms" || dockView === "growth" ? " wide" : "");
+  const d = document.createElement("div"); d.className = "d" + (dockView === "comments" || dockView === "ideas" || dockView === "targets" ? " wide" : "");
   const gstat = goobiStatus();
   const gh = document.createElement("div"); gh.className = "dhgoobi"; gh.title = `${gstat.line} — tap Goobi to play`; gh.setAttribute("role", "button"); gh.tabIndex = 0; gh.setAttribute("aria-label", `${gstat.line}. Open Goobi's playground`); gh.onclick = () => togglePlay();
   gh.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePlay(); } };
@@ -5948,7 +5350,7 @@ export function renderDock() {
   const startToday = new Date(now); startToday.setHours(0, 0, 0, 0);
   const verifiedToday = replyVerificationSummary(replyLog.sent, startToday.getTime(), now);
   const title = document.createElement("div"); title.className = "dtitle";
-  title.textContent = dockView === "replies" ? `${n} reply ${n === 1 ? "spot" : "spots"}` : dockView === "comments" ? "Comments to reply to" : dockView === "ideas" ? "Post ideas" : dockView === "targets" ? "Target accounts" : dockView === "dms" ? "DM workspace" : "Growth loop";
+  title.textContent = dockView === "replies" ? `${n} reply ${n === 1 ? "spot" : "spots"}` : dockView === "comments" ? "Comments to reply to" : dockView === "ideas" ? "Post ideas" : "Target accounts";
   const sub = document.createElement("div"); sub.className = "dsub";
   const cnt = document.createElement("span");
   cnt.textContent = today > 0
@@ -5965,28 +5367,12 @@ export function renderDock() {
     chip.style.color = PACE_COLOR[stt.level]; chip.textContent = stt.label;
     chip.title = `${rhh} ${rhh === 1 ? "reply" : "replies"} recorded this hour · ${stt.pressure.toFixed(1)}/${REPLY_PACE_EASEOFF} adaptive pressure. Warm inbound/ongoing conversations count less, and activity fades after 15 minutes. This is Goobi's local heuristic—not an X limit.${stt.resetAt ? " The local baseline was manually reset; X activity and limits were not." : ""}`;
   }
-  if (dockView === "dms") {
-    const dmPace = dmPacingStatus(dmStore, now);
-    chip.style.color = dmPace.level === "pause" ? "#d6604a" : dmPace.level === "caution" ? "#e89a3c" : "#6fcf7f";
-    chip.textContent = dmPace.level === "pause" ? "DM pause" : dmPace.level === "caution" ? "DM caution" : "Thoughtful pace";
-    chip.title = `${dmPace.firstHour} first DMs marked this hour; ${dmPace.firstDay} first and ${dmPace.totalDay} total marked today.`;
-    cnt.textContent = `${dueFollowUps(dmStore, now).length} due · ${dmStore.candidates.filter((c) => !c.removedAt).length} people`;
-    cnt.title = "DM state is based on actions you mark manually; Goobi cannot verify delivery, reads, or replies.";
-  }
   if (dockView === "comments") {
     chip.style.color = commentQueue.untended ? "#6fcf7f" : "#8c7d68";
     chip.textContent = commentQueue.untended ? "Warm first" : "Caught up";
     chip.title = "Recent replies and mentions from the X notifications page, freshest first.";
     cnt.textContent = `${commentQueue.untended} open · ${commentQueue.total} recent`;
     cnt.title = "Open excludes rows Goobi can exactly match to a reply or softly identifies as likely tended. Notifications are a recent sample, not a complete inbox.";
-  }
-  if (dockView === "growth") {
-    const gx = activeGrowthExperiment(growthStore);
-    chip.style.color = gx ? "#e89a3c" : "#8c7d68"; chip.textContent = gx ? "Experiment live" : "Ready to test";
-    chip.title = gx ? `${growthStrategy(gx.strategyId).label}, day ${Math.max(1, Math.ceil((now - gx.startedAt) / DAY_MS))} of ${GROWTH_WINDOW_DAYS}.` : "Choose one reason to follow and hold it long enough to compare with the prior window.";
-    const recent = summarizeGrowthWindow(growthStore, now - GROWTH_WINDOW_DAYS * DAY_MS, now);
-    cnt.textContent = recent.followerDelta == null ? "collecting baseline" : `${recent.followerDelta >= 0 ? "+" : ""}${recent.followerDelta} followers · 14d`;
-    cnt.title = "Follower change between the first and latest observed snapshots in the last 14 days. Profile clicks are unavailable, so this is not attributed to Goobi.";
   }
   sub.append(chip, document.createTextNode(" · "), cnt);
   if (dockView === "replies") {
@@ -6049,7 +5435,7 @@ export function renderDock() {
   const secondaryView = dockView !== "replies" && dockView !== "comments";
   modes.append(mkMode("replies", secondaryView ? "← Replies" : "Replies", n), mkMode("comments", "Comments", commentQueue.untended));
   if (secondaryView) {
-    const labels: Partial<Record<DockView, string>> = { ideas: "Post ideas", targets: "Target accounts", dms: "DMs", growth: "Growth" };
+    const labels: Partial<Record<DockView, string>> = { ideas: "Post ideas", targets: "Target accounts" };
     modes.append(mkMode(dockView, labels[dockView] || "More tools"));
   }
   d.append(modes);
@@ -6062,7 +5448,7 @@ export function renderDock() {
   // collapsed (the pace chip + red state label agree with it, same stt).
   if (dockView === "replies" && todayOpen) {
     const postProgress = Math.max(postedToday(), ownStats !== undefined ? ownViewsToday().posts : 0);
-    d.append(dailyGoalTracker({ replies: verifiedToday.confirmed + verifiedToday.pending, posts: postProgress, dms: dmPeopleToday() }));
+    d.append(dailyGoalTracker({ replies: verifiedToday.confirmed + verifiedToday.pending, posts: postProgress }));
     const lastReply = replyLog.times.length ? Math.max(...replyLog.times) : 0;
     const lastPost = ideaQueue.reduce((mx, i) => (i.postedAt && i.postedAt > mx ? i.postedAt : mx), 0);
     const lastAt = Math.max(lastReply, lastPost);
@@ -6174,8 +5560,6 @@ export function renderDock() {
     const openView = (view: DockView) => { dockView = view; relationshipsOpen = false; replyToolsOpen = false; renderDock(); };
     section("Workspaces");
     item("Post ideas", () => openView("ideas"));
-    item("DM workspace", () => openView("dms"));
-    item("Growth", () => openView("growth"));
     item("Target accounts", () => openView("targets"));
     section("Optional search · X-data API");
     item(findingSpots ? "Searching…" : "Search my niche", () => void findSpots(), paused || findingSpots || !xNiche.trim());
@@ -6213,13 +5597,6 @@ export function renderDock() {
     return;
   }
 
-  if (dockView === "growth") {
-    d.append(buildGrowth());
-    root.appendChild(overlayFrame(d, "dock"));
-    goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
-    return;
-  }
-
   if (dockView === "comments") {
     d.append(buildComments());
     root.appendChild(overlayFrame(d, "dock"));
@@ -6240,13 +5617,6 @@ export function renderDock() {
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
   }
-  if (dockView === "dms") {
-    d.append(buildDms());
-    root.appendChild(overlayFrame(d, "dock"));
-    goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
-    return;
-  }
-
   // Relationship drill-in replaces the queue and its tools instead of competing with them.
   if (relationshipsOpen) {
     renderRelationshipTabs(d);
@@ -6308,7 +5678,7 @@ function buildLearnExport(): unknown {
   const sent = replyLog.sent || [];
   const measuredN = sent.filter((r) => r.outcome && (r.outcome.likes != null || r.outcome.replies != null)).length;
   const settledN = sent.filter((r) => r.outcome?.frozen).length;
-  return { replyLog, learn, growth: growthStore, meta: { exportedAt: Date.now(), handle: learn?.handle || selfHandle || "", n: sent.length, measuredN, settledN } };
+  return { replyLog, learn, meta: { exportedAt: Date.now(), handle: learn?.handle || selfHandle || "", n: sent.length, measuredN, settledN } };
 }
 
 /** Expose window.__goobiExport() when the debug flag is on (dev only). Returns the
@@ -6420,8 +5790,6 @@ async function boot() {
   const storedTargets = await getLocal(CONFIG.X_TARGETS_KEY) as TargetStore | undefined; // big-account target list
   if (storedTargets && Array.isArray(storedTargets.targets) && (!storedTargets.handle || !ownHandle || storedTargets.handle === ownHandle)) targetStore = { ...storedTargets, handle: ownHandle || storedTargets.handle };
   else if (ownHandle) targetStore = freshStore(ownHandle); // a different account's list — don't bleed it across users
-  dmStore = pruneDmStore(ownHandle ? await getLocal(dmStorageKey(ownHandle)) as DmStore | undefined : undefined, ownHandle, Date.now());
-  await ensureGrowthOwner();
   void loadFavicons();
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
@@ -6494,14 +5862,14 @@ async function boot() {
       });
     }
     if (changes[CONFIG.X_PAUSED_KEY]) { const p = changes[CONFIG.X_PAUSED_KEY].newValue === true; if (p !== paused) { paused = p; if (p) { scoreGeneration++; dismissPanel(); targetDrafts.clear(); if (dockPlayOpen) resetPlay(); } renderDock(); if (!p) rescan(); } } // synced from the popup / another tab
-    if (changes[CONFIG.X_MY_FOLLOWERS_KEY]) { myFollowers = Number(changes[CONFIG.X_MY_FOLLOWERS_KEY].newValue) || 0; syncFreshReachShortlistIntoRadar(); captureGrowthData(); renderDock(); }
+    if (changes[CONFIG.X_MY_FOLLOWERS_KEY]) { myFollowers = Number(changes[CONFIG.X_MY_FOLLOWERS_KEY].newValue) || 0; syncFreshReachShortlistIntoRadar(); renderDock(); }
     if (changes[CONFIG.X_MY_HANDLE_KEY]) {
       resetFeedScores(); opps.clear();
-      selfHandle = ""; ownStats = undefined; growthOwnerProblem = "";
+      selfHandle = ""; ownStats = undefined;
       resetFreshReachRadar();
       replyLog = freshReplyLog(normalizeWatchHandle(String(changes[CONFIG.X_MY_HANDLE_KEY].newValue || getSelf())));
       commentedIds.clear(); invalidateLearnedMults();
-      void ensureTargetOwner(); void ensureFreshReachWatchOwner(); void ensureDmOwner(); void ensureGrowthOwner().then(() => renderDock());
+      void ensureTargetOwner(); void ensureFreshReachWatchOwner().then(() => renderDock());
     }
     if (changes[CONFIG.X_LEARN_STATS_KEY]) { const nv = changes[CONFIG.X_LEARN_STATS_KEY].newValue as LearnStore | undefined; if (nv?.handle) { learn = nv; foldRelationshipMemory(); renderDock(); } } // synced from another tab's daily scan
     if (changes[CONFIG.X_IDEAS_KEY]) {
@@ -6537,24 +5905,10 @@ async function boot() {
       opportunityMetrics = mergeOpportunityMetricStores(opportunityMetrics, changes[CONFIG.X_OPPORTUNITY_METRICS_KEY].newValue as OpportunityMetricStore | undefined, Date.now());
       if (!dockInputFocused()) renderDock();
     }
-    if (changes[CONFIG.X_TARGETS_KEY]) { const nv = changes[CONFIG.X_TARGETS_KEY].newValue as TargetStore | undefined; if (nv && Array.isArray(nv.targets) && (!dmStore.ownerHandle || !nv.handle || nv.handle.toLowerCase() === dmStore.ownerHandle)) { targetStore = nv; renderDock(); } } // synced only for the active owner
+    if (changes[CONFIG.X_TARGETS_KEY]) { const nv = changes[CONFIG.X_TARGETS_KEY].newValue as TargetStore | undefined; if (nv && Array.isArray(nv.targets) && (!freshReachWatchStore.ownerHandle || !nv.handle || nv.handle.toLowerCase() === freshReachWatchStore.ownerHandle)) { targetStore = nv; renderDock(); } } // synced only for the active owner
     if (changes[CONFIG.X_FRESH_REACH_WATCHLIST_KEY]) {
-      const owner = freshReachWatchStore.ownerHandle || dmStore.ownerHandle || learn.handle || selfHandle;
+      const owner = freshReachWatchStore.ownerHandle || learn.handle || selfHandle;
       freshReachWatchStore = normalizeFreshReachWatchStore(changes[CONFIG.X_FRESH_REACH_WATCHLIST_KEY].newValue, owner);
-      if (!dockInputFocused()) renderDock();
-    }
-    const liveDmKey = dmStore.ownerHandle ? dmStorageKey(dmStore.ownerHandle) : "";
-    if (liveDmKey && changes[liveDmKey]) {
-      const incoming = pruneDmStore(changes[liveDmKey].newValue as DmStore | undefined, dmStore.ownerHandle, Date.now());
-      const merged = mergeDmStores(dmStore, incoming, dmStore.ownerHandle, Date.now());
-      const needsRepair = JSON.stringify(merged) !== JSON.stringify(incoming);
-      dmStore = merged;
-      if (needsRepair) persistDms(merged); // converge a last-writer-wins storage race back to the union
-      if (!dockInputFocused()) renderDock();
-    }
-    const liveGrowthKey = growthStore.ownerHandle ? growthStorageKey(growthStore.ownerHandle) : "";
-    if (liveGrowthKey && changes[liveGrowthKey]) {
-      growthStore = mergeGrowthStores(growthStore, changes[liveGrowthKey].newValue as GrowthStore | undefined, growthStore.ownerHandle, Date.now());
       if (!dockInputFocused()) renderDock();
     }
     if (changes[CONFIG.TWTTR_KEY_KEY]) {

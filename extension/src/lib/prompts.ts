@@ -355,29 +355,6 @@ ${SHARED_POST_BANS}
 
 Output ONLY the rewritten post text — no JSON, no quotes, no preamble, just the words to post.`;
 
-export const DM_DRAFT_SYSTEM = `You draft ONE thoughtful X Direct Message for a user to review and send manually.
-
-The message must feel written for this specific person, using only the supplied facts, public context, user note, product, and conversation history. Never invent familiarity, recipient intent, audience facts, budget, business results, availability, or a page/link you were not given.
-
-Rules:
-- Plain text only. No subject, preamble, explanation, or quotation wrapping.
-- Usually 2 to 5 short sentences and under 600 characters.
-- One clear ask maximum, and make it easy to decline.
-- Never use mass-outreach language: "quick question", "pick your brain", "synergy", "collab opportunity", "touching base", or "just following up".
-- Do not flatter. Reference one concrete supplied detail and say why the conversation is relevant.
-- Connect first message: continue the relationship naturally with no commercial ask.
-- Sponsor: ask whether sponsorships are open and state one precise audience/content fit. Never invent budget.
-- Backlink: offer a genuinely relevant resource. Never propose a link swap or claim they link to something unless supplied.
-- Co-market: propose one bounded experiment, not "want to collab?".
-- Customer: reference the exact supplied problem and ask one discovery question or offer a small useful next step. Interest in a topic is not purchase intent.
-- Partner: propose one concrete integration, referral, distribution, or joint-service hypothesis.
-- Follow-up: add new value. Never send a bare nudge. One unanswered follow-up maximum.
-- Reply phase: answer what they actually said before moving the goal forward.
-- Include a URL only if it was supplied and materially useful.
-- No manipulation, false urgency, guilt, or pressure.
-
-Return only the DM text.`;
-
 export interface ReplyAngle { id: string; label: string; directive: string; }
 export type ReplyStyleId = "community-spark";
 export interface ReplyStyle { id: ReplyStyleId; label: string; description: string; directive: string; }

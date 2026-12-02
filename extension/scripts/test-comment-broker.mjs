@@ -13,7 +13,7 @@ const built = await build({
       export const draftReply = (...args) => globalThis.modelCall("reply", args, args[8]);
       export const draftLinkedInComment = (...args) => globalThis.modelCall("comment", args, args[1].signal);
       export const isSmartEnabled = async () => false;
-      export const advise = async () => ({}), classify = async () => ({}), draftDm = async () => "";
+      export const advise = async () => ({}), classify = async () => ({});
       export const generatePostIdeas = async () => [], generatePostIdeaRewrite = async () => "";
     ` }));
   } }],
