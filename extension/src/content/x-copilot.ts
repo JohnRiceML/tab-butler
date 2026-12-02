@@ -2243,7 +2243,7 @@ function recordReplyAndNudge(text: string, opp?: Opp, angle?: string, draftStyle
 }
 
 /** Start from an editable draft; every character in X is entered by the user. */
-async function handoffReply(text: string): Promise<void> {
+async function handoffReply(text: string, copied = false): Promise<void> {
   if (inserting || pendingManualReply) return;
   if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before starting the typing challenge."); return; }
   inserting = true;
@@ -2262,7 +2262,7 @@ async function handoffReply(text: string): Promise<void> {
       highlightReplyTarget(postEl);
       postEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
       renderPendingManualReplyCard();
-      toast("Open X’s Reply box and type along with the guide. Take your time.");
+      toast(copied ? "Draft copied. Open X’s Reply box, paste it, and review before you post." : "Open X’s Reply box and type along with the guide. Take your time.");
     } else await openPendingReplyPost();
   } finally {
     inserting = false;
@@ -2503,6 +2503,19 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
       : "Scroll to this post and type your reply in X with a live guide.";
     insert.style.width = "100%"; insert.style.marginTop = "10px"; insert.style.boxSizing = "border-box";
     insert.onclick = () => void handoffReply(ta.value);
+    // Copy-and-paste path: copy inside the click (clipboard needs the gesture), then the same
+    // scroll/highlight handoff as the typing guide. The user pastes into X's Reply box themselves.
+    const copyGo = document.createElement("button"); copyGo.className = "b"; copyGo.textContent = opensPostPage ? "Copy & open post ↗" : "Copy & go to post";
+    copyGo.title = "Copy the draft, then jump to the post so you can paste it into X's Reply box yourself.";
+    copyGo.style.width = "100%"; copyGo.style.marginTop = "6px"; copyGo.style.boxSizing = "border-box";
+    copyGo.onclick = () => {
+      const text = ta.value;
+      if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before copying it."); return; }
+      void navigator.clipboard.writeText(text).then(
+        () => handoffReply(text, true),
+        () => { toast("Couldn't copy automatically. Select the draft and copy it yourself."); return handoffReply(text); },
+      );
+    };
     // Steering: type how to nudge the reply, then Regenerate (or Enter) re-drafts with it.
     const steer = document.createElement("input"); steer.className = "steer"; steer.type = "text"; steer.maxLength = X_PAYLOAD_LIMITS.steer;
     steer.placeholder = opts.style === "community-spark" ? "Steer the spark — drier, warmer, sharper…" : "Steer it — e.g. punchier, ask a question, less formal…";
@@ -2514,7 +2527,7 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
     steer.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); regen.click(); } };
     row.append(regen);
     const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = "Edit the draft until it sounds like you. Then type it into X with Goobi’s guide.";
-    p.append(ta, insert, steer, row, foot);
+    p.append(ta, insert, copyGo, steer, row, foot);
     requestAnimationFrame(() => { if (panelRoot === root) ta.focus(); });
   }
   root.appendChild(overlayFrame(p, "draft"));
