@@ -145,7 +145,7 @@ const lifecycleNodes = parsedWorker.statements.filter(node => ts.isExpressionSta
 assert.equal(lifecycleNodes.length, 2, "both production lifecycle listeners must be exercised");
 const lifecycleCode = transformSync(lifecycleNodes.map(node => node.getText(parsedWorker)).join("\n"), { loader: "ts" }).code;
 function lifecycleFixture(initial = {}, seedPatch = {}) {
-  const state = structuredClone(initial), tabs = [], alarms = [], order = [];
+  const state = structuredClone(initial), tabs = [], alarms = [], cleared = [], order = [];
   let installed, startup, releaseSeed;
   const seedGate = new Promise(resolve => { releaseSeed = resolve; });
   const chrome = {
@@ -154,7 +154,7 @@ function lifecycleFixture(initial = {}, seedPatch = {}) {
       onStartup: { addListener: listener => { startup = listener; } },
       getURL: path => `chrome-extension://goobi/${path}`,
     },
-    alarms: { create: (name, options) => { alarms.push({ name, options }); } },
+    alarms: { create: (name, options) => { alarms.push({ name, options }); }, clear: async (name) => { cleared.push(name); return true; } },
     storage: { local: { get: async keys => { assert.equal(keys, null); order.push("read"); return structuredClone(state); } } },
     tabs: { create: async options => { order.push("open"); tabs.push(options); } },
   };
@@ -167,12 +167,13 @@ function lifecycleFixture(initial = {}, seedPatch = {}) {
       order.push("seed-complete");
     },
   });
-  return { state, tabs, alarms, order, installed, startup, releaseSeed };
+  return { state, tabs, alarms, cleared, order, installed, startup, releaseSeed };
 }
 const settled = () => new Promise(resolve => setImmediate(resolve));
 const firstInstall = lifecycleFixture();
 firstInstall.installed({ reason: "install" });
-assert.equal(firstInstall.alarms.length, 2, "normal scheduled alarms still initialize");
+assert.deepEqual(firstInstall.alarms.map(a => a.name), [K.IDEA_REMIND_ALARM], "only the idea-reminder alarm initializes");
+assert.deepEqual(firstInstall.cleared, ["tab-butler-scan"], "the retired tab-scan alarm is cleared");
 await settled();
 assert.equal(firstInstall.tabs.length, 0, "welcome tab cannot race local seed restoration");
 assert.deepEqual(firstInstall.order, ["seed-start"]);
@@ -184,7 +185,8 @@ assert.deepEqual(firstInstall.state, {}, "auto-launch never changes account sett
 for (const reason of ["update", "chrome_update", "shared_module_update"]) {
   const fixture = lifecycleFixture(); fixture.installed({ reason }); fixture.releaseSeed(); await settled();
   assert.equal(fixture.tabs.length, 0, `${reason} must never launch onboarding`);
-  assert.equal(fixture.alarms.length, 2);
+  assert.deepEqual(fixture.alarms.map(a => a.name), [K.IDEA_REMIND_ALARM]);
+  assert.deepEqual(fixture.cleared, ["tab-butler-scan"], `${reason} clears the retired tab-scan alarm`);
   assert.deepEqual(fixture.order, ["seed-start", "seed-complete"]);
 }
 const startup = lifecycleFixture(); startup.startup(); startup.releaseSeed(); await settled();

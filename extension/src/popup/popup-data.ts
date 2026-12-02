@@ -1,5 +1,4 @@
 import { CONFIG } from "../lib/config";
-import { archivableTabs, idleMinutes } from "../lib/heuristics";
 import { replyPaceStatus, type RepLevel, type ReplyPaceLane } from "../lib/reply-hygiene";
 import { DEFAULT_DAILY_GOALS, normalizeDailyGoals, type DailyGoals } from "../lib/daily-goals";
 import { normalizeSoul } from "../lib/soul";
@@ -10,19 +9,11 @@ import { isPersonalPostingModel, type PersonalPostingModel } from "../lib/postin
 import type { ProductItem } from "../lib/types";
 import { LI_CONSENT_VERSION } from "../lib/linkedin-policy";
 import { linkedInStrategyConfigured, normalizeLinkedInStrategy, type LinkedInStrategyV1 } from "../lib/linkedin-strategy";
-import { IS_EXT, GROUP_HEX, gib, dayKeyOf, send } from "./popup-shared";
+import { IS_EXT, dayKeyOf, send } from "./popup-shared";
 
-/** ViewData assembly for the popup: one read of tabs, memory and storage shaped for both panels. */
+/** ViewData assembly for the popup: one read of storage shaped for the popup panels. */
 
-export interface GroupVM { title: string; hex: string; count: number; active: boolean; idle: number | undefined; }
 export interface ViewData {
-  smart: boolean;
-  pressure: { label: string; color: string };
-  mem: { pct: number; used: number; total: number; hasData: boolean };
-  idleCount: number;
-  groups: GroupVM[];
-  archivedCount: number;
-  dedupe: boolean;
   hasKey: boolean;
   xConsent: boolean;
   xEnabled: boolean;
@@ -112,17 +103,6 @@ function computeLinkedInActivity(value: unknown): ViewData["liActivity"] {
 }
 
 export const MOCK: ViewData = {
-  smart: true,
-  pressure: { label: "System pressure: Normal", color: "var(--green)" },
-  mem: { pct: 79, used: 14.2, total: 18, hasData: true },
-  idleCount: 14,
-  groups: [
-    { title: "counsel-post dev", hex: GROUP_HEX.green, count: 6, active: true, idle: 2 },
-    { title: "LinkedIn research", hex: GROUP_HEX.blue, count: 9, active: false, idle: 120 },
-    { title: "Stripe + billing docs", hex: GROUP_HEX.purple, count: 4, active: true, idle: 5 },
-  ],
-  archivedCount: 6,
-  dedupe: true,
   hasKey: false,
   xConsent: false,
   xEnabled: false,
@@ -156,47 +136,13 @@ export const MOCK: ViewData = {
   todaySent: ["Retention beats acquisition — the cost is already sunk", "Ship daily, measure weekly", "WhatsApp groups are underrated for GTM"],
 };
 
-function memInfo(): Promise<{ capacity: number; availableCapacity: number } | null> {
-  return new Promise((res) => {
-    try {
-      if (!chrome.system?.memory) return res(null);
-      chrome.system.memory.getInfo((i) => res(i));
-    } catch {
-      res(null);
-    }
-  });
-}
-
 export async function getData(): Promise<ViewData> {
   if (!IS_EXT) return MOCK;
   const now = Date.now();
-  const win = await chrome.windows.getCurrent();
-  const tabs = await chrome.tabs.query({ windowId: win.id });
-  const tabGroups = await chrome.tabGroups.query({ windowId: win.id });
 
-  const groups: GroupVM[] = tabGroups.map((g) => {
-    const inGroup = tabs.filter((t) => t.groupId === g.id);
-    const idles = inGroup.map((t) => idleMinutes(t, now)).filter((x): x is number => x != null);
-    const minIdle = idles.length ? Math.min(...idles) : undefined;
-    const active = inGroup.some((t) => t.active) || (minIdle != null && minIdle < 30);
-    return { title: g.title ?? "Group", hex: GROUP_HEX[g.color] ?? GROUP_HEX.grey, count: inGroup.length, active, idle: minIdle };
-  });
-
-  const m = await memInfo();
-  const hasMem = !!m && m.capacity > 0;
-  const mem = hasMem
-    ? { pct: Math.round(((m!.capacity - m!.availableCapacity) / m!.capacity) * 100), used: gib(m!.capacity - m!.availableCapacity), total: gib(m!.capacity), hasData: true }
-    : { pct: 0, used: 0, total: 0, hasData: false };
-  const freePct = hasMem ? (m!.availableCapacity / m!.capacity) * 100 : 100;
-  const pressure =
-    freePct > 25 ? { label: "System pressure: Normal", color: "var(--green)" }
-    : freePct > 12 ? { label: "System pressure: Warning", color: "var(--amber)" }
-    : { label: "System pressure: High", color: "var(--red)" };
-
-  const store = await chrome.storage.local.get([CONFIG.ARCHIVE_KEY, CONFIG.SMART_ENABLED_KEY, CONFIG.AUTO_DEDUPE_KEY, CONFIG.ANTHROPIC_KEY_KEY, CONFIG.X_COPILOT_KEY, CONFIG.X_DATA_CONSENT_KEY, CONFIG.LI_COPILOT_KEY, CONFIG.LI_DATA_CONSENT_KEY, CONFIG.LI_COMMENT_LOG_KEY, CONFIG.LI_VOICE_KEY, CONFIG.LI_STRATEGY_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_DAILY_GOALS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_DEFAULT_ANGLE_KEY, CONFIG.X_DEFAULT_PRODUCT_KEY, CONFIG.TWTTR_KEY_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_PREMIUM_KEY, CONFIG.X_REPLY_LOG_KEY, CONFIG.X_PACE_RESET_KEY, CONFIG.X_LEARN_STATS_KEY, CONFIG.X_LEARN_LOOP_KEY, CONFIG.X_SUPPORTERS_KEY, CONFIG.X_PROFILE_KEY, CONFIG.X_MY_POSTS_KEY, CONFIG.X_AUTHOR_REACH_KEY, CONFIG.X_HEAVY_HITTERS_KEY, CONFIG.X_POSTING_MODEL_KEY]);
+  const store = await chrome.storage.local.get([CONFIG.ANTHROPIC_KEY_KEY, CONFIG.X_COPILOT_KEY, CONFIG.X_DATA_CONSENT_KEY, CONFIG.LI_COPILOT_KEY, CONFIG.LI_DATA_CONSENT_KEY, CONFIG.LI_COMMENT_LOG_KEY, CONFIG.LI_VOICE_KEY, CONFIG.LI_STRATEGY_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_DAILY_GOALS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_DEFAULT_ANGLE_KEY, CONFIG.X_DEFAULT_PRODUCT_KEY, CONFIG.TWTTR_KEY_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_PREMIUM_KEY, CONFIG.X_REPLY_LOG_KEY, CONFIG.X_PACE_RESET_KEY, CONFIG.X_LEARN_STATS_KEY, CONFIG.X_LEARN_LOOP_KEY, CONFIG.X_SUPPORTERS_KEY, CONFIG.X_PROFILE_KEY, CONFIG.X_MY_POSTS_KEY, CONFIG.X_AUTHOR_REACH_KEY, CONFIG.X_HEAVY_HITTERS_KEY, CONFIG.X_POSTING_MODEL_KEY]);
   const jevStore = await chrome.storage.local.get([CONFIG.ANALYSIS_PROVIDER_KEY, CONFIG.JEV_ANALYSIS_CONSENT_KEY, CONFIG.TYPESAFE_KEY_KEY, CONFIG.JEV_REVIEW_MODE_KEY, CONFIG.JEV_REVIEW_CONSENT_KEY, CONFIG.JEV_REVIEW_LOG_KEY]);
   const productsArr = (store[CONFIG.X_PRODUCTS_KEY] as ProductItem[]) || [];
-  const archive = store[CONFIG.ARCHIVE_KEY] as unknown[] | undefined;
   const rawLog = store[CONFIG.X_REPLY_LOG_KEY] as { ownerHandle?: string; daily?: Record<string, number>; total?: number; times?: number[]; sent?: { at: number; author?: string; snippet?: string; score?: number; lane?: ReplyPaceLane; outcome?: { likes?: number; replies?: number; authorReplied?: boolean; frozen?: boolean } }[] } | undefined;
   const configuredReplyOwner = String(store[CONFIG.X_MY_HANDLE_KEY] || "").trim().replace(/^@+/, "").toLowerCase();
   const storedReplyOwner = String(rawLog?.ownerHandle || "").trim().replace(/^@+/, "").toLowerCase();
@@ -217,13 +163,6 @@ export async function getData(): Promise<ViewData> {
   }
 
   return {
-    smart: Boolean(store[CONFIG.SMART_ENABLED_KEY]),
-    pressure,
-    mem,
-    idleCount: archivableTabs(tabs, now).length,
-    groups,
-    archivedCount: archive?.length ?? 0,
-    dedupe: store[CONFIG.AUTO_DEDUPE_KEY] !== false,
     hasKey: Boolean(store[CONFIG.ANTHROPIC_KEY_KEY]),
     xConsent: store[CONFIG.X_DATA_CONSENT_KEY] === "v1",
     xEnabled: store[CONFIG.X_DATA_CONSENT_KEY] === "v1" && Boolean(store[CONFIG.ANTHROPIC_KEY_KEY]) && store[CONFIG.X_COPILOT_KEY] !== false,

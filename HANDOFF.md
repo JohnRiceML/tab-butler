@@ -94,7 +94,7 @@ extension commit, and result in the handoff/release notes.
    page without opening or filling its composer.
 9. Paste and post manually, then verify **Mark as posted** updates both activity UIs.
 10. Open X notifications and confirm direct comments and mentions are labeled separately.
-11. Exercise pause/resume, the Goobi playground, and one tab-manager group/archive/undo cycle.
+11. Exercise pause/resume and the Goobi playground. Confirm the side panel opens straight to the X/LinkedIn settings with no tab switcher, and that no open tab is ever grouped, archived, or closed automatically.
 12. Enable Jev analysis with its explicit consent and TypeSafe key; confirm analysis
     uses Jev and requested drafts use Claude. Leave comment review off. A missing
     TypeSafe key must not show a Ready status when Jev is selected. Confirm existing
@@ -131,8 +131,10 @@ See `PRIVACY.md` for the complete disclosure and retention description.
 - RapidAPI enrichment and measured outcome loops are optional and provider-plan dependent.
 - The `proxy/` directory is parked; do not point the shipping manifest at it without a
   separate authentication, origin-allowlist, privacy, and deployment review.
-- The package currently combines two social copilots and a tab manager. Resolve the single-purpose
-  and permission scope before a Chrome Web Store submission.
+- The tab manager was removed (December 2026); the package is now the two social copilots plus
+  Goobi. Re-check the single-purpose statement and the five remaining permissions before a Chrome
+  Web Store submission. Old `archive`/`lastArchiveBatch`/`smartEnabled`/`autoDedupe` storage and any
+  "Goobi" bookmark folder from earlier builds are intentionally left untouched.
 - No open-source license has been selected. The owner must choose one before inviting
   unrestricted public reuse; private collaborators can still clone and run the repository.
 

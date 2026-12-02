@@ -1,6 +1,5 @@
 import { CONFIG } from "./config";
-import { idleMinutes } from "./heuristics";
-import { ADVISE_SYSTEM, CLASSIFY_SYSTEM, LINKEDIN_DRAFT_SYSTEM, LINKEDIN_SCORE_SYSTEM, POST_IDEA_REWRITE_SYSTEM, POST_IDEAS_SYSTEM, POST_IDEAS_JUDGE_SYSTEM, POST_IDEAS_REGEN_SYSTEM, RECALL_SYSTEM, REPLY_ANGLES, REPLY_STYLES, X_DRAFT_SYSTEM, X_SCORE_SYSTEM } from "./prompts";
+import { LINKEDIN_DRAFT_SYSTEM, LINKEDIN_SCORE_SYSTEM, POST_IDEA_REWRITE_SYSTEM, POST_IDEAS_SYSTEM, POST_IDEAS_JUDGE_SYSTEM, POST_IDEAS_REGEN_SYSTEM, REPLY_ANGLES, REPLY_STYLES, X_DRAFT_SYSTEM, X_SCORE_SYSTEM } from "./prompts";
 import { linkedinCommentIssues, blockingLinkedInCommentIssues, linkedInCommentRevisionBrief } from "./linkedin-comment-quality";
 import { cleanDraft, cleanLinkedInComment } from "./text-clean";
 import { soulPrompt } from "./soul";
@@ -12,7 +11,7 @@ import { hasCompleteLinkedInScores } from "./linkedin-score-contract";
 import { hasCompleteXScores, xScoreOutputTokens } from "./x-score-contract";
 import { claudeRequestGovernor } from "./claude-request-governor";
 import { boundedContributionAnchor, contributionRewriteProof, hasUnsupportedExperienceDenial, hasUnsupportedPersonalClaim, isVerbatimContributionEcho, soulContributionProof } from "./contribution-evidence";
-import type { AdviceResult, ClassifyResult, SocialPlatform, TabInput } from "./types";
+import type { SocialPlatform } from "./types";
 
 /** Current model, plus one stable compatibility fallback for older workspaces. */
 const CLAUDE_MODEL = "claude-sonnet-5";
@@ -20,31 +19,13 @@ const CLAUDE_FALLBACK_MODEL = "claude-sonnet-4-6";
 let activeClaudeModel = CLAUDE_MODEL;
 
 /**
- * Smart features are BYO-key and gated on the `smartEnabled` opt-in. The user's
+ * Smart features are BYO-key. The user's
  * Anthropic key stays in extension storage and calls the API directly. The parked
  * managed proxy is intentionally not part of the shipping extension.
  */
 
-export async function isSmartEnabled(): Promise<boolean> {
-  return Boolean((await chrome.storage.local.get(CONFIG.SMART_ENABLED_KEY))[CONFIG.SMART_ENABLED_KEY]);
-}
-
 export async function getKey(): Promise<string | null> {
   return ((await chrome.storage.local.get(CONFIG.ANTHROPIC_KEY_KEY))[CONFIG.ANTHROPIC_KEY_KEY] as string) || null;
-}
-
-function toTabInput(t: chrome.tabs.Tab, now: number): TabInput | null {
-  if (t.id == null || !t.url) return null;
-  return { id: t.id, title: t.title ?? "", url: t.url, lastAccessedMinutes: idleMinutes(t, now) };
-}
-
-export function tabsToInputs(tabs: chrome.tabs.Tab[]): TabInput[] {
-  const now = Date.now();
-  return tabs.map((t) => toTabInput(t, now)).filter((x): x is TabInput => x !== null);
-}
-
-function tabsToText(tabs: TabInput[]): string {
-  return tabs.map((t) => `#${t.id} | idle ${t.lastAccessedMinutes ?? "?"}m | ${t.title} | ${t.url}`).join("\n");
 }
 
 interface AnthropicErrorBody {
@@ -143,7 +124,7 @@ async function rawCall(key: string, model: string, system: string, userContent: 
   }
 }
 
-/** For structured (JSON) responses — scoring, grouping, recall, advice. */
+/** For structured (JSON) responses — scoring and post ideas. */
 async function callDirect<T>(key: string, model: string, system: string, userContent: string, maxTokens = 4096, signal?: AbortSignal, salvage?: (slice: string) => T | undefined): Promise<T> {
   const text = await rawCall(key, model, system, userContent, maxTokens, signal);
   const start = text.indexOf("{");
@@ -163,46 +144,6 @@ function salvageIdeas<T>(slice: string): T | undefined {
     .map((mm) => { try { return JSON.parse(mm[0]); } catch { return null; } })
     .filter(Boolean);
   return objs.length ? { ideas: objs } as unknown as T : undefined;
-}
-
-export async function classify(tabs: chrome.tabs.Tab[]): Promise<ClassifyResult> {
-  const inputs = tabsToInputs(tabs);
-  const key = await getKey();
-  if (key) {
-    return callDirect<ClassifyResult>(key, CLAUDE_MODEL, CLASSIFY_SYSTEM, `Organize these ${inputs.length} tabs:\n\n${tabsToText(inputs)}`);
-  }
-  throw new Error("no-key");
-}
-
-export async function advise(tabs: chrome.tabs.Tab[]): Promise<AdviceResult> {
-  const now = Date.now();
-  const inputs = tabsToInputs(tabs);
-  const key = await getKey();
-  if (key) {
-    return callDirect<AdviceResult>(key, CLAUDE_MODEL, ADVISE_SYSTEM, `Tabs:\n${tabsToText(inputs)}`);
-  }
-  throw new Error("no-key");
-}
-
-/* ---------- semantic recall (BYO-key) ---------- */
-
-export interface Candidate { title: string; url: string; source: string; }
-export interface RankedResult extends Candidate { why: string; }
-
-/** Claude-ranked search over a candidate set (open tabs + archive + history). */
-export async function recall(query: string, candidates: Candidate[]): Promise<RankedResult[]> {
-  const key = await getKey();
-  if (!key) throw new Error("no-key");
-  const numbered = candidates.map((c, i) => `${i}. ${c.title} | ${c.url}`).join("\n");
-  const raw = await callDirect<{ results: { i: number; why: string }[] }>(
-    key,
-    CLAUDE_MODEL,
-    RECALL_SYSTEM,
-    `Query: ${query}\n\nPages:\n${numbered}`,
-  );
-  return (raw.results || [])
-    .map((r) => (candidates[r.i] ? { ...candidates[r.i], why: r.why } : null))
-    .filter((x): x is RankedResult => x !== null);
 }
 
 /* ---------- X reply copilot (BYO-key) ---------- */

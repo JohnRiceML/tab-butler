@@ -327,7 +327,7 @@ export function xReadiness(d: ViewData) {
   return { analysisReady, providersReady, setupReady, liStrategyConfigured, liProfileReady, liSetupReady };
 }
 
-export function renderXTab(d: ViewData, active: boolean): string {
+export function renderXTab(d: ViewData): string {
   const { analysisReady, providersReady, setupReady, liStrategyConfigured, liProfileReady, liSetupReady } = xReadiness(d);
   const providerObservedAge = d.twttrMeter?.providerObservedAt != null ? Math.max(0, Date.now() - d.twttrMeter.providerObservedAt) : undefined;
   const providerObservedLabel = providerObservedAge == null ? "" : providerObservedAge < 60 * 60_000
@@ -338,7 +338,7 @@ export function renderXTab(d: ViewData, active: boolean): string {
   const schedulerPausedFor = d.twttrMeter?.schedulerPausedUntil != null
     ? Math.max(0, Math.ceil((d.twttrMeter.schedulerPausedUntil - Date.now()) / 1000))
     : 0;
-  return `<div id="view-x" role="tabpanel" aria-labelledby="tab-x"${active ? "" : " hidden"}>
+  return `<div id="view-x">
   <div class="actions" style="margin-top:12px"><button class="act" data-action="x-onboarding-reopen">Guided X setup</button></div>
   <div class="sec"><h2>X reply copilot</h2><label class="switch" title="${d.xConsent ? "Turn the X copilot on or off" : "Review and accept the data disclosure first"}"><input type="checkbox" id="xon" aria-label="X reply copilot" ${d.xEnabled ? "checked" : ""} ${d.xConsent ? "" : "disabled"}/><span class="track"><span class="knob"></span></span></label></div>
   <div class="setup">

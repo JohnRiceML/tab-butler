@@ -1,7 +1,7 @@
 # First-run X setup
 
 Fresh installs open a welcome tab. The side panel also resumes unfinished setup;
-**Guided X setup** reopens it from Conversations. Updates do not open welcome tabs
+**Guided X setup** reopens it from the side panel. Updates do not open welcome tabs
 or change an existing user's provider, consent, keys, or copilot state.
 
 1. **Choose your setup.** Jev analysis with Claude replies is recommended. Claude-only

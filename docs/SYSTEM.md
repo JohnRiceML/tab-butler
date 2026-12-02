@@ -4,10 +4,11 @@ The canonical map of the Goobi extension. Update this when code moves.
 
 > **Want to know how a FEATURE works (not just where it lives)?** → the **[flow docs center](flows/README.md)**. For the standing x-algorithm intelligence watch (the open-sourced ranker repo + the drop checklist), see **[INTEL.md](INTEL.md)**. One doc per user-facing flow (reply spots, post ideas, targets, momentum, the learning + reciprocity panels, account safety, the X-data API, voice/profile, Goobi) — each is the end-to-end pipeline + the honesty limits + the gotchas. SYSTEM.md (this file) is the file map; `flows/` is the how-it-works map.
 
-> **Two products in one tree.** Goobi began as **Tab Butler** (a local-first tab
-> manager) and pivoted to social conversation copilots with a pet mascot. The full
+> **One product.** Goobi began as **Tab Butler** (a local-first tab manager) and
+> pivoted to draft-only social conversation copilots with a pet mascot. The full
 > X/Twitter reply surface and focused LinkedIn comment surface ship together; the
-> tab-manager code (grouping, idle-archive) is still wired in and runs. Internal
+> tab manager was removed in December 2026 (stored archive data and bookmarks are
+> intentionally left untouched). Internal
 > identifiers, the `cli/`, and the package names still say "tab-butler" — see
 > [CHANGELOG.md](../CHANGELOG.md) "Rename relics".
 
@@ -91,12 +92,12 @@ One injected script. Sections, by responsibility:
 - **discovery + routing** — `findSpots("niche"|"fresh-reach")` (recent niche search; Fresh Reach pairs a focused Top lens with up to two guaranteed-distinct rotating exploration lenses, merges decaying public distribution evidence into a persistent 30-day/400-account radar, supports a private max-12 massive watchlist, derives a max-10 massive-account keep-list from settled reply views, runs up to 24 due per-handle checks six-wide with four bounded watchlist lanes plus measured-winner/evidence-backed exploration coverage, keeps up to 36/two-per-author candidates through three content-scoring batches, then selects the best strict live/content opening per author), `urlPoll` (SPA navigation).
 
 ### `src/background/service-worker.ts` — broker
-Routes X messages (`SCORE_POSTS`, `DRAFT_REPLY`, ...), dedicated LinkedIn messages (`LI_SCORE_POSTS`, `LI_DRAFT_COMMENT`, `LI_DISMISS_COMMENT_REVIEW`, `LI_MARK_POSTED`, `LI_UNDO_POSTED`), voice/recall, and tab operations. The LinkedIn path independently checks the exact sender route, consent, enablement, key/focus readiness, and bounded payload before any Claude call. Copy & review uses the idempotent mark path immediately; dismissing legacy pending reviews and exact undo mutations remain serialized across tabs. Holds the Twttr governor and the tab-manager features (idle-archive alarm, grouping).
+Routes X messages (`SCORE_POSTS`, `DRAFT_REPLY`, ...), dedicated LinkedIn messages (`LI_SCORE_POSTS`, `LI_DRAFT_COMMENT`, `LI_DISMISS_COMMENT_REVIEW`, `LI_MARK_POSTED`, `LI_UNDO_POSTED`), voice, favicons, and the reply-typing handoff. The LinkedIn path independently checks the exact sender route, consent, enablement, key/focus readiness, and bounded payload before any Claude call. Copy & review uses the idempotent mark path immediately; dismissing legacy pending reviews and exact undo mutations remain serialized across tabs. Holds the Twttr governor and the idea-reminder badge alarm; on install/update it clears the retired tab-scan alarm.
 
 ### `src/lib/` — pure-ish modules
 | File | Role | Test |
 |---|---|---|
-| `claude-client.ts` | All shipping Claude calls: `scorePosts`, dedicated `draftLinkedInComment` (LinkedIn-first voice + one diagnostic repair), `draftReply` (+ angle/style/steer), `generatePostIdeas`, `classify`, `advise`, `isSmartEnabled`. Current calls use the shared Sonnet model/fallback configured in this module. BYO-key direct; the parked proxy is excluded from the extension. | `test-claude-request-governor` |
+| `claude-client.ts` | All shipping Claude calls: `scorePosts`, dedicated `draftLinkedInComment` (LinkedIn-first voice + one diagnostic repair), `draftReply` (+ angle/style/steer), `generatePostIdeas`, `getKey`. Current calls use the shared Sonnet model/fallback configured in this module. BYO-key direct; the parked proxy is excluded from the extension. | `test-claude-request-governor` |
 | `claude-request-governor.ts` | Shared worker request capacity, bounded waiting, transport/body deadlines, cancellation, and provider cooldown. See [commenting reliability](flows/commenting-reliability.md) for limits. | `test-claude-request-governor` |
 | `x-policy.ts` | X sender/consent policy and bounded score/draft payload validation, preserving global discovery indices and explicit no-product selection. Worker integration cancels stale context across both platforms. | `test-x-policy`, `test-comment-broker` |
 | `x-contribution.ts` | One automatic X contribution gate across feed, discovery, targets, and queue sorting. Requires source-grounded guidance and risk assessment; keeps manual choices distinct from recommendations. | `test-x-contribution`, `test-x-selection-queue`, `test-comment-selection-benchmark` |
@@ -128,29 +129,26 @@ Routes X messages (`SCORE_POSTS`, `DRAFT_REPLY`, ...), dedicated LinkedIn messag
 | `profile-check.ts` | The profile coach — measured findings on the CONVERSION surface (pinned-post rank vs your own best by X-reported views; bio presence), fed by a $0 own-profile DOM harvest. Silent without data. **v2**: `analyzeBio` scans the what/who/**proof** formula (run at harvest so only booleans are stored, never the bio text) + name-descriptor + banner presence — profile_click→follow_author are first-class ranked actions. | `test-profile-check` |
 | `activity.ts` | Gamified-but-honest "show up" layer: `activityCells` (14-day measured heat dots), `chain` (active-day chain w/ today's grace), `pickCallout` (one contextual algo-backed callout; easeoff always wins; evidence class named). | `test-activity` |
 | `community.ts` | `builderTier` — vertical-agnostic niche-peer detection (bio ∩ niche words + two-way ratio → tier 2 for ANY vertical; builder/creator bio language alone → tier 1). Surfaces peers worth engaging even off-topic. | `test-community` |
-| `heuristics.ts` | **Tab manager**: group-by-domain, idle-archivable, `normalizeUrl` dedupe. | — |
-| `archive.ts` | **Tab manager**: archive-not-delete + undo. | — |
-| `config.ts` | The storage-key registry (`CONFIG`). Tab keys + X keys. | — |
+| `config.ts` | The storage-key registry (`CONFIG`): X, LinkedIn, Jev and alarm keys. | — |
 | `goobi.ts` | The pixel-mascot **renderer**: `mountGoobi(host, opts) → {el, setMood, trick, destroy}`. Moods/animations. CSS lives in the host surfaces, not here. See [goobi.md](goobi.md). | — |
 
 ### `src/popup/` — side panel
-`popup.ts` + `popup.html`: BYO-key + smart toggle, voice capture (`/user-replies` learning), products, niche, the local aggregate-only analytics CSV importer/model receipt, account-safety panel, follower count, the tab list, and the **side-panel Goobi playground** (its own copy, distinct from the dock's).
+`popup.ts` + `popup.html`: BYO-key, voice capture (`/user-replies` learning), products, niche, the local aggregate-only analytics CSV importer/model receipt, account-safety panel, follower count, and the **side-panel Goobi playground** (its own copy, distinct from the dock's).
 
 One bundle (`dist/popup.js`, entry `popup.ts`); the siblings are plain ESM imports, no extra entry points.
 
 | File | Owns |
 |---|---|
-| `popup.ts` | Entry: active panel, playground state + render, the `render()` shell (header, panel tabs), `refresh()`, top-level `dispatch` (onboarding, `clear-key`, `open-url`, `switch-tab`, playground actions) delegating to the two panel handlers, DOM wiring, live storage refresh. |
-| `popup-shared.ts` | `IS_EXT`, `esc`, formatters (`gib`, `fmtData`, `idleLabel`, `dayKeyOf`), `ICON`, `GROUP_HEX`, `send`, `toast`, `top`/`showLoader`. No panel state. |
-| `popup-data.ts` | `ViewData` / `GroupVM`, `getData()` (tabs, memory, storage), reply/LinkedIn activity shaping, `MOCK` for non-extension previews. |
+| `popup.ts` | Entry: playground state + render, the `render()` shell (header + the X panel, no switcher), `refresh()`, top-level `dispatch` (onboarding, `clear-key`, `open-url`, playground actions) delegating to the X panel handler, DOM wiring, live storage refresh. |
+| `popup-shared.ts` | `IS_EXT`, `esc`, formatters (`fmtData`, `dayKeyOf`), `normalizeUrl` (open-tab reuse), `ICON`, `send`, `toast`. No panel state. |
+| `popup-data.ts` | `ViewData`, `getData()` (storage), reply/LinkedIn activity shaping, `MOCK` for non-extension previews. |
 | `popup-x.ts` | X panel: product rows + save, X/LinkedIn/Jev setup, posting-model import, safety/outcomes/signal-health HTML, `xReadiness`, `renderXTab`, `handleXAction`, `handleXChange`. Owns `postingImportState`. |
-| `popup-tabs.ts` | Tab manager: memory ring/card, group rows, key row, recommendations, tab search + recall, `renderTabsTab`, `handleTabsAction`, `handleTabsChange`, `handleTabsInput`. Owns `expanded` and `lastRecs`. |
 | `x-onboarding.ts` | Guided X setup screens and actions. |
 
 Panel handlers return `true` when they own an action; mutable state lives in the one module that changes it, and `refresh` is passed in, so panel modules never import `popup.ts`.
 
 ## Storage keys (`CONFIG`)
-Three domains. **Tab**: `SCAN_ALARM`, archive/group keys. **LinkedIn copilot**: separate `LI_COPILOT_KEY`, versioned `LI_DATA_CONSENT_KEY`, `LI_PAUSED_KEY`, `LI_VOICE_KEY`, `LI_STRATEGY_KEY`, and `LI_COMMENT_LOG_KEY`; the local thesis controls people/post/contribution fit and relationship spacing, while the v3 ledger separates legacy metadata-only pending reviews from local Commented marks. A normalized visible author path may be retained only as a spacing key. Copy & review creates the mark immediately, and exact Undo can restore the opportunity. LinkedIn shares focus/SOUL and uses shared voice only beneath its optional LinkedIn style notes. It does not store transient Real detail, products, avatar URLs, draft text, or X activity. **X copilot**: `X_COPILOT_KEY` (on/off), `X_DATA_CONSENT_KEY` (versioned disclosure acceptance required before boot), `X_VOICE_KEY`, `X_PRODUCTS_KEY` (+ legacy `X_PRODUCT_KEY`), `X_NICHE_KEY`, `X_DEFAULT_ANGLE_KEY`/`X_DEFAULT_PRODUCT_KEY`, `X_MY_FOLLOWERS_KEY`, `X_PAUSED_KEY`, `X_REPLY_LOG_KEY`, `X_IDEAS_KEY`, `X_MY_POSTS_KEY` (own-posts cache: idea de-dupe + momentum views), `X_LEARN_STATS_KEY` (engagement learning loop: own-post trend + scan gates), `X_POSTING_MODEL_KEY` (one aggregate-only owner-scoped import; never raw CSV rows), `X_SUPPORTERS_KEY` (reciprocity: who engages with me, harvested from the notifications DOM), `X_TARGETS_KEY` ("Target accounts" list: big in-reach accounts to comment on early), `X_GOOBI_SEEN_KEY`, `X_GOOBI_FED_KEY`, `TWTTR_KEY_KEY`. Dev `.env`/key entry is BYO — keys live in `chrome.storage`/the SW, never bundled or put on-page.
+Two domains (plus the shared Anthropic/Jev keys and `IDEA_REMIND_ALARM`). **LinkedIn copilot**: separate `LI_COPILOT_KEY`, versioned `LI_DATA_CONSENT_KEY`, `LI_PAUSED_KEY`, `LI_VOICE_KEY`, `LI_STRATEGY_KEY`, and `LI_COMMENT_LOG_KEY`; the local thesis controls people/post/contribution fit and relationship spacing, while the v3 ledger separates legacy metadata-only pending reviews from local Commented marks. A normalized visible author path may be retained only as a spacing key. Copy & review creates the mark immediately, and exact Undo can restore the opportunity. LinkedIn shares focus/SOUL and uses shared voice only beneath its optional LinkedIn style notes. It does not store transient Real detail, products, avatar URLs, draft text, or X activity. **X copilot**: `X_COPILOT_KEY` (on/off), `X_DATA_CONSENT_KEY` (versioned disclosure acceptance required before boot), `X_VOICE_KEY`, `X_PRODUCTS_KEY` (+ legacy `X_PRODUCT_KEY`), `X_NICHE_KEY`, `X_DEFAULT_ANGLE_KEY`/`X_DEFAULT_PRODUCT_KEY`, `X_MY_FOLLOWERS_KEY`, `X_PAUSED_KEY`, `X_REPLY_LOG_KEY`, `X_IDEAS_KEY`, `X_MY_POSTS_KEY` (own-posts cache: idea de-dupe + momentum views), `X_LEARN_STATS_KEY` (engagement learning loop: own-post trend + scan gates), `X_POSTING_MODEL_KEY` (one aggregate-only owner-scoped import; never raw CSV rows), `X_SUPPORTERS_KEY` (reciprocity: who engages with me, harvested from the notifications DOM), `X_TARGETS_KEY` ("Target accounts" list: big in-reach accounts to comment on early), `X_GOOBI_SEEN_KEY`, `X_GOOBI_FED_KEY`, `TWTTR_KEY_KEY`. Dev `.env`/key entry is BYO — keys live in `chrome.storage`/the SW, never bundled or put on-page.
 
 ## Conventions & gotchas
 - **Closed shadow roots.** The dock and draft panel mount on hosts appended to

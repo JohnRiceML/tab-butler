@@ -1,13 +1,4 @@
 export const CONFIG = {
-  /** Archive unpinned tabs after this many minutes idle. 12h is Arc's default. */
-  IDLE_THRESHOLD_MIN: 12 * 60,
-  /** Don't auto-archive at all until there are at least this many open tabs. */
-  MIN_TABS_BEFORE_ARCHIVE: 8,
-
-  SCAN_ALARM: "tab-butler-scan",
-  /** chrome.alarms minimum is 0.5 min; we scan every few minutes. */
-  SCAN_PERIOD_MIN: 5,
-
   /** Draft-and-remind: the badge-refresh alarm for due post-idea reminders. Badge-only
    *  surface — no chrome.notifications (a NEW permission would force every user through
    *  remove+re-add), no auto-open, no auto-post. */
@@ -15,10 +6,6 @@ export const CONFIG = {
   IDEA_REMIND_PERIOD_MIN: 1,
 
   // storage.local keys
-  SMART_ENABLED_KEY: "smartEnabled", // privacy opt-in — Claude calls are gated on this
-  ARCHIVE_KEY: "archive", // ArchivedTab[]
-  UNDO_KEY: "lastArchiveBatch", // ArchivedTab[] from the most recent archive pass
-  AUTO_DEDUPE_KEY: "autoDedupe", // background duplicate-tab merge (default on)
   ANTHROPIC_KEY_KEY: "anthropicKey", // BYO key — shipping Claude features call Anthropic directly
   TYPESAFE_KEY_KEY: "typesafeKey", // optional Jev reviewer; never exposed to content scripts
   ANALYSIS_PROVIDER_KEY: "analysisProvider", // "claude" (default) or "jev"; comment writing stays Claude
@@ -78,37 +65,3 @@ export const CONFIG = {
   LI_PAUSED_KEY: "liPaused",
   LI_COMMENT_LOG_KEY: "liCommentLogV1",
 } as const;
-
-/**
- * Apps that lose unsaved state on reload — never auto-archive/discard these.
- * This list is the single most important trust guardrail; grow it deliberately.
- */
-const WEBAPP_ALLOWLIST = [
-  "figma.com",
-  "notion.so",
-  "notion.site",
-  "slack.com",
-  "docs.google.com",
-  "sheets.google.com",
-  "slides.google.com",
-  "mail.google.com",
-  "calendar.google.com",
-  "linear.app",
-  "overleaf.com",
-  "canva.com",
-];
-
-export function hostnameOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-
-/** True for anything we must never auto-archive on hostname grounds. */
-export function isAllowlistedHost(url: string): boolean {
-  const host = hostnameOf(url);
-  return WEBAPP_ALLOWLIST.some((d) => host === d || host.endsWith("." + d));
-}
-

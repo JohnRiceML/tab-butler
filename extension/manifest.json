@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Goobi",
   "version": "0.1.0",
-  "description": "A cute blob that tidies your tabs and helps you join good conversations on X and LinkedIn. Local-first, draft-only, and opt-in.",
-  "permissions": ["tabs", "tabGroups", "alarms", "idle", "storage", "bookmarks", "system.memory", "history", "favicon", "sidePanel"],
+  "description": "Goobi, a cute blob pet, helps you find good X and LinkedIn conversations and drafts replies. You post. Local-first, opt-in.",
+  "permissions": ["tabs", "alarms", "storage", "favicon", "sidePanel"],
   "host_permissions": [
     "https://api.anthropic.com/*",
     "https://api.typesafe.ai/*",

@@ -1,8 +1,8 @@
 # Goobi privacy notice
 
-Last updated: September 21, 2026
+Last updated: December 2, 2026
 
-Goobi is a local-first browser extension for finding and drafting contributions to public conversations on X and LinkedIn, with an included tab-management utility. This notice describes what the extension handles in its current private-beta build.
+Goobi is a local-first browser extension for finding and drafting contributions to public conversations on X and LinkedIn, with Goobi the pixel pet. Goobi drafts; the user always posts. This notice describes what the extension handles in its current private-beta build.
 
 ## What stays in the browser
 
@@ -20,8 +20,9 @@ Claude features use the Anthropic API directly with the API key supplied by the 
 - post text visible in the user's LinkedIn feed, displayed author names, bounded visible headline/person-or-company/connection-label context, the saved focus, and the user-written LinkedIn comment thesis for person/post/contribution scoring while the LinkedIn copilot is enabled;
 - selected public post/context, saved voice examples, the user-authored SOUL.md, optional product context, a bounded selection of cached original X posts matching the saved account (with dates, for continuity of experience and positions), and user steering when the user requests a reply draft;
 - selected LinkedIn feed post/context, the same bounded author context and comment thesis, Goobi's person/post/contribution guidance, saved conversation focus, shared voice, optional LinkedIn-specific voice notes/examples, SOUL.md, a bounded selection of cached original X posts matching the saved account (with dates, for cross-platform continuity), and user steering when the user requests a LinkedIn comment draft; redrafting also sends the user's edited draft, and an optional Real detail is sent only for that draft and is not stored;
-- public source posts, recent public posts from the user's account, niche, voice, SOUL.md, and follower tier when the user requests Post ideas or rewrites one;
-- tab titles, URLs, identifiers, and idle timing when the user explicitly enables and invokes Claude-powered tab grouping, cleanup, or archive search.
+- public source posts, recent public posts from the user's account, niche, voice, SOUL.md, and follower tier when the user requests Post ideas or rewrites one.
+
+Goobi does not send browser tab titles, URLs, browsing history, bookmarks, or idle timing. Earlier builds included a tab manager that could send tab titles, URLs, and idle timing to Claude on request; that feature has been removed, and the extension no longer requests the `tabGroups`, `bookmarks`, `history`, `idle`, or `system.memory` permissions. Any tab-archive data or "Goobi" bookmark folder an earlier build created is left in place and is not read.
 
 LinkedIn author profile-image URLs and canonical visible `/in/` or `/company/` paths may be read from the visible post. Images render only in the local Goobi card and are neither sent nor stored. The normalized profile path is retained only as an author-spacing key in local Commented activity and is not sent to Anthropic. Goobi does not open or fetch author profiles.
 
@@ -41,7 +42,7 @@ If the user supplies a RapidAPI key and invokes an X-data feature, Goobi sends p
 
 ## How the data is used
 
-Goobi uses data only to provide the visible extension features the user enables: tab organization, X recommendations and learning, LinkedIn comment recommendations and drafting, account-safety feedback, and relationship workspaces. It does not sell data, use it for advertising, build unrelated profiles, or allow the developer to read private user content.
+Goobi uses data only to provide the visible extension features the user enables: X recommendations and learning, LinkedIn comment recommendations and drafting, account-safety feedback, and relationship workspaces. It does not sell data, use it for advertising, build unrelated profiles, or allow the developer to read private user content.
 
 Goobi's use of information obtained through Chrome APIs is limited to providing and improving its disclosed user-facing features and follows the Chrome Web Store User Data Policy's Limited Use requirements.
 

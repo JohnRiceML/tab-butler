@@ -1,20 +1,14 @@
 import { CONFIG } from "../lib/config";
 import { shouldShowXOnboarding } from "../lib/x-onboarding";
 import { renderXOnboarding, handleXOnboardingAction } from "./x-onboarding";
-import { normalizeUrl } from "../lib/heuristics";
 import { mountGoobi, type GoobiHandle } from "../lib/goobi";
-import { IS_EXT, esc, ICON, toast, top } from "./popup-shared";
+import { IS_EXT, esc, ICON, normalizeUrl, toast } from "./popup-shared";
 import { getData, type ViewData } from "./popup-data";
 import { renderXTab, xReadiness, hydrateProductIcons, handleXAction, handleXChange } from "./popup-x";
-import { renderTabsTab, handleTabsAction, handleTabsChange, handleTabsInput, doRecall } from "./popup-tabs";
 
 /** Popup / side panel entry: app state, Goobi's playground, the render shell that picks the
- *  panel, refresh, top-level dispatch (delegating to the X and Tabs panels), and DOM wiring. */
+ *  panel, refresh, top-level dispatch (delegating to the X panel), and DOM wiring. */
 
-type PanelTab = "tabs" | "x";
-// The X copilot is the product today; the tab manager remains available as the
-// secondary surface. Starting on Tabs made the first-run path contradict that.
-let activeTab: PanelTab = "x";
 let playground = false;                 // Goobi's playground screen (click the mascot to open)
 let pgGoobi: GoobiHandle | null = null; // the big playground Goobi
 let pgTotal = 0;                        // treats to feed = replies sent today
@@ -49,14 +43,7 @@ function render(d: ViewData): string {
     <span class="pill"><span class="dot" style="background:${readyPlatforms.length ? "var(--green)" : "var(--t3)"}"></span>${readyPlatforms.length ? `Ready for ${readyPlatforms.join(" + ")}` : "Finish setup"}</span>
   </header>
 
-  <div class="vtabs" role="tablist" aria-label="Goobi tools">
-    <button class="vtab${activeTab === "tabs" ? " on" : ""}" id="tab-tabs" role="tab" aria-selected="${activeTab === "tabs"}" aria-controls="view-tabs" data-action="switch-tab" data-tab="tabs">Tab tools</button>
-    <button class="vtab${activeTab === "x" ? " on" : ""}" id="tab-x" role="tab" aria-selected="${activeTab === "x"}" aria-controls="view-x" data-action="switch-tab" data-tab="x">Conversations</button>
-  </div>
-
-  ${renderTabsTab(d, activeTab === "tabs")}
-
-  ${renderXTab(d, activeTab === "x")}`;
+  ${renderXTab(d)}`;
 }
 
 const app = document.getElementById("app") as HTMLDivElement;
@@ -118,14 +105,13 @@ async function dispatch(el: HTMLElement) {
   }
   const action = el.dataset.action || "";
   try {
-    if (await handleTabsAction(action, el, refresh)) return;
     if (await handleXAction(action, el, refresh)) return;
     switch (el.dataset.action) {
       case "clear-key": {
-        await chrome.storage.local.remove([CONFIG.ANTHROPIC_KEY_KEY, CONFIG.SMART_ENABLED_KEY]);
+        await chrome.storage.local.remove([CONFIG.ANTHROPIC_KEY_KEY]);
         await chrome.storage.local.set({ [CONFIG.X_COPILOT_KEY]: false, [CONFIG.LI_COPILOT_KEY]: false });
         await refresh();
-        toast("Key removed — Smart mode and both copilots are now off.");
+        toast("Key removed — both copilots are now off.");
         break;
       }
       case "open-url": {
@@ -140,17 +126,6 @@ async function dispatch(el: HTMLElement) {
           await chrome.tabs.create({ url });
         }
         window.close();
-        break;
-      }
-      case "switch-tab": {
-        activeTab = el.dataset.tab === "x" ? "x" : "tabs";
-        document.getElementById("view-tabs")?.toggleAttribute("hidden", activeTab !== "tabs");
-        document.getElementById("view-x")?.toggleAttribute("hidden", activeTab !== "x");
-        document.querySelectorAll<HTMLElement>(".vtab").forEach((b) => {
-          const selected = b.dataset.tab === activeTab;
-          b.classList.toggle("on", selected);
-          b.setAttribute("aria-selected", String(selected));
-        });
         break;
       }
       case "open-playground": { playground = true; await refresh(); break; }
@@ -197,15 +172,13 @@ async function dispatch(el: HTMLElement) {
   } catch (err) {
     console.error("action failed", el.dataset.action, err);
     toast("Something went wrong — try again.");
-    if (el.dataset.action === "advise") top().innerHTML = `<div class="empty">Couldn't reach the suggestion service.</div>`;
   }
 }
 
 async function onChange(e: Event) {
   if (!IS_EXT) return;
   const target = e.target as HTMLInputElement;
-  if (await handleXChange(target, refresh)) return;
-  await handleTabsChange(target, refresh);
+  await handleXChange(target, refresh);
 }
 
 function onClick(e: Event) {
@@ -215,13 +188,7 @@ function onClick(e: Event) {
 
 function onKeydown(e: KeyboardEvent) {
   if (!IS_EXT) return;
-  const target = e.target as HTMLElement;
-  if (target.id === "q" && e.key === "Enter") {
-    const q = (target as HTMLInputElement).value.trim();
-    if (q) { e.preventDefault(); void doRecall(q); }
-    return;
-  }
-  const el = target.closest<HTMLElement>("[data-action]");
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-action]");
   if (el && el.tagName !== "BUTTON" && (e.key === "Enter" || e.key === " ")) {
     e.preventDefault();
     void dispatch(el);
@@ -229,7 +196,6 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 app.addEventListener("click", onClick);
-app.addEventListener("input", handleTabsInput);
 app.addEventListener("change", onChange);
 app.addEventListener("keydown", onKeydown);
 

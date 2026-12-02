@@ -21,6 +21,8 @@ if (manifest.manifest_version !== 3) failures.push("manifest_version must be 3")
 if (manifest.name !== "Goobi") failures.push("manifest name must be Goobi");
 if (manifest.background?.service_worker !== "service-worker.js") failures.push("service worker path is invalid");
 if (manifest.side_panel?.default_path !== "popup.html") failures.push("side panel path is invalid");
+const expectedPermissions = ["alarms", "favicon", "sidePanel", "storage", "tabs"];
+if (JSON.stringify([...(manifest.permissions || [])].sort()) !== JSON.stringify(expectedPermissions)) failures.push(`permissions must be exactly ${expectedPermissions.join(", ")}`);
 if (!manifest.content_scripts?.some((entry) => entry.js?.includes("x-copilot.js"))) failures.push("X content script is missing");
 const liEntry = manifest.content_scripts?.find((entry) => entry.js?.includes("linkedin-copilot.js"));
 if (!liEntry) failures.push("LinkedIn content script is missing");

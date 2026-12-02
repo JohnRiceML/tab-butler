@@ -1,7 +1,6 @@
 # Goobi
 
-A draft-only **X/Twitter reply and LinkedIn comment copilot** with a cute pixel pet — plus the
-local-first **tab manager** it grew out of. The recommended setup uses **Jev to find
+A draft-only **X/Twitter reply and LinkedIn comment copilot** with a cute pixel pet. The recommended setup uses **Jev to find
 conversations and Claude to draft replies**, with your own API keys.
 
 Start with one loop: browse X, choose a reply spot, draft, then type and post yourself.
@@ -63,8 +62,6 @@ A public, standalone version of that algorithm read — how X's For You ranking 
   or submits for you. Manual typing does not guarantee X will not flag a reply.
 - **Goobi, the pet** — a pixel blob that mirrors your real activity (hunting,
   thinking, sleeping) and a playground where you feed him the replies you sent.
-- **Tab manager (the origin)** — auto-groups tabs by domain, safely archives idle
-  ones (archive-not-delete + undo), with a Claude smart tier.
 - **`tab-butler` CLI** — list / kill / Claude-clean localhost dev servers from the
   terminal.
 
@@ -78,11 +75,12 @@ for what shipped + what's next.
 
 > Renamed from **Tab Butler** → **Goobi** when the X copilot became the focus. Many
 > internal identifiers + the `cli/` still say "tab-butler" — tracked in the changelog.
+> The original tab manager was removed from the extension in December 2026 (see the changelog).
 
 ## Layout
 
 ```
-extension/    MV3 Chrome/Edge extension (TypeScript, esbuild) — the X copilot + tab manager
+extension/    MV3 Chrome/Edge extension (TypeScript, esbuild) — the X and LinkedIn copilots + Goobi
 cli/          Zero-dep Node CLI — list/kill/Claude-clean localhost dev servers
 proxy/        Next.js proxy (parked) — optional hosted Claude tier; not on the live path
 docs/         Architecture, system map, mascot reference
@@ -124,7 +122,7 @@ To install the verified build:
 See [the first-run guide](docs/flows/x-onboarding.md) for setup, resumption, and the
 first-reply checklist. Keys are saved locally; setup does not make paid test calls.
 
-The tab-manager features work without an API key. X scoring/drafting and LinkedIn
+X scoring/drafting and LinkedIn
 scoring/drafting each stay off until their own disclosure is accepted and an Anthropic key is stored.
 Selecting Jev changes analysis for both enabled social copilots and requires its
 separate consent and TypeSafe key. Existing provider choices are preserved; nothing
@@ -178,9 +176,8 @@ Zero dependencies. Only touches dev runtimes *listening* on a port. See
 
 ## Privacy (read before publishing)
 
-Local-first + BYO-key, but the two surfaces differ:
+Local-first + BYO-key. The extension never sends tab titles, URLs, or browsing history:
 
-- **Tab manager** sends tab **id / title / url / idle** only — never page content.
 - **X copilot** sends **post text** to Claude — that's inherent to scoring + drafting
   a reply. Author handles also go to the Twttr (RapidAPI) provider for follower
   counts. Your saved SOUL.md is sent only when you explicitly request a reply draft,
@@ -207,6 +204,6 @@ disclosures + a posted privacy policy must cover public post text from both soci
 
 v1, actively iterated. The full X copilot (scan → score → badge → draft, Replies/Comments/Ideas/Targets dock,
 Goobi + playground, account safety, profile/reply/post learning loops), focused
-LinkedIn comment copilot, and tab manager + CLI all work. Not yet wired: the managed proxy tier (parked and excluded
+LinkedIn comment copilot, and CLI all work. Not yet wired: the managed proxy tier (parked and excluded
 from the shipping extension) and a few store-prep items, including the public privacy policy. See
 [CHANGELOG.md](CHANGELOG.md).

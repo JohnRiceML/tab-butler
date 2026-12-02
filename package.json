@@ -2,7 +2,7 @@
   "name": "goobi-workspace",
   "version": "0.1.0",
   "private": true,
-  "description": "Goobi X reply and LinkedIn comment copilots with a local-first tab manager",
+  "description": "Goobi draft-only X reply and LinkedIn comment copilots with a pixel pet",
   "engines": {
     "node": ">=20"
   },

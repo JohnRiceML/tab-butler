@@ -2,17 +2,16 @@
 
 ## What this is
 
-**Goobi** is a Chrome/Edge (MV3) extension with two surfaces that share one tree:
+**Goobi** is a Chrome/Edge (MV3) extension, plus a separate CLI in the same repo:
 
 1. **Social conversation copilots** *(the product today)* — the full X/Twitter
    surface scans your timeline, scores posts for reply-worthiness, and drafts replies.
    A focused LinkedIn surface separately scans feed posts visible to the user and drafts professional
    comments with LinkedIn-specific criteria. **Both are draft-only: they never post.**
    A pixel pet, **Goobi**, mirrors real activity.
-2. **Tab manager** *(the origin, still shipped)* — auto-groups tabs by domain, safely
-   archives idle ones (archive-not-delete + undo), and is made smart by Claude
-   (semantic group names, ranked cleanup). A separate zero-dep **CLI** (`cli/`)
-   does localhost dev-server hygiene in the terminal.
+2. A separate zero-dep **CLI** (`cli/`) does localhost dev-server hygiene in the
+   terminal. The original tab manager (auto-grouping, idle-archive, auto-dedupe) was
+   removed from the extension in December 2026; see [CHANGELOG.md](../CHANGELOG.md).
 
 Claude is the brain via plain Messages-API calls — no agent framework, no embedded
 Claude Code. See [SYSTEM.md](SYSTEM.md) for the file-level map and
@@ -29,7 +28,7 @@ Claude Code. See [SYSTEM.md](SYSTEM.md) for the file-level map and
 |---|---|---|---|
 | X content script | MV3, TS, esbuild | Full X copilot: scan → score → badge → draft, dock, Goobi + workspaces | v1 |
 | LinkedIn content script | MV3, TS, esbuild | Focused comment copilot: feed scan → LinkedIn-specific score → draft → copy/Commented receipt | v1 |
-| Service worker | MV3 background, ES module | Broker for Claude + the Twttr (RapidAPI) provider; tab-manager features (idle-archive alarm, grouping) | v1 |
+| Service worker | MV3 background, ES module | Broker for Claude, Jev (TypeSafe) and the Twttr (RapidAPI) provider; idea-reminder badge alarm; onboarding tab | v1 |
 | Side panel | `chrome.sidePanel` | Settings: BYO key, voice capture, SOUL.md, daily goals, products, niche, account-safety, the side-panel playground | v1 |
 | CLI | Zero-dep Node | **Dev servers**: `ls` / `kill <port>` / `clean` (Claude picks stale ones) | v1 |
 | Proxy | Next.js route | **Parked.** Optional hosted Claude tier for a future paid plan; not on the live path | later |
@@ -92,12 +91,10 @@ the two surfaces differ, and this matters for Chrome Web Store compliance:
 | **LinkedIn copilot — drafting** | Selected feed post, bounded author context, prior person/post/contribution guidance, saved focus + comment thesis, shared + LinkedIn voice, SOUL.md, optional transient Real detail/steer, and edited draft when redrafting | On demand when you click Draft comment or Redraft |
 | **Personal posting model** | Aggregate structure/length counts and rates only; **never raw CSV rows or post text from the export** | On demand when you click Ideas or select Community Spark |
 | **X copilot — reach** | Author **handles** to the Twttr/RapidAPI provider | Best-effort enrichment |
-| **Tab manager** | Tab **id/title/url/idle** only — **never page content** (except the active tab on an explicit "summarize/file this") | When the smart tier is opted in |
 
-So the **tab manager's** "never page content" guarantee holds, but the social
-copilots send post text visible on their supported surfaces to Claude — that's inherent to scoring/drafting. The store
-limited-use disclosures + posted privacy policy must cover both platforms' post text, and
-Claude tab features stay gated behind `smartEnabled` plus a key; X processing also
+The social copilots send post text visible on their supported surfaces to Claude — that's
+inherent to scoring/drafting. Tab titles, URLs and browsing history are never sent. The store
+limited-use disclosures + posted privacy policy must cover both platforms' post text. X processing
 requires the versioned in-product data disclosure acceptance. Keys
 live in `chrome.storage` / the service worker — never bundled or placed on the page.
 The optional analytics CSV is parsed in popup memory; only its owner-scoped aggregate
@@ -105,31 +102,21 @@ model is persisted locally. Changing the saved handle pauses rather than cross-a
 
 ## Claude integration
 
-- **Models:** `claude-haiku-4-5` scores + classifies (the always-on workhorse);
-  `claude-sonnet-4-6` drafts replies (quality matters); `claude-opus-4-8` is the
-  once-a-day tab "cleanup advisor". BYO-key calls go direct to `api.anthropic.com`.
+- **Models:** `claude-sonnet-5` scores and drafts, with `claude-sonnet-4-6` as a
+  compatibility fallback (`claude-client.ts`). BYO-key calls go direct to `api.anthropic.com`.
 - **No SDK on the page** — the content script can't reach Anthropic (x.com CSP); all
   calls go through the service worker's `send()` broker.
-- **Tab classify/advise** use structured output (`messages.parse` + a Zod schema) and
-  cache the frozen taxonomy prompt (`cache_control: ephemeral`). The X scorer/drafter
-  return plain text (free-form prose is fragile to JSON-wrap).
+- Structured responses (scoring, post ideas) are parsed from the JSON shape each prompt
+  ends with; drafts return plain text (free-form prose is fragile to JSON-wrap).
 - The **parked proxy** (`proxy/`) is a future managed tier; its auth is a placeholder
   and its advise-model differs from the extension — not on the shipping path.
 
 ## Permissions (manifest)
 
-`tabs`, `tabGroups`, `alarms`, `idle`, `storage`, `sessions`, `bookmarks`,
-`system.memory`, `history`, `favicon`, `sidePanel`; host permissions
-`api.anthropic.com` and `*.p.rapidapi.com` (Twttr). The parked managed proxy and
+`tabs`, `alarms`, `storage`, `favicon`, `sidePanel`; host permissions
+`api.anthropic.com`, `api.typesafe.ai` (Jev) and `twitter241.p.rapidapi.com` (Twttr). The parked managed proxy and
 localhost are intentionally absent from the shipping manifest. Static content scripts
 are scoped to X/Twitter and `www.linkedin.com`; no LinkedIn network host permission is
-requested because the worker does not call LinkedIn. The
-`tabs`/`tabGroups`/`history`/`system.memory`/`bookmarks` set serves
-the tab-manager surface; `favicon` + `sidePanel` serve the copilot UI.
-
-## The honest RAM caveat (tab manager)
-
-Per-*tab* RAM is impossible on stable Chrome (`chrome.processes` is Dev-channel only,
-and Site Isolation breaks one-tab-one-process). Chrome's own Task Manager reports
-per-**process** — so do we: the popup shows a system number; the **CLI** shows real
-per-process / per-dev-server RAM in the terminal, where it belongs.
+requested because the worker does not call LinkedIn. `tabs` serves
+onboarding, the typing handoff and reusing an open X tab; `alarms` drives the idea-reminder
+badge; `favicon` + `sidePanel` serve the copilot UI. `check:dist` asserts this exact list.
