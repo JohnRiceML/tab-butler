@@ -2251,8 +2251,9 @@ async function handoffReply(text: string): Promise<void> {
     const opp = draftOppId ? opps.get(draftOppId) : undefined;
     const target = buildReplyTarget(opp);
     if (!target) { toast("This draft no longer has a post to reply to. Choose a reply spot again."); return; }
-    const ownerHandle = normalizeWatchHandle(await myHandle());
-    if (!ownerHandle) { toast("Set your X handle in Goobi before starting a typing challenge."); return; }
+    // No saved handle → use the account signed in on X, like the reply log does.
+    const ownerHandle = normalizeWatchHandle(await myHandle()) || normalizeWatchHandle(getSelf());
+    if (!ownerHandle) { toast("Couldn't tell which X account you're on. Set your X handle in Goobi, then try again."); return; }
     if (getSelf() && normalizeWatchHandle(getSelf()) !== ownerHandle) { toast("Update your X handle in Goobi to match the account you’re using."); return; }
     if (pendingManualReply || invalidated || !enabled || paused) return;
     const postEl = findPost(target.postId, opp?.source === "feed" ? opp.text : undefined);
