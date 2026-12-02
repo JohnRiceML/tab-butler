@@ -1,5 +1,5 @@
 /** Static trust-boundary regression guard for the focused LinkedIn content script. */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,7 +8,9 @@ const source = readFileSync(join(here, "../src/content/linkedin-copilot.ts"), "u
 const worker = readFileSync(join(here, "../src/background/service-worker.ts"), "utf8");
 const policy = readFileSync(join(here, "../src/lib/linkedin-policy.ts"), "utf8");
 const client = readFileSync(join(here, "../src/lib/claude-client.ts"), "utf8");
-const popup = readFileSync(join(here, "../src/popup/popup.ts"), "utf8");
+// popup.ts is split into sibling modules; assert over all of them so moved code stays covered.
+const popupDir = join(here, "../src/popup");
+const popup = readdirSync(popupDir).filter((f) => f.endsWith(".ts")).sort().map((f) => readFileSync(join(popupDir, f), "utf8")).join("\n");
 const goobi = readFileSync(join(here, "../src/lib/goobi.ts"), "utf8");
 const manifest = JSON.parse(readFileSync(join(here, "../manifest.json"), "utf8"));
 const build = readFileSync(join(here, "../build.mjs"), "utf8");

@@ -2,7 +2,7 @@
  * Unit test for reply-reputation hygiene (reply-hygiene.ts). Transpiled with
  * esbuild + imported from a data URL. Run: node scripts/test-hygiene.mjs
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import * as esbuild from "esbuild";
@@ -10,7 +10,9 @@ import * as esbuild from "esbuild";
 const here = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(here, "../src/lib/reply-hygiene.ts"), "utf8");
 const contentSrc = readFileSync(join(here, "../src/content/x-copilot.ts"), "utf8");
-const popupSrc = readFileSync(join(here, "../src/popup/popup.ts"), "utf8");
+// popup.ts is split into sibling modules; assert over all of them so moved code stays covered.
+const popupDir = join(here, "../src/popup");
+const popupSrc = readdirSync(popupDir).filter((f) => f.endsWith(".ts")).sort().map((f) => readFileSync(join(popupDir, f), "utf8")).join("\n");
 const js = esbuild.transformSync(src, { loader: "ts", format: "esm" }).code;
 const mod = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
 const { normalizeReply, jaccard, isDuplicateReply, pickReplyNudge, reputationStatus, replyPaceLaneWeight, replyPaceRecencyWeight, replyPaceStatus, replyQualityWarning } = mod;

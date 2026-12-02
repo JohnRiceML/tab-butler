@@ -43,7 +43,7 @@ node scripts/eval-post-ideas.mjs   # Post-ideas exemplar-quality + virality-band
 | **X reply copilot** (the product) | `src/content/x-copilot.ts` → `dist/x-copilot.js` | content script on `x.com` / `twitter.com`, top frame only |
 | **LinkedIn comment copilot** | `src/content/linkedin-copilot.ts` → `dist/linkedin-copilot.js` | content script on `www.linkedin.com`, top frame only |
 | **Service worker** (Claude + Twttr broker, tab features) | `src/background/service-worker.ts` | MV3 background, ES module |
-| **Side panel** (settings, voice, products, account-safety, Goobi playground) | `src/popup/popup.ts` + `popup.html` | `chrome.sidePanel`, opens on the toolbar icon |
+| **Side panel** (settings, voice, products, account-safety, Goobi playground) | `src/popup/popup.ts` (entry) + `popup-{shared,data,x,tabs}.ts` + `popup.html` | `chrome.sidePanel`, opens on the toolbar icon |
 | **Guided X setup** | `src/popup/x-onboarding.ts` + `src/lib/x-onboarding.ts` | first-install welcome tab and resumable side-panel guide; progress at `xOnboarding` |
 | **CLI** (separate product) | `cli/tab-butler.mjs` | terminal — `ls`/`kill`/`clean` for localhost dev servers. Not part of the extension. |
 
@@ -135,6 +135,19 @@ Routes X messages (`SCORE_POSTS`, `DRAFT_REPLY`, ...), dedicated LinkedIn messag
 
 ### `src/popup/` — side panel
 `popup.ts` + `popup.html`: BYO-key + smart toggle, voice capture (`/user-replies` learning), products, niche, the local aggregate-only analytics CSV importer/model receipt, account-safety panel, follower count, the tab list, and the **side-panel Goobi playground** (its own copy, distinct from the dock's).
+
+One bundle (`dist/popup.js`, entry `popup.ts`); the siblings are plain ESM imports, no extra entry points.
+
+| File | Owns |
+|---|---|
+| `popup.ts` | Entry: active panel, playground state + render, the `render()` shell (header, panel tabs), `refresh()`, top-level `dispatch` (onboarding, `clear-key`, `open-url`, `switch-tab`, playground actions) delegating to the two panel handlers, DOM wiring, live storage refresh. |
+| `popup-shared.ts` | `IS_EXT`, `esc`, formatters (`gib`, `fmtData`, `idleLabel`, `dayKeyOf`), `ICON`, `GROUP_HEX`, `send`, `toast`, `top`/`showLoader`. No panel state. |
+| `popup-data.ts` | `ViewData` / `GroupVM`, `getData()` (tabs, memory, storage), reply/LinkedIn activity shaping, `MOCK` for non-extension previews. |
+| `popup-x.ts` | X panel: product rows + save, X/LinkedIn/Jev setup, posting-model import, safety/outcomes/signal-health HTML, `xReadiness`, `renderXTab`, `handleXAction`, `handleXChange`. Owns `postingImportState`. |
+| `popup-tabs.ts` | Tab manager: memory ring/card, group rows, key row, recommendations, tab search + recall, `renderTabsTab`, `handleTabsAction`, `handleTabsChange`, `handleTabsInput`. Owns `expanded` and `lastRecs`. |
+| `x-onboarding.ts` | Guided X setup screens and actions. |
+
+Panel handlers return `true` when they own an action; mutable state lives in the one module that changes it, and `refresh` is passed in, so panel modules never import `popup.ts`.
 
 ## Storage keys (`CONFIG`)
 Three domains. **Tab**: `SCAN_ALARM`, archive/group keys. **LinkedIn copilot**: separate `LI_COPILOT_KEY`, versioned `LI_DATA_CONSENT_KEY`, `LI_PAUSED_KEY`, `LI_VOICE_KEY`, `LI_STRATEGY_KEY`, and `LI_COMMENT_LOG_KEY`; the local thesis controls people/post/contribution fit and relationship spacing, while the v3 ledger separates legacy metadata-only pending reviews from local Commented marks. A normalized visible author path may be retained only as a spacing key. Copy & review creates the mark immediately, and exact Undo can restore the opportunity. LinkedIn shares focus/SOUL and uses shared voice only beneath its optional LinkedIn style notes. It does not store transient Real detail, products, avatar URLs, draft text, or X activity. **X copilot**: `X_COPILOT_KEY` (on/off), `X_DATA_CONSENT_KEY` (versioned disclosure acceptance required before boot), `X_VOICE_KEY`, `X_PRODUCTS_KEY` (+ legacy `X_PRODUCT_KEY`), `X_NICHE_KEY`, `X_DEFAULT_ANGLE_KEY`/`X_DEFAULT_PRODUCT_KEY`, `X_MY_FOLLOWERS_KEY`, `X_PAUSED_KEY`, `X_REPLY_LOG_KEY`, `X_IDEAS_KEY`, `X_MY_POSTS_KEY` (own-posts cache: idea de-dupe + momentum views), `X_LEARN_STATS_KEY` (engagement learning loop: own-post trend + scan gates), `X_POSTING_MODEL_KEY` (one aggregate-only owner-scoped import; never raw CSV rows), `X_SUPPORTERS_KEY` (reciprocity: who engages with me, harvested from the notifications DOM), `X_TARGETS_KEY` ("Target accounts" list: big in-reach accounts to comment on early), `X_GOOBI_SEEN_KEY`, `X_GOOBI_FED_KEY`, `TWTTR_KEY_KEY`. Dev `.env`/key entry is BYO — keys live in `chrome.storage`/the SW, never bundled or put on-page.
