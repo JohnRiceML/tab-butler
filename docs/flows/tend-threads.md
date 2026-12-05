@@ -5,6 +5,12 @@
 > **Draft reply** (drafts in place when their post is on the page, otherwise opens the post).
 > Replies to your posts that Goobi sees in the feed or a thread join the queue too, so it no
 > longer depends only on visiting notifications. The tab is labelled **Showed up**.
+>
+> **Daily backfill.** Once a day the learn pass (`backfillInbound` in `x-copilot.ts`) runs one
+> RapidAPI `search-v3` query, `(to:<handle> OR @<handle>) -from:<handle>`, 20 latest, and adds
+> any new replies/mentions through `inboundFromSearch` (`supporters.ts`). It needs your handle
+> and RapidAPI key, is ambient (`intent: false`) so the budget governor skips it in conserve or
+> tighter, and marks the day done even on failure so it never retries in a loop.
 
 The action queue for the single highest-value move Goobi didn't used to cover: **answering the people who replied to you**, while their thread is still alive.
 

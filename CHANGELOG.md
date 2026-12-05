@@ -9,7 +9,10 @@ Notable changes + the phase-transition record. The day-to-day lives in git histo
   the collapsed pill shows how many people are waiting, and each row has **Draft reply**.
   People who reply to or mention you rank higher when their own posts appear (mutuals most),
   unless the pod guard fires. A cold Fresh Reach pick is no longer pinned above them, and
-  replies to your posts seen in the feed now join the queue. No new API calls.
+  replies to your posts seen in the feed now join the queue.
+- **Daily Showed up backfill:** once a day, one RapidAPI search for replies to and mentions of
+  your handle fills the Showed up queue without visiting notifications. It is ambient, so the
+  X-data budget governor skips it when the budget is tight.
 
 - **Removed the tab manager:** Goobi is now only the draft-only X reply and LinkedIn
   comment copilots plus the pet. Tab grouping, Claude cleanup suggestions, tab recall,

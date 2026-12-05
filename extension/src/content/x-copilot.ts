@@ -16,7 +16,7 @@ import { computeMomentum, dailyShape } from "../lib/momentum";
 import { activityCells, chain, pickCallout } from "../lib/activity";
 import { profileCheck, analyzeBio, type ProfileState } from "../lib/profile-check";
 import { aggregateAccounts, rankAccounts, concentration, cadenceTrend, foldOwnDelta, matchOutcomes, accountTrend, learnFeatures, accountRankMultipliers, fillAuthorReplied, replyVerificationSummary, mergeReplyOutcomes, GLOBAL_THIN, type PostMetrics, type DailyDelta, type FetchedReply } from "../lib/learn-stats";
-import { aggregateSupporters, rankSupporters, fuseMutual, cadence as supCadence, reciprocalConcentration, GLOBAL_THIN as SUP_GLOBAL_THIN, type EngagedRecord, type EngagedKind, type Rel } from "../lib/supporters";
+import { aggregateSupporters, inboundFromSearch, rankSupporters, fuseMutual, cadence as supCadence, reciprocalConcentration, GLOBAL_THIN as SUP_GLOBAL_THIN, type EngagedRecord, type EngagedKind, type Rel } from "../lib/supporters";
 import { ideaTokens, jaccard, TOO_SIMILAR, INPUT_DEDUP, COPY_LEAK, copyLeak, isEnglish, isBait, looksLikeRT, classifyShape, scoreWinner, percentile, bandFor, isBreakout, calibrateRates, setRateTable, shapePerformance, type Band, type Shape } from "../lib/idea-quality";
 import { reconcileIdeaPublications, type IdeaPublication } from "../lib/idea-outcomes";
 import { nextShipSlots, reminderState, formatSlot, reminderToastLine } from "../lib/schedule";
@@ -3689,7 +3689,7 @@ const VERIFY_MIN_AGE_MS = 6 * 60_000;  // give X/provider timelines time to publ
 const VERIFY_RETRY_MS = 30 * 60_000;   // a successful no-match waits; avoids hammering the expensive timeline endpoint
 const VERIFY_WINDOW_MS = 72 * HOUR_MS; // same honest attribution window as matchOutcomes
 interface DailySnap extends DailyDelta { day: string; followers?: number; } // followers = free daily snapshot (already in storage) → the measured "picking up" trend
-interface LearnStore { handle: string; scanDay: string; measureDay?: string; measureAt?: number; restId?: string; prevById: Record<string, PostMetrics>; snaps: Record<string, DailySnap>; answeredThreadIds?: Record<string, number>; }
+interface LearnStore { handle: string; scanDay: string; measureDay?: string; inboundDay?: string; measureAt?: number; restId?: string; prevById: Record<string, PostMetrics>; snaps: Record<string, DailySnap>; answeredThreadIds?: Record<string, number>; }
 function freshLearn(handle: string): LearnStore { return { handle, scanDay: "", prevById: {}, snaps: {} }; }
 let learn: LearnStore = freshLearn("");
 let learnBusy = false;
@@ -3792,7 +3792,7 @@ async function maybeRunDailyLearn(): Promise<void> {
   // events since the morning pass still credit same-day; the day-gate below only guards fetches.
   if (fillAuthorReplied(inbound, replyLog.sent) > 0) safeSet({ [CONFIG.X_REPLY_LOG_KEY]: replyLog });
   const verifyDue = verificationDue(Date.now());
-  if (learn.scanDay === today && learn.measureDay === today && !verifyDue) return; // daily passes done; pending new replies may still request one verification
+  if (learn.scanDay === today && learn.measureDay === today && learn.inboundDay === today && !verifyDue) return; // daily passes done; pending new replies may still request one verification
   learnBusy = true;
   try {
     // (A) own-post view-growth trend — CONSUME the momentum cache only. refreshOwnStats (fired
@@ -3816,7 +3816,27 @@ async function maybeRunDailyLearn(): Promise<void> {
     }
     // (B) Tier-2 measure-pass — the real engagement your replies earned.
     if (learn.measureDay !== today || verifyDue) await runMeasurePass(handle, today);
+    // (C) Who showed up for you — one ambient search a day backfills replies and mentions, so the
+    // Showed up queue fills without visiting /notifications.
+    if (learn.inboundDay !== today) await backfillInbound(handle, today);
   } finally { learnBusy = false; renderDock(); }
+}
+
+/** One `(to:me OR @me) -from:me` search per day. Ambient (intent: false), so the governor cuts it
+ *  first under budget pressure; the day is marked either way so a failure never retries in a loop. */
+async function backfillInbound(handle: string, today: string): Promise<void> {
+  const h = handle.replace(/^@+/, "");
+  const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({
+    type: "TWTTR_GET", path: "search-v3", query: { type: "Latest", count: "20", query: `(to:${h} OR @${h}) -from:${h}` }, intent: false,
+  });
+  if (invalidated || learn.handle !== handle) return;
+  learn.inboundDay = today;
+  safeSet({ [CONFIG.X_LEARN_STATS_KEY]: learn });
+  if (!res?.ok) return;
+  const added = inboundFromSearch(parseTimelineTweets(res.data), h, inboundKeys, Date.now());
+  if (!added.length) return;
+  for (const rec of added) pushInbound(rec);
+  foldRelationshipMemory(); schedulePersistInbound();
 }
 
 /* ---- Reciprocity engine: who engages with ME (harvested from the notifications page) ----
