@@ -4,6 +4,13 @@ Notable changes + the phase-transition record. The day-to-day lives in git histo
 
 ## Unreleased
 
+- **Show up for the people who show up for you is now the core X loop:** the dock opens on
+  the **Showed up** queue (replies to your posts and mentions) whenever anything is waiting,
+  the collapsed pill shows how many people are waiting, and each row has **Draft reply**.
+  People who reply to or mention you rank higher when their own posts appear (mutuals most),
+  unless the pod guard fires. A cold Fresh Reach pick is no longer pinned above them, and
+  replies to your posts seen in the feed now join the queue. No new API calls.
+
 - **Removed the tab manager:** Goobi is now only the draft-only X reply and LinkedIn
   comment copilots plus the pet. Tab grouping, Claude cleanup suggestions, tab recall,
   the memory card, and the Tab tools switcher are gone. Goobi no longer closes tabs on

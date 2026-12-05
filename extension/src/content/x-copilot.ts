@@ -30,7 +30,7 @@ import { mountGoobi, type GoobiMood, type GoobiHandle } from "../lib/goobi";
 import { builderTier } from "../lib/community";
 import { freshOpportunityMetricStore, observeMany, momentumFor, applyMomentum, adjustedTargetTime, mergeOpportunityMetricStores, pruneStore as pruneOpportunityMetrics, type OpportunityMetricStore } from "../lib/opportunity-momentum";
 import { connectionEvidence, foldCompletedExchanges, freshRelationshipMemory, mergeRelationshipMemory, pruneRelationshipMemory, type RelationshipMemoryStore } from "../lib/relationship-memory";
-import { recommendReply, repeatAuthorWarning, replyFreshness, type ReplyRecommendation } from "../lib/reply-recommendation";
+import { recommendReply, repeatAuthorWarning, replyFreshness, type ReplyRecommendation, type SupporterInput } from "../lib/reply-recommendation";
 import { FRESH_REACH_ACCOUNT_CHECKS, FRESH_REACH_ACCOUNT_CONCURRENCY, FRESH_REACH_CONTENT_CANDIDATES, FRESH_REACH_MAX_AGE_MS, FRESH_REACH_TOP_LENSES, FRESH_REACH_WATCHLIST_MAX, decayFreshReachEvidence, decayFreshReachMetric, freshReachAbsoluteDistribution, freshReachCandidate, freshReachContentEligible, freshReachCounterTotal, freshReachOpeningBand, freshReachOpeningScore, freshReachPostSignals, freshReachShortlist, incrementFreshReachCounter, isMassiveFreshReachAccount, mergeFreshReachCounters, pickFreshReachAccounts, pickFreshReachCandidates, pickFreshReachContentCandidates, recordFreshReachOpening, strongestFreshReachEvidence, type FreshReachAccount, type FreshReachCounterComponents, type FreshReachOpportunityKind, type FreshReachShortlistAccount } from "../lib/fresh-reach";
 import { DEFAULT_DAILY_GOALS, dailyGoalPercent, normalizeDailyGoals, type DailyGoals } from "../lib/daily-goals";
 import type { Message, ProductItem } from "../lib/types";
@@ -535,6 +535,12 @@ function scan() {
   document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]').forEach((el) => {
     const info = readFeedPost(el);
     if (!info) return;
+    // A reply to your post seen anywhere (feed, thread) is someone showing up for you: queue it
+    // with the notifications harvest so the Showed up list doesn't depend on visiting /notifications.
+    if (info.isReplyToOwnPost && !inboundKeys.has(info.id)) {
+      pushInbound({ at: postedAtMs(el) ?? Date.now(), handle: info.author, kind: "reply", postId: info.id, avatar: avatarUrl(el), name: displayName(el), text: outerText(el).slice(0, 240) || undefined, key: info.id, followers: authorReach.get(info.author.toLowerCase())?.followers });
+      foldRelationshipMemory(); schedulePersistInbound();
+    }
     if (inFlight.has(info.id)) return; // sent to Claude, awaiting its score
     const inputKey = feedInputKey(info);
     let cached = seen.get(info.id);
@@ -2771,6 +2777,26 @@ function authorSignals(now: number): ReturnType<typeof aggregateAccounts>["accou
   return _authorSignalMemo.accounts;
 }
 
+/** Who shows up for the user (replies/mentions harvested from notifications), as a per-author
+ *  scoring input. Empty while the reciprocal-ring (pod) guard fires, so the boost can never
+ *  feed a closed like-for-like loop. Memoized: inbound and the reply log change rarely. */
+let _supporterMemo: { key: string; map: Record<string, SupporterInput> } = { key: "", map: {} };
+function supporterSignals(now: number): Record<string, SupporterInput> {
+  const key = `${inbound.length}:${inbound[inbound.length - 1]?.at ?? 0}:${replyLog.sent.length}:${Math.floor(now / 3_600_000)}`;
+  if (_supporterMemo.key === key) return _supporterMemo.map;
+  const map: Record<string, SupporterInput> = {};
+  const outbound = replyLog.sent.filter((s) => s.author).map((s) => s.author as string);
+  if (!reciprocalConcentration(inbound, outbound, now)) {
+    const sup = aggregateSupporters(inbound, now);
+    const rel = fuseMutual(aggregateAccounts(replyLog.sent, now), sup);
+    for (const [handle, a] of Object.entries(sup.supporters)) {
+      map[handle.replace(/^@+/, "").toLowerCase()] = { weight: a.nSup, lastAt: a.lastAt, mutual: rel[handle]?.rel === "mutual" };
+    }
+  }
+  _supporterMemo = { key, map };
+  return map;
+}
+
 function recentRepliesTo(handle: string, now: number): number {
   const h = handle.replace(/^@+/, "").toLowerCase();
   const since = now - 7 * DAY_MS;
@@ -2800,6 +2826,7 @@ function recommendationFor(o: Opp, now = Date.now()): ReplyRecommendation {
     recentAuthorReplies: recentRepliesTo(o.author, now),
     lastAuthorReplyAt: replyLog.authors[handle],
     isReplyToOwnPost: o.isReplyToOwnPost,
+    supporter: supporterSignals(now)[handle],
   }, now);
 }
 
@@ -3079,7 +3106,9 @@ function topOpps(): Opp[] {
   list.sort((a, b) => key(b) - key(a));
   // Fresh Reach is a first-class decision surface. On Best, pin the strongest live opening once;
   // other sorts remain literal. Reach already uses the same opening index as its primary key.
-  if (dockSort === "best") {
+  // Warm first: never pin a cold opening above someone who replied to you or keeps showing up.
+  const warmTop = !!list[0] && (list[0].isReplyToOwnPost || !!supporterSignals(now)[list[0].author.replace(/^@+/, "").toLowerCase()]);
+  if (dockSort === "best" && !warmTop) {
     const best = bestFreshOpening(list, now);
     if (best) {
       const index = list.findIndex((o) => o.id === best.opp.id);
@@ -3950,7 +3979,21 @@ function renderThreadsPanel(d: HTMLElement, opts: { topLevel?: boolean } = {}): 
       act.title = "Open their reply on X so you can respond in-thread (Goobi never posts for you).";
       act.style.cssText = "font:600 11px -apple-system,system-ui,sans-serif;color:#e89a3c;background:rgba(232,154,60,.12);border:1px solid rgba(232,154,60,.35);border-radius:6px;padding:3px 8px;cursor:pointer";
       act.onclick = () => { if (r.postId) window.open(`https://x.com/${r.handle}/status/${r.postId}`, "_blank", "noopener"); };
-      acts.append(doneBtn, act);
+      // Draft in place when their post is on this page (usually: you're on notifications).
+      // Otherwise open it here, where Goobi's Draft reply works on the post itself.
+      const draft = document.createElement("button");
+      draft.textContent = "Draft reply"; draft.setAttribute("aria-label", `Draft a reply to @${r.handle}`);
+      draft.title = "Goobi drafts a reply to them. You review it and post it yourself.";
+      draft.style.cssText = "font:600 11px -apple-system,system-ui,sans-serif;color:#1a1208;background:#e89a3c;border:1px solid #e89a3c;border-radius:6px;padding:3px 8px;cursor:pointer";
+      draft.disabled = !r.postId;
+      draft.onclick = () => {
+        if (!r.postId) return;
+        const el = findPost(r.postId);
+        if (el) { el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" }); openDraftFromEl(el); return; }
+        toast("Opening their post. Use Goobi's Draft reply on it.");
+        location.assign(`https://x.com/${r.handle}/status/${r.postId}`);
+      };
+      acts.append(doneBtn, draft, act);
       row.append(acts);
       body.append(row);
     }
@@ -3977,9 +4020,9 @@ function renderThreadsPanel(d: HTMLElement, opts: { topLevel?: boolean } = {}): 
 function buildComments(): HTMLElement {
   const wrap = document.createElement("div"); wrap.className = "comments";
   const intro = document.createElement("section"); intro.className = "comments-intro";
-  const title = document.createElement("div"); title.className = "comments-title"; title.textContent = "Warm conversations first";
+  const title = document.createElement("div"); title.className = "comments-title"; title.textContent = "Show up for the people who show up for you";
   const copy = document.createElement("div"); copy.className = "comments-copy";
-  copy.textContent = "Comments on your own posts get the strongest warm signal. Goobi labels those separately from mentions because continuing inbound conversation is more important than cold outreach.";
+  copy.textContent = "Replies to your posts and mentions, freshest first. Answer these before cold outreach. Their own posts also rank higher in Replies.";
   intro.append(title, copy); wrap.append(intro);
   const ranked = rankThreads(inbound as InboundLite[], replyLog.sent, Date.now(), 20, completedThreadIds());
   if (ranked.total) renderThreadsPanel(wrap, { topLevel: true });
@@ -5319,6 +5362,9 @@ export function renderDock() {
     l.onclick = () => {
       dockOpen = true;
       if (dockPlayOpen) resetPlay(); // always open onto the posts list, never a stale playground
+      // Core loop: people who showed up for you come first. Open on their waiting replies and
+      // mentions when any are untended; the cold feed is the fallback, not the landing page.
+      if (dockView === "replies" && rankThreads(inbound as InboundLite[], replyLog.sent, Date.now(), 20, completedThreadIds()).untended > 0) dockView = "comments";
       if (goobiWelcomeBack) { goobiWelcomeBack = false; goobiReact("cheer", "Missed you!", "glad you're back", 4000); }
       touchGoobi();
       // refreshOwnStats owns the single from:<handle> fetch; run it FIRST so the daily learn
@@ -5329,9 +5375,11 @@ export function renderDock() {
     };
     const gh = document.createElement("span"); gh.className = "lgoobi"; l.append(gh); // Goobi IS the launcher icon
     const txt = document.createElement("span"); txt.className = "ltext";
-    const l1 = document.createElement("span"); l1.className = "ll1"; l1.textContent = n ? `${n} reply ${n === 1 ? "spot" : "spots"}` : "Goobi";
+    const waiting = rankThreads(inbound as InboundLite[], replyLog.sent, Date.now(), 20, completedThreadIds()).untended;
+    const l1 = document.createElement("span"); l1.className = "ll1";
+    l1.textContent = waiting ? `${waiting} ${waiting === 1 ? "person" : "people"} showed up` : n ? `${n} reply ${n === 1 ? "spot" : "spots"}` : "Goobi";
     txt.append(l1);
-    const summary = n ? catSummary() : sub;
+    const summary = waiting ? "Reply to them first" : n ? catSummary() : sub;
     if (summary) { const l2 = document.createElement("span"); l2.className = "ll2"; l2.textContent = summary; txt.append(l2); }
     l.append(txt);
     if (n) { const avs = launcherAvatars(); if (avs) l.append(avs); } // overlapping faces of who to reply to
@@ -5364,7 +5412,7 @@ export function renderDock() {
   const startToday = new Date(now); startToday.setHours(0, 0, 0, 0);
   const verifiedToday = replyVerificationSummary(replyLog.sent, startToday.getTime(), now);
   const title = document.createElement("div"); title.className = "dtitle";
-  title.textContent = dockView === "replies" ? `${n} reply ${n === 1 ? "spot" : "spots"}` : dockView === "comments" ? "Comments to reply to" : dockView === "ideas" ? "Post ideas" : "Target accounts";
+  title.textContent = dockView === "replies" ? `${n} reply ${n === 1 ? "spot" : "spots"}` : dockView === "comments" ? "People who showed up for you" : dockView === "ideas" ? "Post ideas" : "Target accounts";
   const sub = document.createElement("div"); sub.className = "dsub";
   const cnt = document.createElement("span");
   cnt.textContent = today > 0
@@ -5447,7 +5495,7 @@ export function renderDock() {
     return b;
   };
   const secondaryView = dockView !== "replies" && dockView !== "comments";
-  modes.append(mkMode("replies", secondaryView ? "← Replies" : "Replies", n), mkMode("comments", "Comments", commentQueue.untended));
+  modes.append(mkMode("replies", secondaryView ? "← Replies" : "Replies", n), mkMode("comments", "Showed up", commentQueue.untended));
   if (secondaryView) {
     const labels: Partial<Record<DockView, string>> = { ideas: "Post ideas", targets: "Target accounts" };
     modes.append(mkMode(dockView, labels[dockView] || "More tools"));

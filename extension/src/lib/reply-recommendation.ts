@@ -48,6 +48,20 @@ export interface ReplyRecommendationInput {
   lastAuthorReplyAt?: number;
   /** DOM-confirmed "Replying to @me": this author commented on one of the user's posts. */
   isReplyToOwnPost?: boolean;
+  /** Who shows up for the user: this author's recency-weighted replies/mentions to the user
+   *  (supporters.ts `nSup`) and when they last did. Omitted when the pod guard fires. */
+  supporter?: SupporterInput;
+}
+
+export interface SupporterInput { weight: number; lastAt: number; mutual?: boolean }
+
+const SHOWED_UP_RECENT_MS = 72 * 60 * 60_000;
+/** Strength of "they show up for you": 0 none, ~0.5 once recently, 0.78 a regular, 0.9 mutual. */
+function supporterEvidence(s: SupporterInput | undefined): number {
+  if (!s || s.weight <= 0) return 0;
+  if (s.mutual) return 0.9;
+  if (s.weight >= 3) return 0.78;
+  return s.weight >= 1 ? 0.6 : 0.5;
 }
 
 export interface AuthorRepeatWarning {
@@ -112,6 +126,8 @@ export function responseLikelihood(input: ReplyRecommendationInput): number {
     // Beta(1,3) prior avoids crowning one lucky reply; three+ measured backs can become strong.
     return clamp(((h.backs + 1) / (h.replies + 4)) * 1.45);
   }
+  // Someone who keeps replying to you is likely to answer you back.
+  if ((input.supporter?.weight ?? 0) > 0) return 0.62;
   if (input.authorFollowers && input.authorFollowing != null) {
     const ratio = input.authorFollowing / Math.max(input.authorFollowers, 1);
     if (ratio >= 0.5) return 0.72;
@@ -124,9 +140,11 @@ export function responseLikelihood(input: ReplyRecommendationInput): number {
 
 function relationshipEvidence(input: ReplyRecommendationInput): number {
   if (input.connection?.established) return 1;
-  if ((input.connection?.completed ?? 0) > 0) return 0.68;
+  const showedUp = supporterEvidence(input.supporter);
+  if ((input.connection?.completed ?? 0) > 0) return Math.max(0.68, showedUp);
   const h = input.history;
-  if (h && h.replies >= 3 && h.backs >= 2) return 0.78;
+  if (h && h.replies >= 3 && h.backs >= 2) return Math.max(0.78, showedUp);
+  if (showedUp) return showedUp;
   if ((input.peerTier ?? 0) === 2) return 0.62;
   if ((input.peerTier ?? 0) === 1) return 0.44;
   return 0.2;
@@ -170,7 +188,8 @@ export function recommendReply(input: ReplyRecommendationInput, now: number): Re
 
   const discovery = clamp(fit * (0.42 * fresh + 0.3 * room + 0.28 * reach) * diversity);
   const relationship = clamp((fit * (0.34 * freshForRelationship + 0.36 * relation + 0.2 * response + 0.1 * room)
-    + (input.connection?.established ? 0.07 : 0)) * diversity);
+    + (input.connection?.established ? 0.07 : 0)
+    + (supporterEvidence(input.supporter) > 0 && now - input.supporter!.lastAt < SHOWED_UP_RECENT_MS ? 0.06 : 0)) * diversity);
   const community = clamp((fit * (0.34 * fresh + 0.24 * reach + 0.24 * peer + 0.18 * response)
     + (input.peerTier === 2 ? 0.04 : 0)) * diversity);
 
@@ -197,6 +216,7 @@ export function recommendReply(input: ReplyRecommendationInput, now: number): Re
   if (lane === "continue") {
     if (input.connection?.established) reasons.push(`Proven two-way connection (${input.connection.completed} exchanges)`);
     else if ((input.history?.backs ?? 0) >= 2) reasons.push(`Engaged you back ${input.history!.backs} times`);
+    else if (supporterEvidence(input.supporter) > 0) reasons.push(input.supporter!.mutual ? "Mutual: you show up for each other" : "They keep showing up for you");
     else reasons.push("Stronger relationship opportunity");
   }
   if (lane === "community") reasons.push(input.peerTier === 2 ? "Relevant peer in your space" : "Plausibly two-way peer");

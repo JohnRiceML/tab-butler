@@ -67,6 +67,18 @@ const repeatOwnPostComment = m.recommendReply({ ...base, modelFit: 0.62, authorH
 ok(repeatOwnPostComment.authorRepeat && repeatOwnPostComment.priority > repliedTwoHoursAgo.priority, "a recent same-author reply stays visible but does not bury a direct inbound comment");
 ok(repeatOwnPostComment.cautions[0].includes("direct comments stay important"), "repeat-author caution accurately explains the warm-conversation exception");
 
+// Who shows up for you: supporters outrank an equivalent stranger, mutuals most, and the reason says why.
+const stranger = m.recommendReply({ ...base, authorFollowers: 4_000 }, NOW);
+const onceRecent = m.recommendReply({ ...base, authorFollowers: 4_000, supporter: { weight: 1, lastAt: NOW - 3_600_000 } }, NOW);
+const regular = m.recommendReply({ ...base, authorFollowers: 4_000, supporter: { weight: 4, lastAt: NOW - 10 * 86_400_000 } }, NOW);
+const mutual = m.recommendReply({ ...base, authorFollowers: 4_000, supporter: { weight: 4, lastAt: NOW - 3_600_000, mutual: true } }, NOW);
+ok(onceRecent.relationship > stranger.relationship, "someone who replied to you recently lifts the relationship score");
+ok(regular.relationship > stranger.relationship, "a regular supporter lifts the relationship score");
+ok(mutual.relationship > regular.relationship, "a recent mutual outranks a regular supporter");
+ok(mutual.priority >= stranger.priority, "a mutual never ranks below an equivalent stranger");
+ok(mutual.lane !== "continue" || mutual.reasons[0].startsWith("Mutual"), "the mutual reason explains the lift");
+ok(m.recommendReply({ ...base, authorFollowers: 4_000, supporter: { weight: 0, lastAt: NOW } }, NOW).relationship === stranger.relationship, "zero supporter weight changes nothing");
+
 ok(m.threadRoom(undefined) < m.threadRoom(2), "unknown competition is neutral-ish rather than best");
 ok(m.reachableAudience(undefined, 500, 10) > 0 && m.reachableAudience(undefined, 500, 10) < 1, "unknown audience stays usable but cannot look ideal");
 

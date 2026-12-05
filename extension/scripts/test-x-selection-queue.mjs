@@ -19,7 +19,7 @@ for (const dockSort of ["best", "reach", "recent", "easy"]) {
   const context = {
     module: { exports: {} }, Date, dockFilter: "", dockSort, assessXContribution,
     opps: new Map([["good", good], ["inflated", { ...good, id: "inflated", score: 1, risk: "hostile" }], ["pin", { ...good, id: "pin", score: 1, anchor: "invented detail", manual: true }]]),
-    currentFreshOpeningScore: () => 0, bestFreshOpening: () => undefined,
+    currentFreshOpeningScore: () => 0, bestFreshOpening: () => undefined, supporterSignals: () => ({}),
     rankScore: (o) => assessXContribution(o).eligible ? o.score : 0,
     recommendationFor: (o) => ({ discovery: assessXContribution(o).eligible ? o.score : 0 }), easyScore: (o) => assessXContribution(o).eligible ? o.score : 0,
   };

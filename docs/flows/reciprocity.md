@@ -2,6 +2,13 @@
 
 > A device-local relationship map of the accounts that reply to or mention you, ranked by support, labeled mutual/fan, and guarded against becoming a like-for-like pod.
 
+> **Now feeds ranking (Dec 2026).** `supporterSignals` in `x-copilot.ts` passes each author's
+> recency-weighted replies/mentions (and mutual status) into `recommendReply` as `supporter`.
+> A recent or regular supporter lifts relationship evidence (0.5–0.78, mutual 0.9), adds a small
+> boost when they showed up in the last 72h, and reads "They keep showing up for you". The
+> boost is switched off while `reciprocalConcentration` (the pod guard) fires, and a cold Fresh
+> Reach opening is no longer pinned above a supporter or a reply to your post.
+
 **Surface:** Ambient on x.com — a collapsible "Who shows up for you" section inside the content-script dock (`renderSupportersPanel`, rendered right after the sibling "Who you show up with" panel in `renderDock`). The underlying data is harvested only while you browse `x.com/notifications` (and `/notifications/mentions`). No popup surface.
 
 ## What it does for the user

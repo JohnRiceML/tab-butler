@@ -29,6 +29,7 @@ module.exports = { scan, flush, addManual, rescan, resetFeedScores, seen, opps, 
 
 function fixture() {
   const rows = [], requests = [], timers = new Map(), notices = [], paints = [];
+  const inboundKeys = new Set(), inboundPushed = [];
   let nextTimer = 0, scheduledScan = false, account = "me";
   const context = {
     module: { exports: {} }, console, Date,
@@ -42,6 +43,8 @@ function fixture() {
     engagement: (row) => row.stats || {}, snapStats: (row) => row.stats || {},
     avatarUrl: () => undefined, displayName: () => undefined, isVerified: () => false,
     contextOK: () => true, teardown: () => {}, refreshGoobi: () => {}, touchGoobi: () => {}, renderDock: () => {},
+    inboundKeys, pushInbound: (rec) => { inboundPushed.push(rec); inboundKeys.add(rec.key); },
+    foldRelationshipMemory: () => {}, schedulePersistInbound: () => {}, postedAtMs: () => undefined, authorReach: new Map(),
     clearPostOverlay: (row) => { row.overlay = undefined; },
     badge: (row) => { row.overlay = "surfaced"; paints.push(row.id); },
     addButton: (row) => { row.overlay = "passed"; paints.push(row.id); },

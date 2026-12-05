@@ -1,4 +1,10 @@
-# Comments — tend your threads
+# Showed up — tend your threads
+
+> **Core loop (Dec 2026).** This queue is Goobi's home screen: the dock opens on it whenever
+> anything is waiting, the collapsed pill reads "N people showed up", and each row has
+> **Draft reply** (drafts in place when their post is on the page, otherwise opens the post).
+> Replies to your posts that Goobi sees in the feed or a thread join the queue too, so it no
+> longer depends only on visiting notifications. The tab is labelled **Showed up**.
 
 The action queue for the single highest-value move Goobi didn't used to cover: **answering the people who replied to you**, while their thread is still alive.
 
