@@ -1,11 +1,22 @@
+import { dockStyles } from "./x-dock-styles";
+import { draftStyles } from "./x-draft-styles";
+import { mountReplyTyping } from "./x-reply-typing";
+import {
+  captureFreshRadarTweets, findHeavyHitters, heavyHitters, heavyLoading, heavyTried, markFreshRadarTried, mergeHeavyHitterEntry,
+  resetFreshReachRadar, schedulePersistReach, showAllFreshRadar, syncFreshReachShortlistIntoRadar, toggleShowAllFreshRadar,
+} from "./x-fresh-reach";
+import type { ReplyPostTarget, ReplyTypingHandoff } from "../lib/reply-typing-handoff";
 import { CONFIG } from "../lib/config";
+import { rememberOverlayView } from "../lib/overlay-view";
+import { overlayFrame, loadOverlaySizes, isOverlayResizing, resetOverlayLayout, disposeOverlayFrames } from "../lib/overlay-size";
+import { opportunityPresentation, replyPriorityTone, replyConversationLabel } from "../lib/opportunity-presentation";
 import { REPLY_ANGLES, REPLY_STYLES, type ReplyStyleId } from "../lib/prompts";
 import { parseTimelineTweets, parseUser, pickDiscoveryTweets, pickOwnPostsWithStats, nicheSearchQuery, freshReachExplorationQueries, nicheTopics, type OwnPost, type TwttrTweet } from "../lib/twttr";
 import { computeMomentum, dailyShape } from "../lib/momentum";
 import { activityCells, chain, pickCallout } from "../lib/activity";
 import { profileCheck, analyzeBio, type ProfileState } from "../lib/profile-check";
-import { aggregateAccounts, rankAccounts, concentration, cadenceTrend, foldOwnDelta, matchOutcomes, accountTrend, learnFeatures, accountRankMultipliers, fillAuthorReplied, isConfirmedReply, replyVerificationSummary, mergeReplyOutcomes, GLOBAL_THIN, type PostMetrics, type DailyDelta, type FetchedReply } from "../lib/learn-stats";
-import { aggregateSupporters, rankSupporters, fuseMutual, cadence as supCadence, reciprocalConcentration, GLOBAL_THIN as SUP_GLOBAL_THIN, type EngagedRecord, type EngagedKind, type Rel } from "../lib/supporters";
+import { aggregateAccounts, rankAccounts, concentration, cadenceTrend, foldOwnDelta, matchOutcomes, accountTrend, learnFeatures, accountRankMultipliers, fillAuthorReplied, replyVerificationSummary, mergeReplyOutcomes, GLOBAL_THIN, type PostMetrics, type DailyDelta, type FetchedReply } from "../lib/learn-stats";
+import { aggregateSupporters, inboundFromSearch, rankSupporters, fuseMutual, cadence as supCadence, reciprocalConcentration, GLOBAL_THIN as SUP_GLOBAL_THIN, type EngagedRecord, type EngagedKind, type Rel } from "../lib/supporters";
 import { ideaTokens, jaccard, TOO_SIMILAR, INPUT_DEDUP, COPY_LEAK, copyLeak, isEnglish, isBait, looksLikeRT, classifyShape, scoreWinner, percentile, bandFor, isBreakout, calibrateRates, setRateTable, shapePerformance, type Band, type Shape } from "../lib/idea-quality";
 import { reconcileIdeaPublications, type IdeaPublication } from "../lib/idea-outcomes";
 import { nextShipSlots, reminderState, formatSlot, reminderToastLine } from "../lib/schedule";
@@ -19,14 +30,13 @@ import { mountGoobi, type GoobiMood, type GoobiHandle } from "../lib/goobi";
 import { builderTier } from "../lib/community";
 import { freshOpportunityMetricStore, observeMany, momentumFor, applyMomentum, adjustedTargetTime, mergeOpportunityMetricStores, pruneStore as pruneOpportunityMetrics, type OpportunityMetricStore } from "../lib/opportunity-momentum";
 import { connectionEvidence, foldCompletedExchanges, freshRelationshipMemory, mergeRelationshipMemory, pruneRelationshipMemory, type RelationshipMemoryStore } from "../lib/relationship-memory";
-import { recommendReply, repeatAuthorWarning, replyFreshness, type ReplyRecommendation } from "../lib/reply-recommendation";
+import { recommendReply, repeatAuthorWarning, replyFreshness, type ReplyRecommendation, type SupporterInput } from "../lib/reply-recommendation";
 import { FRESH_REACH_ACCOUNT_CHECKS, FRESH_REACH_ACCOUNT_CONCURRENCY, FRESH_REACH_CONTENT_CANDIDATES, FRESH_REACH_MAX_AGE_MS, FRESH_REACH_TOP_LENSES, FRESH_REACH_WATCHLIST_MAX, decayFreshReachEvidence, decayFreshReachMetric, freshReachAbsoluteDistribution, freshReachCandidate, freshReachContentEligible, freshReachCounterTotal, freshReachOpeningBand, freshReachOpeningScore, freshReachPostSignals, freshReachShortlist, incrementFreshReachCounter, isMassiveFreshReachAccount, mergeFreshReachCounters, pickFreshReachAccounts, pickFreshReachCandidates, pickFreshReachContentCandidates, recordFreshReachOpening, strongestFreshReachEvidence, type FreshReachAccount, type FreshReachCounterComponents, type FreshReachOpportunityKind, type FreshReachShortlistAccount } from "../lib/fresh-reach";
-import type { ReplyPostTarget } from "../lib/reply-handoff";
-import { GROWTH_STRATEGIES, GROWTH_WINDOW_DAYS, activeGrowthExperiment, captureGrowthSnapshot, evaluateGrowthExperiment, finishGrowthExperiment, freshGrowthStore, growthStrategy, mergeGrowthStores, recommendedGrowthStrategy, seedFollowerSnapshot, settleGrowthExperiments, startGrowthExperiment, summarizeGrowthWindow, type GrowthExperiment, type GrowthStore, type GrowthStrategyId, type TaggedGrowthAction } from "../lib/growth-loop";
-import { DM_INTENT_LABEL, DM_STAGE_LABEL, addDmCandidate, appendDmContext, canDraftDm, canMarkDmSend, canMoveDmReady, dmPacingStatus, dueFollowUps, findDmDuplicate, followUpCount, freshDmStore, markDmReplied, markDmSent, mergeDmStores, pruneDmStore, rankDmSuggestions, redactDmTouch, removeDmCandidate, removeDmContext, sortDmCandidates, updateDmCandidate, type DmCandidate, type DmContextKind, type DmIntent, type DmPhase, type DmStore, type DmSuggestionInput } from "../lib/dm-workspace";
-import { candidateDmSignal, deriveDmMetrics, rankDmNextActions } from "../lib/dm-intelligence";
 import { DEFAULT_DAILY_GOALS, dailyGoalPercent, normalizeDailyGoals, type DailyGoals } from "../lib/daily-goals";
 import type { Message, ProductItem } from "../lib/types";
+import { assessXContribution } from "../lib/x-contribution";
+import { hasCompleteXScores } from "../lib/x-score-contract";
+import { canUseXBroker, X_PAYLOAD_LIMITS } from "../lib/x-policy";
 
 /**
  * Goobi — X (Twitter) reply copilot. Runs only on x.com/twitter.com.
@@ -40,14 +50,15 @@ import type { Message, ProductItem } from "../lib/types";
 const ACCENT = "#d69a5c";
 const INK = "#1a1206";
 const DONE = "#3aa564", DONE_INK = "#06210f"; // green "✓ commented" call-out on posts you've replied to
-const THRESHOLD = 0.6;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 const MAX_SCORE_CALLS = 40; // per page-session cost/ToS guard
 const BATCH = 12;
 
 let scoreCalls = 0;
 let enabled = true;
 let paused = false; // temporary "take a break" — halts scanning/surfacing/API until resumed
-let selfHandle = "";
+export let selfHandle = "";
 let noKeyNotified = false;
 let scanCapNotified = false; // surface the per-session scan cap once, instead of silently stopping
 
@@ -62,13 +73,12 @@ let learnLoopOn = false;  // close-the-loop kill switch: MEASURED outcomes influ
 let debugOn = false;      // dev-only: exposes window.__goobiExport() for backtesting. No product effect.
 
 /** Twttr (X-data API) enrichment, all read-only + best-effort. */
-let xNiche = "";              // the niche query "Find spots" searches X for
+export let xNiche = "";              // the niche query "Find spots" searches X for
 let premiumTier = "";         // "", "free", "premium", "premium+" — an honest covariate, never a score input
 let dailyGoals: DailyGoals = DEFAULT_DAILY_GOALS;
 let profileState: ProfileState | undefined; // own-profile harvest (pinned id + bio length), $0
-let myFollowers = 0;          // the user's own follower count, for the reach sweet-spot
+export let myFollowers = 0;          // the user's own follower count, for the reach sweet-spot
 let twttrUnconfigured = false; // once the SW reports no key/host, stop trying until settings change
-let growthStore: GrowthStore = freshGrowthStore(""); // account-level strategy experiments + outcome windows
 
 /** product host -> favicon data URL ("" = known no-favicon). Resolved by the SW
  *  from Chrome's built-in `_favicon` cache (no network, no CORS) and inlined as a
@@ -146,7 +156,7 @@ interface FreshReachEvidence {
   distributionScore: number;
   openingScore?: number;
 }
-interface HeavyHitterEntry {
+export interface HeavyHitterEntry {
   followers: number; engRate: number; n: number; at?: number;
   distributionScore?: number; distributionObservedAt?: number;
   viewRate?: number; viewRateObservedAt?: number;
@@ -159,7 +169,7 @@ interface HeavyHitterEntry {
   shortlisted?: boolean; replyViewOutcomes?: number; replyViewScore?: number; bestReplyViews?: number; shortlistAt?: number;
   source?: "top" | "latest";
 }
-interface HeavyHitterStore { ownerHandle?: string; niche?: string; entries?: Record<string, HeavyHitterEntry>; }
+export interface HeavyHitterStore { ownerHandle?: string; niche?: string; entries?: Record<string, HeavyHitterEntry>; }
 interface FreshReachWatchEntry {
   handle: string; followers: number; addedAt: number;
   lastCheckedAt?: number; checks?: number; strongOpenings?: number; openingPostIds?: string[];
@@ -167,7 +177,7 @@ interface FreshReachWatchEntry {
 interface FreshReachWatchStore { ownerHandle: string; entries: FreshReachWatchEntry[]; }
 
 /** status id -> last result. Authoritative dedup + instant re-badge on remount. */
-const seen = new Map<string, { score: number; reason: string; category?: string; products?: ProductItem[]; anchor?: string; replyMove?: ReplyMove; replyBrief?: string; risk?: ReplyRisk; isReplyToOwnPost?: boolean }>();
+const seen = new Map<string, { score: number; reason: string; category?: string; products?: ProductItem[]; anchor?: string; replyMove?: ReplyMove; replyBrief?: string; risk?: ReplyRisk; isReplyToOwnPost?: boolean; inputKey?: string }>();
 
 /** Collected reply-worthy posts, surfaced in the always-on dock. */
 interface Opp { id: string; author: string; text: string; score: number; reason: string; context?: string; postedAt?: number; likes?: number; replies?: number; views?: number; reposts?: number; quotes?: number; avatar?: string; category?: string; products?: ProductItem[]; name?: string; followers?: number; source?: "feed" | "search" | "target" | "fresh-reach"; freshReach?: FreshReachEvidence; anchor?: string; replyMove?: ReplyMove; replyBrief?: string; risk?: ReplyRisk; verified?: boolean; manual?: boolean; isReplyToOwnPost?: boolean; }
@@ -188,8 +198,32 @@ const queue: Queued[] = [];
 /** Posts sent to Claude and awaiting a score — guards against re-queueing the
  *  same post during the request window (e.g. a Rescan mid-flight). */
 const inFlight = new Set<string>();
+let scoreGeneration = 0;
+let flushBusy = false;
+let scoreRetryAt = 0;
+let scanErrorNotified = false;
+const scoreFailures = new Map<string, { inputKey: string; attempts: number }>();
 
-function getLocal(key: string): Promise<unknown> {
+/** Auto scanning and manual Add must read exactly the same bounded content. */
+function readFeedPost(el: HTMLElement): Omit<Queued, "el"> | null {
+  const info = statusInfo(el);
+  const text = outerText(el).slice(0, 400);
+  if (!info || !text) return null;
+  return { ...info, text, context: quotedText(el)?.slice(0, 320), isReplyToOwnPost: isReplyToOwnPost(el) };
+}
+
+function feedInputKey(post: Omit<Queued, "el">): string {
+  return JSON.stringify([post.id, post.author.toLowerCase(), post.text, post.context || "", post.isReplyToOwnPost]);
+}
+
+/** Unmounted snapshots remain valid; a recycled or expanded live row does not. */
+function feedPostMatches(post: Queued): boolean {
+  if (!post.el.isConnected) return true;
+  const live = readFeedPost(post.el);
+  return !!live && feedInputKey(live) === feedInputKey(post);
+}
+
+export function getLocal(key: string): Promise<unknown> {
   return new Promise((res) => {
     try { chrome.storage.local.get(key, (o) => res(chrome.runtime.lastError ? undefined : o[key])); }
     catch { res(undefined); } // context died mid-call
@@ -198,11 +232,11 @@ function getLocal(key: string): Promise<unknown> {
 /** chrome.storage.local.set THROWS SYNCHRONOUSLY once the context is invalidated — before
  *  it returns a promise — so a trailing `.catch()` never attaches and the error escapes.
  *  Gate on the live context + wrap, so every persist is best-effort and never uncaught. */
-function safeSet(obj: Record<string, unknown>): void {
+export function safeSet(obj: Record<string, unknown>): void {
   if (invalidated || !contextOK()) return;
   try { void chrome.storage.local.set(obj).catch(() => { /* best-effort */ }); } catch { /* context died mid-call */ }
 }
-function send<T>(msg: unknown): Promise<T | undefined> {
+export function send<T>(msg: unknown): Promise<T | undefined> {
   return new Promise((res) => {
     try {
       chrome.runtime.sendMessage(msg, (r) => res(chrome.runtime.lastError ? undefined : (r as T)));
@@ -225,6 +259,7 @@ function contextOK(): boolean { try { return !!chrome.runtime?.id; } catch { ret
 function teardown(): void {
   if (invalidated) return;
   invalidated = true;
+  disposeOverlayFrames();
   try { bodyObs?.disconnect(); } catch { /* ignore */ }
   if (urlPoll) clearInterval(urlPoll);
   if (remindPoll) clearInterval(remindPoll);
@@ -277,7 +312,7 @@ function isPromoted(el: HTMLElement): boolean {
     return t === "Promoted" || t === "Ad";
   });
 }
-function getSelf(): string {
+export function getSelf(): string {
   const a = document.querySelector<HTMLAnchorElement>('[data-testid="AppTabBar_Profile_Link"]');
   return (a?.getAttribute("href") || "").replace(/^\//, "").toLowerCase();
 }
@@ -493,23 +528,32 @@ function scan() {
   // and Find spots doesn't route through here at all. The pace chip/momentum strip show why.
   if (currentReplyPace().level === "easeoff" && Date.now() > manualScanUntil) return;
   if (scoreCalls >= MAX_SCORE_CALLS) {
-    if (!scanCapNotified) { scanCapNotified = true; toast("Scanned a lot this session — hit ⟳ Rescan in the dock to keep finding spots."); }
+    if (!scanCapNotified) { scanCapNotified = true; toast("Scanned a lot this session — use Scan this page in the dock to keep finding spots."); }
     return;
   }
   if (!selfHandle) selfHandle = getSelf();
   document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]').forEach((el) => {
-    const info = statusInfo(el);
+    const info = readFeedPost(el);
     if (!info) return;
+    // A reply to your post seen anywhere (feed, thread) is someone showing up for you: queue it
+    // with the notifications harvest so the Showed up list doesn't depend on visiting /notifications.
+    if (info.isReplyToOwnPost && !inboundKeys.has(info.id)) {
+      pushInbound({ at: postedAtMs(el) ?? Date.now(), handle: info.author, kind: "reply", postId: info.id, avatar: avatarUrl(el), name: displayName(el), text: outerText(el).slice(0, 240) || undefined, key: info.id, followers: authorReach.get(info.author.toLowerCase())?.followers });
+      foldRelationshipMemory(); schedulePersistInbound();
+    }
     if (inFlight.has(info.id)) return; // sent to Claude, awaiting its score
-    const cached = seen.get(info.id);
+    const inputKey = feedInputKey(info);
+    let cached = seen.get(info.id);
+    // X paints text, quoted context and reply context in separate updates. A score
+    // of an earlier partial read must not permanently decide the completed post.
+    if (cached && ((cached.inputKey && cached.inputKey !== inputKey) ||
+        (!cached.isReplyToOwnPost && info.isReplyToOwnPost))) {
+      seen.delete(info.id);
+      cached = undefined;
+      clearPostOverlay(el);
+    }
     if (cached) {
       const o = opps.get(info.id);
-      // X sometimes paints the lightweight reply-context row after the tweet text. Upgrade a
-      // cached item as soon as that evidence appears so virtualization cannot freeze a cold read.
-      if (!cached.isReplyToOwnPost && isReplyToOwnPost(el)) {
-        cached.isReplyToOwnPost = true;
-        if (o) o.isReplyToOwnPost = true;
-      }
       if (commentedIds.has(info.id)) badge(el, cached.reason, cached.category, o ? effectiveScore(o) : cached.score); // replied → green badge, not in the dock
       else if (o) {
         // Surfaced — refresh counts from the LIVE node X just re-rendered, so pileup/buried and the
@@ -527,35 +571,44 @@ function scan() {
       else addButton(el); // scored but didn't make the cut → offer a manual "+ Add"
       return;
     }
-    if (el.dataset.tbx === "q") return; // this node already queued
+    if (queue.some((post) => post.id === info.id)) return;
     if (isPromoted(el)) return;
     if (selfHandle && info.author.toLowerCase() === selfHandle) return;
-    const text = outerText(el);
-    if (!text) return; // media-only / not painted yet — re-evaluated next pass
-    el.dataset.tbx = "q";
-    queue.push({
-      id: info.id,
-      author: info.author,
-      text: text.slice(0, 400),
-      context: quotedText(el)?.slice(0, 320),
-      el,
-      isReplyToOwnPost: isReplyToOwnPost(el),
-    });
+    const failure = scoreFailures.get(info.id);
+    if (failure?.inputKey === inputKey && failure.attempts >= 2) return;
+    queue.push({ ...info, el });
   });
   scheduleFlush();
 }
 
 let flushTimer: number | undefined;
 function scheduleFlush() {
-  if (flushTimer) clearTimeout(flushTimer);
-  flushTimer = setTimeout(flush, 900) as unknown as number;
+  // Continuous feed mutations must not keep pushing the scoring timer back.
+  if (flushTimer !== undefined || flushBusy || !queue.length) return;
+  flushTimer = setTimeout(() => { flushTimer = undefined; void flush(); }, Math.max(900, scoreRetryAt - Date.now())) as unknown as number;
 }
 
 async function flush() {
   if (invalidated || !contextOK()) { teardown(); return; }
-  if (!enabled || paused || scoreCalls >= MAX_SCORE_CALLS) return;
-  const batch = queue.splice(0, BATCH).filter((q) => q.el.isConnected && !seen.has(q.id));
-  if (!batch.length) return;
+  if (!enabled || paused || flushBusy || scoreCalls >= MAX_SCORE_CALLS) return;
+  const batch: Queued[] = [];
+  const ids = new Set<string>();
+  while (queue.length && batch.length < BATCH) {
+    const queued = queue.shift()!;
+    if (!queued.el.isConnected) continue;
+    const live = readFeedPost(queued.el);
+    if (!live || live.id !== queued.id || ids.has(live.id) || seen.has(live.id) || inFlight.has(live.id) ||
+        isPromoted(queued.el) || live.author.toLowerCase() === selfHandle) continue;
+    const failure = scoreFailures.get(live.id);
+    if (failure?.inputKey === feedInputKey(live) && failure.attempts >= 2) continue;
+    // Capture after the batching delay, when X has had time to finish painting.
+    batch.push({ ...live, el: queued.el });
+    ids.add(live.id);
+  }
+  if (!batch.length) { requestScan(); return; }
+  flushBusy = true;
+  const generation = scoreGeneration;
+  const account = getSelf();
   scoreCalls++;
   const snap = batch.map((b) => ({ ...snapStats(b.el), avatar: b.el.isConnected ? avatarUrl(b.el) : undefined, name: b.el.isConnected ? displayName(b.el) : undefined, verified: b.el.isConnected ? isVerified(b.el) : undefined }));
   const posts = batch.map((b, i) => ({
@@ -566,58 +619,81 @@ async function flush() {
   }));
   batch.forEach((b) => inFlight.add(b.id));
   refreshGoobi(); // Goobi concentrates while Claude analyzes the batch
-  const resp = await send<{ scores?: ScoredPost[]; error?: string }>({
-    type: "SCORE_POSTS",
-    posts,
-  });
-  batch.forEach((b) => inFlight.delete(b.id));
-  refreshGoobi();
-  if (resp?.error === "no-key") {
-    if (!noKeyNotified) { noKeyNotified = true; toast("Add your Anthropic key in the Goobi panel to enable reply suggestions."); }
-    enabled = false; // stop hammering until reload
-    return;
-  }
-  if (!resp || resp.error) return; // transient error — back off; the cap bounds retries
-  let changed = false;
-  for (const s of resp.scores ?? []) {
-    const b = batch[s.i];
-    if (!b) continue;
-    const reason = (s.reason || "").split(/\s+/).slice(0, 6).join(" ");
-    const category = catId(s.category);
-    // The scorer returns product NAMES (resolved SW-side); map them to objects by
-    // identity so a reorder/edit can't mis-point. Snapshot the objects on the opp.
-    const products = category === "promote" && Array.isArray(s.products)
-      ? s.products.map((n) => xProducts.find((p) => p.name === n)).filter((p): p is ProductItem => !!p).slice(0, 2)
-      : undefined;
-    const stat = snap[s.i] ?? {};
-    seen.set(b.id, { score: s.score, reason, category, products, anchor: s.anchor, replyMove: s.replyMove, replyBrief: s.replyBrief, risk: s.risk, isReplyToOwnPost: b.isReplyToOwnPost || undefined });
-    if (commentedIds.has(b.id)) {
-      // Already replied to it — never surface it in the dock; keep only the green "✓ Commented" badge.
-      if (opps.delete(b.id)) changed = true;
-      if (statusInfo(b.el)?.id === b.id) badge(b.el, reason, category, s.score);
-    } else if (s.score >= (b.isReplyToOwnPost ? 0.4 : THRESHOLD)) {
-      opps.set(b.id, { id: b.id, author: b.author, text: b.text, score: s.score, reason, category, products, anchor: s.anchor, replyMove: s.replyMove, replyBrief: s.replyBrief, risk: s.risk, context: b.context, postedAt: stat.postedAt, likes: stat.likes, replies: stat.replies, views: stat.views, reposts: stat.reposts, avatar: stat.avatar, name: stat.name, verified: stat.verified, source: "feed", isReplyToOwnPost: b.isReplyToOwnPost || undefined });
-      changed = true;
-      if (statusInfo(b.el)?.id === b.id) badge(b.el, reason, category, effectiveScore(opps.get(b.id)!));
-    } else {
-      const ex = opps.get(b.id);
-      if (ex?.manual) {
-        // You pinned this one with "+ Add" — keep it, just refresh its real score/tag.
-        ex.score = s.score; ex.reason = reason; ex.category = category; ex.anchor = s.anchor; ex.replyMove = s.replyMove; ex.replyBrief = s.replyBrief; ex.risk = s.risk;
-        changed = true;
-        if (statusInfo(b.el)?.id === b.id) badge(b.el, reason, category, effectiveScore(ex));
-      } else {
-        // Re-scored below threshold (e.g. after a Rescan): prune the stale spot + badge.
+  try {
+    const resp = await send<{ scores?: ScoredPost[]; error?: string }>({
+      type: "SCORE_POSTS",
+      posts,
+    });
+    if (generation !== scoreGeneration || account !== getSelf() || invalidated || !enabled || paused) return;
+    if (resp?.error === "no-key") {
+      if (!noKeyNotified) { noKeyNotified = true; toast("Add your Anthropic key in the Goobi panel to enable reply suggestions."); }
+      enabled = false; // stop hammering until reload
+      return;
+    }
+    if (!resp || resp.error || !hasCompleteXScores(resp.scores, posts.map((post) => post.i))) {
+      scoreRetryAt = Date.now() + 5_000;
+      for (const b of batch) {
+        const inputKey = feedInputKey(b);
+        const old = scoreFailures.get(b.id);
+        scoreFailures.set(b.id, { inputKey, attempts: (old?.inputKey === inputKey ? old.attempts : 0) + 1 });
+      }
+      if (!scanErrorNotified) {
+        scanErrorNotified = true;
+        toast(resp?.error?.startsWith("jev-")
+          ? `Could not scan: ${friendlyErr(resp.error)}.`
+          : "Some posts couldn't be scored. Goobi will retry once; use Scan this page if needed.");
+      }
+      return;
+    }
+    scoreRetryAt = 0;
+    let changed = false;
+    for (const s of resp.scores ?? []) {
+      const b = batch[s.i];
+      if (!b || !feedPostMatches(b)) continue;
+      const contribution = assessXContribution({ ...s, text: b.text, context: b.context, isReplyToOwnPost: b.isReplyToOwnPost });
+      const reason = contribution.eligible ? (s.reason || "").split(/\s+/).slice(0, 6).join(" ") : contribution.reason;
+      const category = catId(s.category);
+      // The scorer returns product NAMES (resolved SW-side); map them to objects by
+      // identity so a reorder/edit can't mis-point. Snapshot the objects on the opp.
+      const products = category === "promote" && Array.isArray(s.products)
+        ? s.products.map((n) => xProducts.find((p) => p.name === n)).filter((p): p is ProductItem => !!p).slice(0, 2)
+        : undefined;
+      const stat = snap[s.i] ?? {};
+      scoreFailures.delete(b.id);
+      seen.set(b.id, { score: s.score, reason, category, products, anchor: s.anchor, replyMove: s.replyMove, replyBrief: s.replyBrief, risk: s.risk, isReplyToOwnPost: b.isReplyToOwnPost || undefined, inputKey: feedInputKey(b) });
+      if (commentedIds.has(b.id)) {
+        // Already replied to it — never surface it in the dock; keep only the green "✓ Commented" badge.
         if (opps.delete(b.id)) changed = true;
-        if (b.el.isConnected) {
-          clearPostOverlay(b.el);
-          addButton(b.el);
+        if (statusInfo(b.el)?.id === b.id) badge(b.el, reason, category, s.score);
+      } else if (contribution.eligible) {
+        opps.set(b.id, { id: b.id, author: b.author, text: b.text, score: s.score, reason, category, products, anchor: s.anchor, replyMove: s.replyMove, replyBrief: s.replyBrief, risk: s.risk, context: b.context, postedAt: stat.postedAt, likes: stat.likes, replies: stat.replies, views: stat.views, reposts: stat.reposts, avatar: stat.avatar, name: stat.name, verified: stat.verified, source: "feed", isReplyToOwnPost: b.isReplyToOwnPost || undefined, manual: opps.get(b.id)?.manual });
+        changed = true;
+        if (statusInfo(b.el)?.id === b.id) badge(b.el, reason, category, effectiveScore(opps.get(b.id)!));
+      } else {
+        const ex = opps.get(b.id);
+        if (ex?.manual) {
+          // You pinned this one with "+ Add" — keep it, just refresh its real score/tag.
+          Object.assign(ex, { text: b.text, context: b.context, isReplyToOwnPost: b.isReplyToOwnPost, score: s.score, reason, category, products, anchor: s.anchor, replyMove: s.replyMove, replyBrief: s.replyBrief, risk: s.risk });
+          changed = true;
+          if (statusInfo(b.el)?.id === b.id) badge(b.el, reason, category, effectiveScore(ex));
+        } else {
+          // Re-scored below threshold (e.g. after a Rescan): prune the stale spot + badge.
+          if (opps.delete(b.id)) changed = true;
+          if (b.el.isConnected && statusInfo(b.el)?.id === b.id) {
+            clearPostOverlay(b.el);
+            addButton(b.el);
+          }
         }
       }
     }
+    if (changed) renderDock();
+  } finally {
+    batch.forEach((b) => inFlight.delete(b.id));
+    flushBusy = false;
+    refreshGoobi();
+    requestScan();
+    if (queue.length) scheduleFlush();
   }
-  if (changed) renderDock();
-  if (queue.length) scheduleFlush();
 }
 
 /** Manual rescan (dock button). Lifts the per-session cost cap and forgets prior
@@ -627,11 +703,23 @@ async function flush() {
  *  dock goes quiet until resumed. Persisted so it survives navigation + reload. */
 function setPaused(v: boolean): void {
   paused = v;
+  if (v) scoreGeneration++; // discard assessments and target drafts that finish after pausing
   safeSet({ [CONFIG.X_PAUSED_KEY]: v });
-  if (v) { dismissPanel(); if (dockPlayOpen) resetPlay(); } // close any open draft + collapse the playground while paused
+  if (v) { if (pendingManualReply) cancelPendingManualReply(); dismissPanel(); if (dockPlayOpen) resetPlay(); } // close any open draft + collapse the playground while paused
   renderDock();
   if (v) { toast("Paused — the copilot is quiet until you resume."); }
   else { toast("Resumed — finding reply spots again."); rescan(); }
+}
+
+function resetFeedScores(): void {
+  scoreGeneration++;
+  seen.clear();
+  scoreFailures.clear();
+  queue.length = 0;
+  scoreRetryAt = 0;
+  scanErrorNotified = false;
+  if (flushTimer !== undefined) { clearTimeout(flushTimer); flushTimer = undefined; }
+  for (const el of document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]')) clearPostOverlay(el);
 }
 
 function rescan() {
@@ -640,15 +728,19 @@ function rescan() {
   scoreCalls = 0;        // user explicitly asked for more — reset the guard
   scanCapNotified = false;
   manualScanUntil = Date.now() + 2 * 60_000; // an explicit ask overrides the ease-off scan pause for one short window
-  seen.clear();          // re-evaluate the visible feed from scratch
-  queue.length = 0;      // drop anything half-queued
-  for (const el of document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]')) delete el.dataset.tbx;
+  resetFeedScores();     // re-evaluate the visible feed; discard older in-flight results
   toast("Rescanning the page for reply spots…");
   touchGoobi();
   goobiSearchUntil = Date.now() + 2200; // Goobi perks up + looks around
   renderDock();
   setTimeout(() => { if (Date.now() >= goobiSearchUntil) renderDock(); }, 2300); // settle his mood after
   scan();
+}
+
+function clearReplyQueue(): void {
+  opps.clear();
+  toast("Cleared the reply queue.");
+  renderDock();
 }
 
 /* ---------- niche discovery (Twttr search → scored opportunities) ---------- */
@@ -661,7 +753,8 @@ const FRESH_REACH_FAILURE_BACKOFF_MS = 10 * 60_000;
 let freshReachWatchStore: FreshReachWatchStore = { ownerHandle: "", entries: [] };
 let freshReachWatchAdding = false;
 let freshReachWatchMsg = "";
-const normalizeWatchHandle = (value: string): string => value.replace(/^@+/, "").trim().toLowerCase();
+/** Canonical X handle key: no leading @, trimmed, lowercase. */
+export function normalizeWatchHandle(value: string): string { return value.replace(/^@+/, "").trim().toLowerCase(); }
 function normalizeFreshReachWatchStore(value: unknown, ownerHandle: string): FreshReachWatchStore {
   const owner = normalizeWatchHandle(ownerHandle);
   const raw = value && typeof value === "object" ? value as Partial<FreshReachWatchStore> : {};
@@ -734,7 +827,7 @@ function nextFreshReachExploreQuery(niche: string): string {
 }
 
 /** The compact user-specific massive-account keep-list, derived from settled reply views. */
-function currentFreshReachShortlist(): FreshReachShortlistAccount[] {
+export function currentFreshReachShortlist(): FreshReachShortlistAccount[] {
   return freshReachShortlist(replyLog.sent, myFollowers);
 }
 
@@ -757,7 +850,7 @@ function freshReachAccountPool(latest: readonly TwttrTweet[]): FreshReachAccount
   }
   const pool = new Map<string, FreshReachAccount>();
   const merge = (account: FreshReachAccount): void => {
-    const handle = account.handle.replace(/^@+/, "").trim().toLowerCase();
+    const handle = normalizeWatchHandle(account.handle);
     if (!/^[a-z0-9_]{1,15}$/.test(handle) || (selfHandle && handle === selfHandle.toLowerCase())) return;
     const previous = pool.get(handle);
     pool.set(handle, {
@@ -857,7 +950,7 @@ interface FreshReachAuthorHunt {
   providerCalls: number; cacheHits: number; budgetLimited: boolean;
   providerStatus?: number; providerError?: string;
 }
-interface TwttrGetResponse {
+export interface TwttrGetResponse {
   ok?: boolean; status?: number; data?: unknown; error?: string;
   cached?: boolean; network?: boolean; networkAttempts?: number;
   cachedAt?: number; cacheAgeMs?: number;
@@ -885,7 +978,7 @@ async function fetchFreshReachAuthorPosts(accounts: readonly FreshReachAccount[]
     const batch = accounts.slice(i, i + FRESH_REACH_ACCOUNT_CONCURRENCY);
     attempted += batch.length;
     const results = await Promise.all(batch.map(async (account): Promise<FreshReachAuthorResult> => {
-      const handle = account.handle.replace(/^@+/, "").trim().toLowerCase();
+      const handle = normalizeWatchHandle(account.handle);
       const tracked = targetStore.targets.find((target) => target.handle.toLowerCase() === handle);
       const cached = tracked ? targetPosts.get(tracked.handle) : undefined;
       if (cached?.id && tracked?.lastPolledAt && Date.now() - tracked.lastPolledAt < TARGET_POLL_TTL_MS) {
@@ -984,10 +1077,13 @@ async function fetchFreshReachAuthorPosts(accounts: readonly FreshReachAccount[]
 }
 /** Search X (via the Twttr API) for fresh posts in the user's niche, score them
  *  with the same Claude scorer the feed uses, and drop the worthwhile ones into
- *  the dock. These are OFF the current page, so copy-only review opens the exact
+ *  the dock. These are OFF the current page, so the typing guide opens the exact
  *  post without touching its Reply control or composer. */
 async function findSpots(mode: FindSpotsMode = "niche") {
-  if (findingSpots) return;
+  if (findingSpots || paused || invalidated || !contextOK()) return;
+  const generation = scoreGeneration;
+  const account = getSelf();
+  const current = () => generation === scoreGeneration && account === getSelf() && enabled && !paused && !invalidated && contextOK();
   if (!enabled) { toast("Add your Anthropic key in the Goobi panel to score posts."); return; }
   const q = xNiche.trim();
   if (!q) { toast("Set your niche in the Goobi panel so it knows what to search for."); return; }
@@ -1202,18 +1298,20 @@ async function findSpots(mode: FindSpotsMode = "niche") {
       return;
     }
     if (mode === "fresh-reach" && lastFreshReachRun?.id === runId) lastFreshReachRun.contentScored = found.length;
+    if (!current()) return;
     const posts = found.map((t, i) => ({ i, author: t.author, text: t.text.slice(0, 400), context: t.context?.slice(0, 320) }));
     // Bounded 12-row model calls preserve response completeness at the 36-post deep-scan ceiling;
     // one 1,536-token JSON response can truncate before returning every row. Indices stay global.
     const scoreBatches = Array.from({ length: Math.ceil(posts.length / 12) }, (_, i) => posts.slice(i * 12, i * 12 + 12));
     const scoreResponses = await Promise.all(scoreBatches.map((batch) =>
       send<{ scores?: ScoredPost[]; error?: string }>({ type: "SCORE_POSTS", posts: batch })));
+    if (!current()) return;
     if (scoreResponses.some((response) => response?.error === "no-key")) {
       failFreshReachRun(runId, "The data search completed, but an Anthropic key is needed to score the candidate posts.");
       toast("Add your Anthropic key in the Goobi panel to score posts.");
       return;
     }
-    if (scoreResponses.some((response) => !response || response.error)) {
+    if (scoreResponses.some((response, index) => !response || response.error || !hasCompleteXScores(response.scores, scoreBatches[index].map((post) => post.i)))) {
       failFreshReachRun(runId, "The data search completed, but content scoring did not complete. Try again.");
       toast("Couldn't score the posts — try again.");
       return;
@@ -1227,7 +1325,7 @@ async function findSpots(mode: FindSpotsMode = "niche") {
       for (const s of scores) {
         const t = found[s.i];
         const evidence = t ? evidenceById.get(t.id) : undefined;
-        if (!t || !evidence || !freshReachContentEligible(s)
+        if (!t || !evidence || !assessXContribution({ ...s, text: t.text.slice(0, 400), context: t.context?.slice(0, 320) }).eligible || !freshReachContentEligible(s)
           || !freshReachCandidate(t, myFollowers, Date.now(), replyLog.authors[t.author.toLowerCase()])) continue;
         const opening = freshReachOpeningScore({ contentFit: s.score, observedOpportunity: evidence.observedOpportunity, momentum: opportunityMomentum(t.id)?.score });
         const handle = t.author.toLowerCase();
@@ -1249,7 +1347,8 @@ async function findSpots(mode: FindSpotsMode = "niche") {
       seen.set(t.id, { score: s.score, reason, category, products, anchor: s.anchor, replyMove: s.replyMove, replyBrief: s.replyBrief, risk: s.risk });
       const stillEligible = mode !== "fresh-reach"
         || !!freshReachCandidate(t, myFollowers, Date.now(), replyLog.authors[t.author.toLowerCase()]);
-      const contentEligible = mode === "fresh-reach" ? freshReachContentEligible(s) : s.score >= THRESHOLD;
+      const contribution = assessXContribution({ ...s, text: t.text.slice(0, 400), context: t.context?.slice(0, 320) });
+      const contentEligible = contribution.eligible && (mode !== "fresh-reach" || freshReachContentEligible(s));
       if (contentEligible && stillEligible && (mode !== "fresh-reach" || freshChosenIds.has(t.id))) {
         const evidence = evidenceById.get(t.id);
         if (evidence) {
@@ -1408,27 +1507,23 @@ function clearPostOverlay(el: HTMLElement): void {
 
 function postOverlayColor(model: PostOverlayModel): { bg: string; fg: string; border: string } {
   if (model.done) return { bg: DONE, fg: DONE_INK, border: DONE };
-  if (model.kind === "passed") return { bg: "rgba(29,24,18,.94)", fg: "#b6a892", border: "rgba(214,154,92,.38)" };
-  if (model.recommendation?.authorRepeat) return { bg: "#e89a3c", fg: "#211406", border: "#e89a3c" };
-  if (model.recommendation?.lane === "inbound" || model.recommendation?.lane === "continue") return { bg: "#6fcf7f", fg: "#102016", border: "#6fcf7f" };
-  if (model.recommendation?.lane === "community") return { bg: "#5dcaa5", fg: "#0c2119", border: "#5dcaa5" };
-  return { bg: ACCENT, fg: INK, border: ACCENT };
+  if (model.kind === "passed" || (model.opp?.manual && !assessXContribution(model.opp).eligible)) return opportunityPresentation("low");
+  if (model.recommendation?.authorRepeat) return opportunityPresentation("attention");
+  return opportunityPresentation(replyPriorityTone(model.recommendation?.strength));
 }
 
 function shortStrength(rec?: ReplyRecommendation): string {
-  return rec?.strength === "best next" ? "best" : rec?.strength === "good option" ? "good" : "later";
+  return opportunityPresentation(replyPriorityTone(rec?.strength)).label;
 }
 
 function postOverlayLabel(model: PostOverlayModel): string {
   if (model.done) return "✓ Replied";
-  if (model.isReplyToOwnPost) return model.kind === "passed"
-    ? "↩ Your post · passed"
-    : `↩ They replied to your post · ${shortStrength(model.recommendation)}`;
-  if (model.kind === "passed") return "Goobi passed";
+  if (model.opp?.manual && !assessXContribution(model.opp).eligible) return "＋ Your pick";
+  if (model.kind === "passed") return "Not a match";
   if (model.recommendation?.authorRepeat) return `↻ Replied ${model.recommendation.authorRepeat.label} · ${shortStrength(model.recommendation)}`;
   return model.recommendation
-    ? `✦ ${model.recommendation.laneLabel} · ${shortStrength(model.recommendation)}`
-    : `✦ ${catLabel(model.category)}`;
+    ? `${shortStrength(model.recommendation)} · ${replyConversationLabel(model.recommendation.lane)}`
+    : `Review this post · ${catLabel(model.category)}`;
 }
 
 function postOverlayAction(label: string, primary: boolean, run: () => void): HTMLButtonElement {
@@ -1469,7 +1564,7 @@ function renderPostOverlayDetails(el: HTMLElement, host: HTMLElement, model: Pos
   Object.assign(header.style, { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px" });
   const heading = document.createElement("div");
   const title = document.createElement("div");
-  title.textContent = model.done ? "Reply recorded" : model.isReplyToOwnPost ? `They replied to your post · ${model.recommendation?.strength || (model.kind === "passed" ? "passed" : "recommended")}` : model.kind === "passed" ? "Not in your reply queue" : model.recommendation?.authorRepeat ? `Spread your replies · ${model.recommendation.strength}` : `${model.recommendation?.laneLabel || catLabel(model.category)} · ${model.recommendation?.strength || "recommended"}`;
+  title.textContent = postOverlayLabel(model);
   Object.assign(title.style, { color: "#f7efe2", fontSize: "13px", fontWeight: "700", lineHeight: "1.3" });
   const sub = postOverlayText(`@${model.author} · ${catLabel(model.category)}`, "#8c7d68", "11px");
   sub.style.marginTop = "2px"; heading.append(title, sub);
@@ -1497,9 +1592,15 @@ function renderPostOverlayDetails(el: HTMLElement, host: HTMLElement, model: Pos
     }
     const why = document.createElement("div"); why.style.marginTop = "11px";
     const whyLabel = postOverlayText("WHY NOW", "#d69a5c", "10px"); whyLabel.style.fontWeight = "800"; whyLabel.style.letterSpacing = ".7px";
-    const uniqueReasons = [...new Set([model.reason, ...rec.reasons].filter(Boolean))];
+    const contribution = model.opp ? assessXContribution(model.opp) : undefined;
+    const uniqueReasons = contribution && !contribution.eligible ? [contribution.reason] : [...new Set([model.reason, ...rec.reasons].filter(Boolean))];
     const whyText = postOverlayText(uniqueReasons.join(" · ") || "Relevant conversation with room for a useful reply.", "#f3ead9"); whyText.style.marginTop = "3px";
     why.append(whyLabel, whyText); pop.append(why);
+    if (model.opp) {
+      const contribution = assessXContribution(model.opp);
+      const contributionText = contribution.ready ? `Reply direction: ${model.opp.replyBrief} · Grounded in: ${model.opp.anchor}` : `Added by you: ${contribution.reason}.`;
+      const direction = postOverlayText(contributionText, "#f3ead9"); direction.style.marginTop = "8px"; pop.append(direction);
+    }
 
     const signals = document.createElement("div");
     signals.title = "Decision signals, not predicted probabilities.";
@@ -1567,7 +1668,7 @@ function ensurePostOverlay(el: HTMLElement, model: PostOverlayModel): HTMLElemen
     host = document.createElement("div"); host.setAttribute(desired, "1");
     Object.assign(host.style, { position: "absolute", top: "10px", right: "60px", zIndex: "2147483600", fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, sans-serif" } as Partial<CSSStyleDeclaration>);
     const pill = document.createElement("button"); pill.type = "button"; pill.setAttribute("data-tbx-pill", "1"); pill.setAttribute("aria-expanded", "false");
-    Object.assign(pill.style, { borderRadius: "999px", padding: "4px 10px", cursor: "pointer", font: "700 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif", boxShadow: "0 2px 10px rgba(0,0,0,.18)", whiteSpace: "nowrap" } as Partial<CSSStyleDeclaration>);
+    Object.assign(pill.style, { borderRadius: "999px", padding: "4px 10px", cursor: "pointer", font: "700 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif", boxShadow: "0 2px 10px rgba(0,0,0,.18)", whiteSpace: "normal", maxWidth: "calc(100vw - 100px)", lineHeight: "1.4", textAlign: "left" } as Partial<CSSStyleDeclaration>);
     const pop = document.createElement("div"); pop.setAttribute("data-tbx-pop", "1"); pop.hidden = true; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Goobi post recommendation details");
     Object.assign(pop.style, { position: "absolute", top: "calc(100% + 7px)", right: "0", zIndex: "2147483647", width: "292px", maxWidth: "calc(100vw - 32px)", boxSizing: "border-box", padding: "12px", borderRadius: "12px", background: "#1d1812", color: "#f3ead9", border: "1px solid rgba(214,154,92,.24)", boxShadow: "0 14px 38px rgba(0,0,0,.48)", textAlign: "left" } as Partial<CSSStyleDeclaration>);
     pill.addEventListener("click", (e) => {
@@ -1601,7 +1702,7 @@ function paintPostOverlay(el: HTMLElement, model: PostOverlayModel): void {
   if (pill.style.background !== colors.bg) pill.style.background = colors.bg;
   if (pill.style.color !== colors.fg) pill.style.color = colors.fg;
   if (pill.style.border !== `1px solid ${colors.border}`) pill.style.border = `1px solid ${colors.border}`;
-  const opacity = model.kind === "passed" ? "0.72" : "1";
+  const opacity = "1"; // tone communicates priority without reducing text contrast
   if (pill.style.opacity !== opacity) pill.style.opacity = opacity;
   if (model.kind === "surfaced") {
     if (!postOriginalBorders.has(el)) postOriginalBorders.set(el, { left: el.style.borderLeft, topRadius: el.style.borderTopLeftRadius, bottomRadius: el.style.borderBottomLeftRadius });
@@ -1627,104 +1728,69 @@ function addButton(el: HTMLElement) {
   paintPostOverlay(el, { kind: "passed", id: info.id, author: info.author, reason: cached?.reason || "Lower fit for your current priorities", category: cached?.category, score: cached?.score, done: false, isReplyToOwnPost: cached?.isReplyToOwnPost });
 }
 
-/** Pin a post into the dock by hand (from "+ Add"), then score it for real so it
- *  gets a proper tag/angle. Manual opps are never pruned, even if they score low. */
+/** Pin a post without rerolling an unchanged assessment. Only unread/changed
+ * content needs scoring. Manual opps are never pruned, even if they score low. */
 async function addManual(el: HTMLElement) {
-  const info = statusInfo(el);
-  const text = outerText(el);
-  if (!info || !text) { toast("Couldn't read that post."); return; }
+  const info = readFeedPost(el);
+  if (!info) { toast("Couldn't read that post."); return; }
+  if (paused || !enabled || invalidated || !contextOK()) return;
   clearPostOverlay(el);
   if (opps.has(info.id)) { dockOpen = true; renderDock(); toast("That post is already in your list."); return; }
   const stat = snapStats(el);
-  const cached = seen.get(info.id);
-  const ownReply = cached?.isReplyToOwnPost || isReplyToOwnPost(el);
+  const inputKey = feedInputKey(info);
+  const previous = seen.get(info.id);
+  const cached = previous?.inputKey === inputKey ? previous : undefined;
+  const ownReply = info.isReplyToOwnPost;
   const opp: Opp = {
-    id: info.id, author: info.author, text: text.slice(0, 400), manual: true,
+    id: info.id, author: info.author, text: info.text, manual: true,
     score: cached?.score ?? 0.5, reason: cached?.reason || "Added by you", category: cached?.category,
     anchor: cached?.anchor, replyMove: cached?.replyMove, replyBrief: cached?.replyBrief, risk: cached?.risk,
-    context: quotedText(el)?.slice(0, 320), postedAt: stat.postedAt, likes: stat.likes, replies: stat.replies,
+    products: cached?.products, context: info.context, postedAt: stat.postedAt, likes: stat.likes, replies: stat.replies, views: stat.views, reposts: stat.reposts,
     avatar: avatarUrl(el), name: displayName(el), verified: isVerified(el), isReplyToOwnPost: ownReply || undefined,
     source: "feed",
   };
   opps.set(info.id, opp);
-  seen.set(info.id, { score: opp.score, reason: opp.reason, category: opp.category, anchor: opp.anchor, replyMove: opp.replyMove, replyBrief: opp.replyBrief, risk: opp.risk, isReplyToOwnPost: opp.isReplyToOwnPost });
   badge(el, opp.reason, opp.category, effectiveScore(opp));
   dockOpen = true; renderDock();
+  if (cached) { toast("Added to your reply list — keeping Goobi's assessment."); return; }
+  seen.delete(info.id); // an unscored manual pin is not a successful assessment
+  if (inFlight.has(info.id)) { toast("Added to your reply list — the current scan will finish scoring it."); return; }
   toast("Added to your reply list — scoring it…");
-  // Score it for real (one call, bypasses the per-session cap) to fill in the tag/angle.
-  const resp = await send<{ scores?: ScoredPost[]; error?: string }>({ type: "SCORE_POSTS", posts: [{ i: 0, author: info.author, text: opp.text, context: opp.context, meta: ownReply ? "DIRECT COMMENT ON THE USER'S OWN POST" : undefined }] });
-  const s = resp?.scores?.[0];
-  const cur = opps.get(info.id);
-  if (s && cur?.manual) { // keep it pinned; just adopt the real score/tag
-    cur.score = s.score; cur.reason = (s.reason || "").split(/\s+/).slice(0, 6).join(" ") || cur.reason; cur.category = catId(s.category) ?? cur.category;
-    cur.anchor = s.anchor; cur.replyMove = s.replyMove; cur.replyBrief = s.replyBrief; cur.risk = s.risk;
-    seen.set(info.id, { score: cur.score, reason: cur.reason, category: cur.category, anchor: cur.anchor, replyMove: cur.replyMove, replyBrief: cur.replyBrief, risk: cur.risk, isReplyToOwnPost: cur.isReplyToOwnPost });
-    if (statusInfo(el)?.id === info.id) badge(el, cur.reason, cur.category, effectiveScore(cur));
-    renderDock();
+  const generation = scoreGeneration;
+  const account = getSelf();
+  inFlight.add(info.id);
+  try {
+    // No current assessment: score once, bypassing the per-session ambient cap.
+    const resp = await send<{ scores?: ScoredPost[]; error?: string }>({ type: "SCORE_POSTS", posts: [{ i: 0, author: info.author, text: opp.text, context: opp.context, meta: ownReply ? "DIRECT COMMENT ON THE USER'S OWN POST" : undefined }] });
+    if (generation !== scoreGeneration || account !== getSelf() || invalidated || !enabled || paused || !feedPostMatches({ ...info, el })) return;
+    if (resp?.error || !hasCompleteXScores(resp?.scores, [0])) {
+      scoreFailures.set(info.id, { inputKey, attempts: 2 });
+      toast("Added to your reply list, but scoring failed. Use ⟳ Rescan to retry.");
+      return;
+    }
+    const s = resp?.scores?.[0];
+    const cur = opps.get(info.id);
+    if (s && cur?.manual) { // keep it pinned; just adopt the real score/tag
+      cur.score = s.score; cur.reason = (s.reason || "").split(/\s+/).slice(0, 6).join(" ") || cur.reason; cur.category = catId(s.category) ?? cur.category;
+      cur.anchor = s.anchor; cur.replyMove = s.replyMove; cur.replyBrief = s.replyBrief; cur.risk = s.risk;
+      cur.products = cur.category === "promote" && Array.isArray(s.products)
+        ? s.products.map((name) => xProducts.find((product) => product.name === name)).filter((product): product is ProductItem => !!product).slice(0, 2)
+        : undefined;
+      scoreFailures.delete(info.id);
+      seen.set(info.id, { score: cur.score, reason: cur.reason, category: cur.category, products: cur.products, anchor: cur.anchor, replyMove: cur.replyMove, replyBrief: cur.replyBrief, risk: cur.risk, isReplyToOwnPost: cur.isReplyToOwnPost, inputKey });
+      if (statusInfo(el)?.id === info.id) badge(el, cur.reason, cur.category, effectiveScore(cur));
+      renderDock();
+    }
+  } finally {
+    inFlight.delete(info.id);
+    refreshGoobi();
+    requestScan();
   }
 }
 
 /* ---------- draft panel (closed shadow root, CSP-safe) ---------- */
 
-const PANEL_CSS = `
-:host { --g-surface:#1d1812; --g-surface-raised:#282018; --g-text:#f7efe2; --g-muted:#b6a892; --g-accent:${ACCENT}; --g-border:rgba(214,154,92,.24); }
-:focus-visible { outline:2px solid var(--g-accent); outline-offset:2px; }
-.p { width: 340px; max-width: calc(100vw - 36px); background: #1d1812; color: #f3ead9;
-     border: .5px solid rgba(214,154,92,.18); border-radius: 14px; padding: 14px;
-     font: 13px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-     box-shadow: 0 12px 40px rgba(0,0,0,.5); }
-.h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.th { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.pav { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
-.t { font-weight: 600; } .x { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; background:none; border:0; border-radius:8px; color:#b6a892; font-size:14px; cursor:pointer; }
-.x:hover { background:rgba(214,154,92,.1); color:var(--g-text); }
-.ctx { font-size: 12px; color: #b6a892; max-height: 60px; overflow: auto; margin-bottom: 10px;
-       border-left: 2px solid rgba(214,154,92,.25); padding-left: 8px; }
-.repeat-warn { margin:0 0 10px; padding:8px 9px; border-radius:8px; background:rgba(232,154,60,.12); border:1px solid rgba(232,154,60,.34); color:#f0b66f; font-size:11.5px; line-height:1.4; }
-.angles { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.prods { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 10px; }
-.plabel { font-size: 10.5px; color: #8c7d68; text-transform: uppercase; letter-spacing: .3px; }
-.ang { font: inherit; font-size: 11px; font-weight: 500; border-radius: 999px; padding: 4px 10px; cursor: pointer;
-       border: .5px solid rgba(214,154,92,.28); background: #221c15; color: #cbb89c; }
-.ang:hover { background: rgba(214,154,92,.10); }
-.ang.on { background: ${ACCENT}; color: ${INK}; border-color: transparent; font-weight: 600; }
-.reply-style { margin:-2px 0 10px; }
-.spark { width:100%; display:flex; align-items:center; gap:9px; box-sizing:border-box; text-align:left; cursor:pointer;
-         padding:8px 10px; border-radius:10px; border:1px solid rgba(93,202,165,.22); background:rgba(93,202,165,.055); color:#d8c9b2; font:inherit; }
-.spark:hover { border-color:rgba(93,202,165,.45); background:rgba(93,202,165,.09); }
-.spark.on { border-color:rgba(93,202,165,.62); background:rgba(93,202,165,.14); box-shadow:inset 0 0 0 .5px rgba(93,202,165,.18); }
-.spark-mark { width:25px; height:25px; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; border-radius:8px;
-              background:rgba(93,202,165,.13); color:#72d9b5; font-size:13px; }
-.spark.on .spark-mark { background:#5dcaa5; color:#0c2119; }
-.spark-copy { min-width:0; display:flex; flex-direction:column; gap:1px; }
-.spark-copy b { color:#f3ead9; font-size:11.5px; font-weight:650; }
-.spark-copy small { color:#9eae9f; font-size:10.5px; line-height:1.35; }
-.spark-state { margin-left:auto; color:#72d9b5; font-size:10px; font-weight:650; letter-spacing:.25px; text-transform:uppercase; }
-.load { color: #b6a892; font-size: 12.5px; padding: 6px 0; }
-.ta { width: 100%; box-sizing: border-box; background: #221c15; color: #f3ead9;
-      border: .5px solid rgba(214,154,92,.18); border-radius: 9px; padding: 9px; font: inherit; resize: vertical; }
-.row { display: flex; gap: 8px; margin-top: 10px; }
-.b { flex: 1; font: inherit; font-weight: 500; border-radius: 9px; padding: 8px;
-     border: .5px solid rgba(214,154,92,.18); background: #221c15; color: #f3ead9; cursor: pointer; }
-.b.primary { background: ${ACCENT}; color: ${INK}; border-color: transparent; font-weight: 600; }
-.foot { margin-top:9px; font-size:12px; line-height:1.45; color:#b6a892; }
-.manual-state { margin:4px 0 10px; padding:10px; border:1px solid rgba(214,154,92,.24); border-radius:10px; background:#221c15; }
-.manual-state b { display:block; color:#f3ead9; font-size:13px; }
-.manual-state span { display:block; margin-top:4px; color:#b6a892; font-size:12px; line-height:1.45; }
-.manual-draft { width:100%; box-sizing:border-box; margin-top:10px; background:#1a1510; color:#d8c9b2; border:.5px solid rgba(214,154,92,.18); border-radius:9px; padding:8px 9px; font:12px/1.4 inherit; resize:none; }
-.manual-actions { display:flex; gap:8px; margin-top:10px; }
-.manual-actions .b { min-width:0; }
-.steer { width: 100%; box-sizing: border-box; margin-top: 10px; background: #1a1510; color: #f3ead9;
-         border: .5px solid rgba(214,154,92,.28); border-radius: 9px; padding: 8px 10px; font: inherit; font-size: 12px; }
-.steer::placeholder { color: #8c7d68; }
-.steer:focus { outline: none; border-color: ${ACCENT}; }
-@media (max-width: 420px) {
-  .p { width:calc(100vw - 24px); max-width:none; padding:12px; border-radius:12px; box-sizing:border-box; }
-  .row { flex-wrap:wrap; }
-  .b { min-height:38px; }
-}
-@media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation:none !important; transition:none !important; } }
-`;
+const PANEL_CSS = draftStyles(ACCENT, INK);
 
 let panelHost: HTMLElement | null = null;
 let panelRoot: ShadowRoot | null = null;
@@ -1758,6 +1824,9 @@ function dismissPanel(force = false) {
   // Reply completion is intentionally a return-state, not a toast. Keep it on
   // screen until the user explicitly confirms or cancels it.
   if (pendingManualReply && !force) { renderPendingManualReplyCard(); return; }
+  stopReplyTyping();
+  draftRequestSeq++; // closing a panel also retires its pending generation
+  goobiDrafting = false;
   panelHost?.remove(); panelHost = null; panelRoot = null;
   if (panelReturnFocus?.isConnected) panelReturnFocus.focus();
   panelReturnFocus = null;
@@ -1790,8 +1859,6 @@ interface SentRecord {
   source?: Opp["source"];// discovery provenance; lets measured cohorts compare Fresh reach honestly
   lane?: ReplyRecommendation["lane"]; // recommendation policy lane at handoff time
   freshReach?: FreshReachEvidence; // observed opening evidence at selection time (optional for old/non-Fresh records)
-  growthExperimentId?: string; // top-level strategy active when this reply was handed off
-  growthStrategyId?: GrowthStrategyId;
   norm?: string;         // normalized reply text (match + dedup)
   snippet?: string;      // first 80 chars of the reply (match via /user-replies)
   avatar?: string;       // the author's profile picture (so the playground treat wears their face)
@@ -1855,7 +1922,6 @@ function dayKey(ts: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 function repliesToday(): number { return replyLog.daily[dayKey(Date.now())] || 0; }
-const HOUR_MS = 3_600_000;
 const AUTHOR_REPEAT_TTL = 3 * 24 * HOUR_MS; // "replied recently" window for the spread nudge
 const DRAFT_TTL = 24 * HOUR_MS;             // how long a reply counts toward the duplicate guard
 const DRAFT_MAX = 50;
@@ -1891,7 +1957,7 @@ function closeMenu(): void {
 async function followAuthor(el: HTMLElement | null): Promise<"followed" | "already" | "failed" | "paced"> {
   if (!el?.isConnected) return "failed";
   const now = Date.now();
-  followTimes = followTimes.filter((t) => now - t < 3_600_000);
+  followTimes = followTimes.filter((t) => now - t < HOUR_MS);
   // Jitter the floor so consecutive follows aren't a clockwork interval.
   if ((followTimes.length && now - followTimes[followTimes.length - 1] < jitterGap(FOLLOW_MIN_GAP_MS)) || followTimes.length >= FOLLOW_HOUR_CAP) return "paced";
   const caret = Array.from(el.querySelectorAll<HTMLElement>('[data-testid="caret"]')).find((c) => !c.closest('[role="link"]'));
@@ -1913,7 +1979,7 @@ async function followAuthor(el: HTMLElement | null): Promise<"followed" | "alrea
  *  painted). An element with a DIFFERENT extractable id is a different tweet and
  *  is never matched, so we can never act on a same-author lookalike. Off-page
  *  opps (e.g. search-discovered, whose id is not in the DOM) find nothing, so
- *  copy-only review opens the exact post when it is not rendered. Pass no text to
+ *  the typing guide opens the exact post when it is not rendered. Pass no text to
  *  force a strict id-only lookup. */
 function findPost(id: string, text?: string): HTMLElement | null {
   let byText: HTMLElement | null = null;
@@ -1957,15 +2023,24 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 let inserting = false;
 interface PendingManualReply {
   text: string;
+  composedText?: string;
+  ownerHandle: string;
   opp?: Opp;
   angle?: string;
   style?: ReplyStyleId;
   author: string;
   target: ReplyPostTarget;
-  copied: boolean;
   status: "opening" | "ready" | "open-failed";
 }
 let pendingManualReply: PendingManualReply | undefined;
+let replyTyping: ReturnType<typeof mountReplyTyping> | undefined;
+let replyTypingCard: HTMLElement | undefined;
+
+function stopReplyTyping(): void {
+  replyTyping?.dispose();
+  replyTyping = undefined;
+  replyTypingCard = undefined;
+}
 
 function buildReplyTarget(opp?: Opp): ReplyPostTarget | null {
   const postId = opp?.id ?? draftOppId ?? "";
@@ -1976,61 +2051,70 @@ function buildReplyTarget(opp?: Opp): ReplyPostTarget | null {
   };
 }
 
-async function copyReplyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
-  // Clipboard permission can disappear after X's composer timeout. Retain a
-  // synchronous copy path so the fallback still does useful work.
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    Object.assign(ta.style, { position: "fixed", left: "-9999px", top: "0" } as Partial<CSSStyleDeclaration>);
-    document.documentElement.appendChild(ta);
-    ta.select();
-    const copied = document.execCommand("copy");
-    ta.remove();
-    return copied;
-  } catch { return false; }
-}
-
-/** Copy immediately from the user's click, then ask the service worker to open
- *  the exact X status tab. The draft is never stored for or inserted into X. */
-async function copyReplyAndOpenPost(text: string, target: ReplyPostTarget): Promise<{ copied: boolean; opened: boolean }> {
-  const copied = copyReplyText(text);
-  const opened = send<{ ok?: boolean }>({ type: "OPEN_REPLY_POST", postId: target.postId, author: target.author });
-  const [didCopy, result] = await Promise.all([copied, opened]);
-  return { copied: didCopy, opened: result?.ok === true };
-}
-
-async function copyAndOpenPendingReplyPost(): Promise<void> {
+/** Move the guide with the user, so the native composer and game share one tab. */
+async function openPendingReplyPost(): Promise<void> {
   const pending = pendingManualReply;
-  if (!pending) return;
+  if (!pending || pending.status === "opening") return;
   pending.status = "opening";
   renderPendingManualReplyCard();
-  const result = await copyReplyAndOpenPost(pending.text, pending.target);
+  const session: ReplyTypingHandoff = {
+    text: pending.text, target: pending.target, ownerHandle: pending.ownerHandle,
+    angle: pending.angle, style: pending.style,
+    opportunity: pending.opp ? { ...pending.opp } : undefined,
+  };
+  const result = await send<{ ok?: boolean }>({ type: "START_REPLY_TYPING", postId: pending.target.postId, author: pending.target.author, session });
   if (pendingManualReply !== pending) return;
-  pending.copied = result.copied;
-  pending.status = result.opened ? "ready" : "open-failed";
+  pending.status = result?.ok ? "ready" : "open-failed";
   renderPendingManualReplyCard();
-  toast(result.opened
-    ? "Opened the exact X post and copied the draft. Click Reply and paste it yourself."
-    : "X could not be opened. Your draft remains available in Goobi.");
+  if (!result?.ok) toast("The post could not be opened. Your typing guide is still here — try again.");
+}
+
+async function restoreReplyTypingSession(): Promise<void> {
+  if (!enabled || paused || pendingManualReply) return;
+  const result = await send<{ session?: ReplyTypingHandoff }>({ type: "GET_REPLY_TYPING_SESSION" });
+  const session = result?.session;
+  if (!session || pendingManualReply || !enabled || paused || invalidated) return;
+  const owner = normalizeWatchHandle(getSelf() || await myHandle());
+  if (pendingManualReply || !enabled || paused || invalidated) return;
+  // Only the account that started this guide may resume it after navigation.
+  if (!owner || owner !== session.ownerHandle) {
+    void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
+    return;
+  }
+  const opp = session.opportunity as unknown as Opp | undefined;
+  pendingManualReply = {
+    text: session.text, ownerHandle: owner, target: session.target,
+    author: session.target.author, angle: session.angle, style: session.style,
+    opp: opp?.id === session.target.postId ? opp : undefined, status: "ready",
+  };
+  draftOppId = session.target.postId;
+  draftOppAuthor = session.target.author;
+  renderPendingManualReplyCard();
 }
 
 function cancelPendingManualReply(): void {
-  const pending = pendingManualReply;
-  if (!pending) return;
+  if (!pendingManualReply) return;
   pendingManualReply = undefined;
+  void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
   dismissPanel();
-  toast("Reply handoff cancelled — nothing was counted.");
+  toast("Typing challenge closed. Nothing was counted.");
 }
 
 function markPendingManualReplyPosted(): void {
   const pending = pendingManualReply;
   if (!pending) return;
-  // Clear first: even a double click or re-entrant render can record this handoff
-  // only once. The normal record/nudge path owns every tally and safety update.
+  const owner = normalizeWatchHandle(getSelf() || replyLog.ownerHandle || "");
+  if (owner !== pending.ownerHandle) {
+    cancelPendingManualReply();
+    toast("Your X account changed. Start a new reply from this account.");
+    return;
+  }
+  // A completed challenge is not proof of posting. This explicit action owns the tally.
   pendingManualReply = undefined;
-  const warn = recordReplyAndNudge(pending.text, pending.opp, pending.angle, pending.style, pending.author, "manual");
+  void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
+  draftOppId = pending.target.postId;
+  draftOppAuthor = pending.target.author;
+  const warn = recordReplyAndNudge(pending.composedText || pending.text, pending.opp, pending.angle, pending.style, pending.author, "manual");
   if (pending.target.postId) repaintReplyPost(pending.target.postId);
   dismissPanel();
   toast(warn || "Reply marked as posted.");
@@ -2039,37 +2123,40 @@ function markPendingManualReplyPosted(): void {
 function renderPendingManualReplyCard(): void {
   const pending = pendingManualReply;
   if (!pending) return;
+  // Route/ambient refreshes must not restart the challenge or steal native input focus.
+  if (pending.status === "ready" && replyTypingCard?.isConnected && replyTyping) return;
+  stopReplyTyping();
   const root = ensurePanel();
   root.replaceChildren();
   const p = document.createElement("div"); p.className = "p";
   p.setAttribute("role", "dialog"); p.setAttribute("aria-modal", "false"); p.setAttribute("aria-labelledby", "goobi-manual-title");
   const h = document.createElement("div"); h.className = "h";
-  const title = document.createElement("div"); title.className = "t"; title.id = "goobi-manual-title"; title.textContent = "Finish your reply on X";
-  h.append(title);
-  const state = document.createElement("div"); state.className = "manual-state";
-  const status = document.createElement("b");
-  status.textContent = pending.status === "opening"
-    ? "Opening the exact post"
-    : pending.status === "ready"
-      ? "Draft copied · paste it into X yourself"
-      : "The post could not be opened";
-  const help = document.createElement("span");
-  help.textContent = pending.status === "opening"
-    ? "Goobi is only opening the post and copying the draft. It will not click Reply, touch X's composer, like, or post."
-    : pending.copied
-      ? "Click X's Reply button yourself, paste the draft from your clipboard, review it, and post it yourself."
-      : "Clipboard access was unavailable. Copy the draft below, then click X's Reply button and paste it yourself.";
-  const draft = document.createElement("textarea"); draft.className = "manual-draft"; draft.rows = 4; draft.readOnly = true; draft.value = pending.text; draft.setAttribute("aria-label", "Reply draft to copy");
-  state.append(status, help, draft);
+  const title = document.createElement("div"); title.className = "t"; title.id = "goobi-manual-title"; title.textContent = "Type a little. Connect a little.";
+  const close = document.createElement("button"); close.className = "x"; close.textContent = "×"; close.setAttribute("aria-label", "Close typing challenge"); close.onclick = cancelPendingManualReply;
+  h.append(title, close);
+  const context = document.createElement("div"); context.className = "typing-context"; context.textContent = `Reply to @${pending.author.replace(/^@+/, "")}`;
+  p.append(h, context);
+  const game = document.createElement("div"); p.append(game);
+  if (pending.status === "ready") {
+    replyTyping = mountReplyTyping(game, { text: pending.text, postId: pending.target.postId, author: pending.target.author, postText: pending.opp?.text, onText: (text) => {
+      if (pendingManualReply === pending && text.trim()) pending.composedText = text;
+    } });
+    replyTypingCard = p;
+  } else {
+    const state = document.createElement("div"); state.className = "manual-state";
+    const status = document.createElement("b"); status.textContent = pending.status === "opening" ? "Opening your typing challenge…" : "The post could not be opened";
+    const help = document.createElement("span"); help.textContent = "Your guide follows you to the exact post in this tab. Open X’s Reply box there and type at your own pace.";
+    const draft = document.createElement("div"); draft.className = "typing-target"; draft.textContent = pending.text;
+    state.append(status, help, draft); game.append(state);
+  }
   const actions = document.createElement("div"); actions.className = "manual-actions";
-  const open = document.createElement("button"); open.className = "b"; open.textContent = "Reopen exact post ↗"; open.onclick = () => void copyAndOpenPendingReplyPost();
-  const mark = document.createElement("button"); mark.className = "b primary"; mark.textContent = "Mark as posted"; mark.onclick = markPendingManualReplyPosted;
-  const cancel = document.createElement("button"); cancel.className = "b"; cancel.textContent = "Cancel"; cancel.onclick = cancelPendingManualReply;
+  const open = document.createElement("button"); open.className = "b"; open.textContent = "Open exact post ↗"; open.title = "Move this typing guide to the exact post in this tab"; open.disabled = pending.status === "opening"; open.onclick = () => void openPendingReplyPost();
+  const mark = document.createElement("button"); mark.className = "b primary"; mark.textContent = "I posted it"; mark.disabled = pending.status !== "ready"; mark.onclick = markPendingManualReplyPosted;
+  const cancel = document.createElement("button"); cancel.className = "b"; cancel.textContent = "End challenge"; cancel.onclick = cancelPendingManualReply;
   actions.append(open, mark, cancel);
-  const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = "Only Mark as posted updates reply totals, pacing, streaks, and learning.";
-  p.append(h, state, actions, foot);
-  root.append(p);
-  requestAnimationFrame(() => { if (panelRoot === root) open.focus(); });
+  const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = "Make it your own. Review and post on X, then choose “I posted it” to update your reply count.";
+  p.append(actions, foot);
+  root.append(overlayFrame(p, "draft"));
 }
 
 /** Record a confirmed reply in the persisted reputation log and return the single
@@ -2089,7 +2176,6 @@ function bumpDaily(now: number): void {
  *  learnFeatures/aggregateAccounts turn it into per-angle/per-account signal, and (behind
  *  learnLoopOn) accountRankMultipliers + learnedBestAngle feed it back into ranking + drafting. */
 function logSentReply(now: number, text: string, opp?: Opp, angle?: string, draftStyle?: ReplyStyleId, confirmation?: "rapidapi" | "manual"): void {
-  const gx = activeGrowthExperiment(growthStore);
   const recommendation = opp ? recommendationFor(opp, now) : undefined;
   const rec: SentRecord = {
     id: `${now}.${sentSeq++}`,
@@ -2105,8 +2191,6 @@ function logSentReply(now: number, text: string, opp?: Opp, angle?: string, draf
     source: opp?.source,
     lane: recommendation?.lane,
     freshReach: opp?.freshReach ? { ...opp.freshReach, contentFit: opp.score } : undefined,
-    growthExperimentId: gx?.id,
-    growthStrategyId: gx?.strategyId,
     norm: normalizeReply(text) || undefined,
     snippet: text.slice(0, 80),
     avatar: opp?.avatar,
@@ -2164,71 +2248,31 @@ function recordReplyAndNudge(text: string, opp?: Opp, angle?: string, draftStyle
   return pickReplyNudge({ duplicate, repliesThisHour: pace.repliesThisHour, pacePressure: pace.pressure, repeatAuthor: repeat ? displayAuthor : null });
 }
 
-async function startCopyOpenHandoff(text: string, opp?: Opp, angle?: string, style?: ReplyStyleId): Promise<void> {
-  const target = buildReplyTarget(opp);
-  if (!target) {
-    const copied = await copyReplyText(text);
-    toast(copied
-      ? "This opportunity no longer has a valid X post ID. The draft was copied instead."
-      : "This opportunity no longer has a valid X post ID. Copy the draft from Goobi instead.");
-    return;
-  }
-  const pending: PendingManualReply = { text, opp, angle, style, author: opp?.author || draftOppAuthor, target, copied: false, status: "opening" };
-  pendingManualReply = pending;
-  renderPendingManualReplyCard();
-  const result = await copyReplyAndOpenPost(text, target);
-  if (pendingManualReply !== pending) return;
-  pending.copied = result.copied;
-  pending.status = result.opened ? "ready" : "open-failed";
-  renderPendingManualReplyCard();
-  toast(result.opened
-    ? "Opened the exact X post and copied the draft. Click Reply and paste it yourself."
-    : "X could not be opened. Your draft remains available in Goobi.");
-}
-
-/** For a visible feed post, copy the draft and scroll the exact matched article
- *  into view while leaving X's own controls and composer untouched. */
-async function startVisiblePostReview(text: string, postEl: HTMLElement, opp?: Opp, angle?: string, style?: ReplyStyleId): Promise<void> {
-  const target = buildReplyTarget(opp);
-  if (!target) return;
-  highlightReplyTarget(postEl);
-  postEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
-  const copied = await copyReplyText(text);
-  const pending: PendingManualReply = {
-    text,
-    opp,
-    angle,
-    style,
-    author: opp?.author || draftOppAuthor,
-    target,
-    copied,
-    status: "ready",
-  };
-  pendingManualReply = pending;
-  renderPendingManualReplyCard();
-  toast(copied
-    ? "Scrolled to the post and copied the draft. Click X's Reply button and paste it yourself."
-    : "Scrolled to the post. Copy the draft, then click X's Reply button and paste it yourself.");
-}
-
-async function handoffReply(text: string): Promise<void> {
-  if (inserting) return;
-  if (!text.replace(/​/g, "").trim()) { toast("The draft is empty — nothing to copy."); return; }
+/** Start from an editable draft; every character in X is entered by the user. */
+async function handoffReply(text: string, copied = false): Promise<void> {
+  if (inserting || pendingManualReply) return;
+  if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before starting the typing challenge."); return; }
   inserting = true;
   try {
     const opp = draftOppId ? opps.get(draftOppId) : undefined;
-    const angle = lastDraft?.angle;
-    const style = lastDraft?.style;
-    const postEl = draftOppId ? findPost(draftOppId, opp?.source === "feed" ? opp.text : undefined) : null;
-    if (postEl) await startVisiblePostReview(text, postEl, opp, angle, style);
-    else await startCopyOpenHandoff(text, opp, angle, style);
+    const target = buildReplyTarget(opp);
+    if (!target) { toast("This draft no longer has a post to reply to. Choose a reply spot again."); return; }
+    // No saved handle → use the account signed in on X, like the reply log does.
+    const ownerHandle = normalizeWatchHandle(await myHandle()) || normalizeWatchHandle(getSelf());
+    if (!ownerHandle) { toast("Couldn't tell which X account you're on. Set your X handle in Goobi, then try again."); return; }
+    if (getSelf() && normalizeWatchHandle(getSelf()) !== ownerHandle) { toast("Update your X handle in Goobi to match the account you’re using."); return; }
+    if (pendingManualReply || invalidated || !enabled || paused) return;
+    const postEl = findPost(target.postId, opp?.source === "feed" ? opp.text : undefined);
+    pendingManualReply = { text, opp, angle: lastDraft?.angle, style: lastDraft?.style, author: target.author, target, ownerHandle, status: "ready" };
+    if (postEl) {
+      highlightReplyTarget(postEl);
+      postEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+      renderPendingManualReplyCard();
+      toast(copied ? "Draft copied. Open X’s Reply box, paste it, and review before you post." : "Open X’s Reply box and type along with the guide. Take your time.");
+    } else await openPendingReplyPost();
   } finally {
     inserting = false;
   }
-}
-
-function runReplyDraftAction(text: string): Promise<void> {
-  return handoffReply(text);
 }
 
 /** Current navigation truth for the review action. X virtualizes feed rows, so source alone is not
@@ -2293,7 +2337,11 @@ function highlightReplyTarget(postEl: HTMLElement): void {
 }
 
 async function draftFor(req: DraftReq) {
+  if (!enabled || paused || invalidated || !contextOK()) return;
+  const generation = scoreGeneration;
+  const account = getSelf();
   if (pendingManualReply) { renderPendingManualReplyCard(); toast("Finish or cancel the reply waiting for confirmation first."); return; }
+  req = { ...req, text: req.text.slice(0, X_PAYLOAD_LIMITS.text), context: req.context?.slice(0, X_PAYLOAD_LIMITS.context) };
   const { author, text, context, oppId, angle, style, avatar, name, steer, isReplyToOwnPost: reqOwnReply } = req;
   draftOppId = oppId ?? null;
   draftOppAuthor = author;
@@ -2320,6 +2368,8 @@ async function draftFor(req: DraftReq) {
   goobiDrafting = true; refreshGoobi(); // Goobi thinks while Claude writes the reply
   // Ground the drafter in what we already know about this opp (specificity = ranked variable).
   const dOpp = oppId ? opps.get(oppId) : undefined;
+  const contribution = dOpp ? assessXContribution(dOpp) : undefined;
+  const groundedGuidance = contribution?.ready ? dOpp : undefined;
   const ownReply = dOpp?.isReplyToOwnPost || reqOwnReply;
   const authorLine = dOpp ? [
     `@${dOpp.author}`,
@@ -2335,8 +2385,11 @@ async function draftFor(req: DraftReq) {
       ? `Goobi currently classifies this as ${freshReachKindLabel(liveFresh.kind)} from these public observations: ${freshReachMetricFacts(dOpp, liveFresh).join(", ")}. These are product heuristics, not an X ranking guarantee. Write one self contained contribution for surrounding readers, not flattery for the author. Never mention targeting, timing, account size, Premium, a blue check, reach, views, engagement, or impressions in the reply.`
       : "This post was found by Fresh reach but has since left Goobi's strict timing, competition, or audience window. Do not imply urgency or manufacture a reason to reply. Draft only a specific, self contained contribution that remains worthwhile for surrounding readers."
     : undefined;
-  const resp = await send<{ reply?: string; error?: string }>({ type: "DRAFT_REPLY", author, text, context, angle, style, product, steer, reason: dOpp?.reason, category: dOpp?.category, anchor: dOpp?.anchor, replyBrief: dOpp?.replyBrief, authorLine, threadLine, opportunityLine });
-  if (requestSeq !== draftRequestSeq) return; // a newer angle/style/steer choice owns the panel
+  const resp = await send<{ reply?: string; error?: string }>({ type: "DRAFT_REPLY", author, text, context, angle, style, product: product?.slice(0, X_PAYLOAD_LIMITS.product), steer: steer?.slice(0, X_PAYLOAD_LIMITS.steer), reason: groundedGuidance?.reason?.slice(0, X_PAYLOAD_LIMITS.reason), category: groundedGuidance?.category, anchor: groundedGuidance?.anchor, replyBrief: groundedGuidance?.replyBrief, authorLine, threadLine, opportunityLine });
+  if (requestSeq !== draftRequestSeq) return; // a newer choice or dismissal owns the panel
+  if (generation !== scoreGeneration || account !== getSelf() || invalidated || !contextOK() || !enabled || paused || panelRoot !== root) {
+    goobiDrafting = false; refreshGoobi(); return;
+  }
   goobiDrafting = false; refreshGoobi();
   if (resp?.error === "no-key") paintPanel(root, author, text, { note: "Add your Anthropic key in the Goobi panel to draft replies.", ...ui });
   else if (!resp || resp.error) paintPanel(root, author, text, { note: resp?.error ? `Couldn't draft: ${friendlyErr(resp.error)}` : "Couldn't draft — the background didn't respond. Try again.", ...ui });
@@ -2449,36 +2502,45 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
     const draftOpp = draftOppId ? opps.get(draftOppId) : undefined;
     const opensPostPage = replyReviewNeedsPage(draftOppId, draftOpp);
     const insert = document.createElement("button"); insert.className = "b primary"; insert.textContent = opensPostPage
-      ? "Copy & open exact post ↗"
-      : "Copy & scroll to post";
+      ? "Open post & start typing ↗"
+      : "Start typing challenge";
     insert.title = opensPostPage
-      ? "Copy this draft and open the exact X post. Goobi will not click Reply or fill the composer."
-      : "Copy this draft and scroll the exact feed post into view. Goobi will not click Reply or fill the composer.";
+      ? "Open the exact post in this tab and type your reply with a live guide."
+      : "Scroll to this post and type your reply in X with a live guide.";
     insert.style.width = "100%"; insert.style.marginTop = "10px"; insert.style.boxSizing = "border-box";
-    insert.onclick = () => void runReplyDraftAction(ta.value);
+    insert.onclick = () => void handoffReply(ta.value);
+    // Copy-and-paste path: copy inside the click (clipboard needs the gesture), then the same
+    // scroll/highlight handoff as the typing guide. The user pastes into X's Reply box themselves.
+    const copyGo = document.createElement("button"); copyGo.className = "b"; copyGo.textContent = opensPostPage ? "Copy & open post ↗" : "Copy & go to post";
+    copyGo.title = "Copy the draft, then jump to the post so you can paste it into X's Reply box yourself.";
+    copyGo.style.width = "100%"; copyGo.style.marginTop = "6px"; copyGo.style.boxSizing = "border-box";
+    copyGo.onclick = () => {
+      const text = ta.value;
+      if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before copying it."); return; }
+      void navigator.clipboard.writeText(text).then(
+        () => handoffReply(text, true),
+        () => { toast("Couldn't copy automatically. Select the draft and copy it yourself."); return handoffReply(text); },
+      );
+    };
     // Steering: type how to nudge the reply, then Regenerate (or Enter) re-drafts with it.
-    const steer = document.createElement("input"); steer.className = "steer"; steer.type = "text";
+    const steer = document.createElement("input"); steer.className = "steer"; steer.type = "text"; steer.maxLength = X_PAYLOAD_LIMITS.steer;
     steer.placeholder = opts.style === "community-spark" ? "Steer the spark — drier, warmer, sharper…" : "Steer it — e.g. punchier, ask a question, less formal…";
     steer.value = opts.steer ?? "";
     const row = document.createElement("div"); row.className = "row";
-    const copy = document.createElement("button"); copy.className = "b"; copy.textContent = "Copy";
-    copy.onclick = async () => { try { await navigator.clipboard.writeText(ta.value); copy.textContent = "Copied ✓"; setTimeout(() => (copy.textContent = "Copy"), 1500); } catch { /* ignore */ } };
     const regen = document.createElement("button"); regen.className = "b"; regen.textContent = "↻ Regenerate";
     regen.title = "Re-draft — applies the steer above if you've typed one";
     regen.onclick = () => { if (lastDraft) void draftFor({ ...lastDraft, steer: steer.value.trim() || undefined }); };
     steer.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); regen.click(); } };
-    row.append(copy, regen);
-    const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = opensPostPage
-      ? "Goobi only copies the draft and opens the post. You click Reply, paste, review, and post manually."
-      : "Goobi copies the draft and scrolls to the post. You click X's Reply button, paste, review, and post manually.";
-    p.append(ta, insert, steer, row, foot);
+    row.append(regen);
+    const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = "Edit the draft until it sounds like you. Then type it into X with Goobi’s guide.";
+    p.append(ta, insert, copyGo, steer, row, foot);
     requestAnimationFrame(() => { if (panelRoot === root) ta.focus(); });
   }
-  root.appendChild(p);
+  root.appendChild(overlayFrame(p, "draft"));
   if (opts.loading || opts.note) requestAnimationFrame(() => { if (panelRoot === root) x.focus(); });
 }
 
-function toast(msg: string) {
+export function toast(msg: string) {
   const host = document.createElement("div");
   Object.assign(host.style, { position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: "2147483647", pointerEvents: "none" } as Partial<CSSStyleDeclaration>);
   const root = host.attachShadow({ mode: "closed" });
@@ -2493,601 +2555,7 @@ function toast(msg: string) {
 
 /* ---------- opportunities dock (always-on, ranked top posts) ---------- */
 
-const DOCK_CSS = `
-/* Warm studio utility: a quiet workbench, with play reserved for Goobi. */
-:host {
-  --g-bg:#14110d; --g-surface:#1d1812; --g-raised:#221c15; --g-hover:#2c241d;
-  --g-text:#f3ead9; --g-muted:#b6a892; --g-subtle:#a89a82;
-  --g-accent:#d69a5c; --g-accent-hover:#e7b277; --g-focus:#e89a3c;
-  --g-success:#6fcf7f; --g-warning:#e89a3c; --g-danger:#d6604a;
-  --g-border:rgba(214,154,92,.24);
-}
-/* Keyboard a11y: one consistent, always-visible focus ring across every interactive element
-   (some inputs set outline:none for aesthetics — :focus-visible restores keyboard visibility). */
-:focus-visible { outline:2px solid var(--g-focus); outline-offset:2px; border-radius:4px; }
-/* Vestibular a11y: honor the OS-level reduced-motion preference for all CSS motion. */
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
-.l { display:flex; align-items:center; gap:9px; background:#1d1812; color:#f3ead9; border:1px solid rgba(214,154,92,.3); border-radius:14px;
-     cursor:pointer; text-align:left; font:600 12px -apple-system,system-ui,sans-serif; padding:7px 14px 7px 9px;
-     box-shadow:0 8px 28px rgba(0,0,0,.45); }
-.l:hover { border-color:rgba(214,154,92,.55); }
-.lgoobi { display:inline-flex; flex:0 0 auto; }
-.ltext { display:flex; flex-direction:column; line-height:1.25; min-width:0; }
-.ll1 { font-weight:600; color:#f3ead9; }
-.ll2 { font-size:10.5px; font-weight:500; color:#96876f; margin-top:1px; } /* #96876f: 5.03:1 on the pill bg — the old #8c7d68 was 4.40:1, under AA */
-.lavs { display:inline-flex; align-items:center; margin-left:10px; flex:0 0 auto; }
-.lav { width:22px; height:22px; border-radius:50%; object-fit:cover; border:1.5px solid #1d1812; box-sizing:border-box; background:#221c15; }
-.lav + .lav { margin-left:-9px; }
-.lavinit { display:inline-flex; align-items:center; justify-content:center; font:700 9px -apple-system,system-ui,sans-serif; color:#fff; }
-.lmore { display:inline-flex; align-items:center; justify-content:center; font:700 9px -apple-system,system-ui,sans-serif; color:#cbb89c; background:#2a2118; }
-.lctl { display:inline-flex; align-items:center; gap:4px; margin-left:9px; flex:0 0 auto; }
-.lbtn { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; border-radius:50%;
-        background:#2a2118; color:#cbb89c; border:.5px solid rgba(214,154,92,.25); cursor:pointer; font:600 10px -apple-system,system-ui,sans-serif; padding:0; }
-.lbtn:hover { border-color:rgba(214,154,92,.55); color:#f3ead9; }
-.lbtn:disabled { opacity:.45; cursor:default; }
-.d { width:min(452px, calc(100vw - 24px)); max-width:calc(100vw - 24px); max-height:calc(100vh - 24px); display:flex; flex-direction:column; position:relative;
-     background:#14110d; color:#f3ead9; border:1px solid rgba(214,154,92,.18); border-radius:16px;
-     font:13px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif; box-shadow:0 16px 48px rgba(0,0,0,.55); }
-.d.wide { width:min(680px, calc(100vw - 24px)); max-height:calc(100vh - 24px); } /* the Post-ideas writing surface gets more room */
-.d.wide .idea-ta { font-size:15px; }
-.d.wide .dl { padding-bottom:18px; }
-.dh { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:56px; box-sizing:border-box; padding:9px 14px 7px; flex:0 0 auto; }
-.dtitle { font-weight:650; font-size:14px; letter-spacing:-.1px; }
-.dsub { font-weight:400; font-size:12px; color:var(--g-subtle); margin-top:3px; }
-.pace { font-weight:500; white-space:nowrap; cursor:default; }
-.mom { padding:7px 14px; max-height:92px; overflow:auto; box-sizing:border-box; background:rgba(214,154,92,.035); border-bottom:1px solid rgba(214,154,92,.1); flex:0 0 auto; }
-.mom-sum { cursor:pointer; -webkit-user-select:none; user-select:none; }
-.mom-bar { width:100%; height:5px; border-radius:5px; background:rgba(214,154,92,.12); overflow:hidden; } /* full-width progress bar */
-.mom-meta { display:flex; align-items:center; gap:8px; margin-top:5px; } /* state label + facts + caret, below the bar */
-.mom-fill { height:100%; border-radius:5px; transition:width .6s ease, background .3s; }
-.mom-label { font:600 11px -apple-system,system-ui,sans-serif; white-space:nowrap; }
-.mom-bits { display:flex; align-items:center; gap:5px; font-size:10.5px; color:#8c7d68; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1 1 auto; }
-.mom-car { flex:0 0 auto; color:#8c7d68; font-size:10px; }
-.mom-coach { font-size:11px; color:#b6a892; margin-top:5px; line-height:1.35; }
-.mom-coach.warn { color:#d6604a; font-weight:600; }
-.mom-coach.amber { color:#e89a3c; }
-.mom-detail { margin-top:4px; padding-top:3px; border-top:.5px dashed rgba(214,154,92,.12); }
-.mom-cue { font-size:10.5px; color:#8c7d68; margin-top:6px; line-height:1.35; }
-.insight { border-bottom:.5px solid rgba(214,154,92,.1); }
-.rel-summary { display:flex; align-items:center; gap:8px; width:100%; min-height:34px; box-sizing:border-box; padding:6px 14px; border:0; border-top:1px solid rgba(214,154,92,.1); border-bottom:1px solid rgba(214,154,92,.1); background:transparent; color:var(--g-subtle); cursor:pointer; text-align:left; flex:0 0 auto; }
-.rel-summary:hover { background:rgba(214,154,92,.045); color:var(--g-text); }
-.rel-summary-title { flex:0 0 auto; font:600 11px -apple-system,system-ui,sans-serif; color:var(--g-muted); }
-.rel-summary-facts { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:500 11px -apple-system,system-ui,sans-serif; }
-.rel-summary-caret { flex:0 0 auto; }
-.rel-tabs { display:flex; gap:6px; padding:8px 14px; flex:0 0 auto; }
-.rel-tab { flex:1; display:flex; align-items:center; justify-content:center; gap:5px; padding:7px 6px; border-radius:9px; border:.5px solid rgba(214,154,92,.2); background:none; color:#cbb89c; font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; white-space:nowrap; }
-.rel-tab:hover { color:#f3ead9; }
-.rel-tab.on { background:rgba(214,154,92,.13); border-color:transparent; color:#f3ead9; }
-.rel-badge { min-width:15px; text-align:center; font-size:9px; font-weight:700; padding:1px 5px; border-radius:999px; background:rgba(214,154,92,.22); color:#e6d6ba; }
-.rel-badge.amber { background:#e89a3c; color:#1a1206; }
-.rel-body { border-top:1px solid rgba(214,154,92,.1); flex:0 1 auto; min-height:0; max-height:180px; overflow-y:auto; } /* secondary context must never push the reply queue below the fold */
-.ins-body { padding:2px 14px 12px; }
-.ins-trend { font-size:11px; color:#6fcf7f; margin:2px 0 8px; font-weight:500; }
-.ins-fact { font-size:11px; color:#8c7d68; margin:2px 0 6px; } /* neutral insight line — green means POSITIVE, not "any insight" */
-.ins-learn { font-size:11px; color:#8c7d68; line-height:1.4; padding:4px 0; }
-.ins-row { display:flex; align-items:center; gap:9px; padding:6px 0; }
-.ins-av { width:24px; height:24px; border-radius:50%; flex:0 0 auto; object-fit:cover; background:rgba(214,154,92,.15); }
-.ins-av-l { display:flex; align-items:center; justify-content:center; font:600 11px -apple-system,system-ui,sans-serif; color:#8c7d68; }
-.ins-mid { flex:1; min-width:0; }
-.ins-top { display:flex; align-items:center; gap:6px; }
-.ins-h { font:600 12px -apple-system,system-ui,sans-serif; color:#e6d6ba; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:120px; } /* @handle — readable on dark (was #3a3027, dark-on-dark) */
-.ins-ar { font-size:11px; color:#8c7d68; }
-.ins-badge { font-size:9.5px; color:#6fcf7f; font-weight:600; white-space:nowrap; }
-.ins-thin { font-size:9px; color:#a89a85; opacity:.8; }
-.ins-meta { font-size:10.5px; color:#a89a85; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } /* reply snippet / row meta — lifted from #8c7d68 for legibility */
-.ins-bar { height:4px; border-radius:3px; background:rgba(214,154,92,.12); margin-top:4px; overflow:hidden; }
-.ins-fill { height:100%; border-radius:3px; background:#c9b79a; }
-.ins-pips { font-size:8px; color:#c9a25a; letter-spacing:1px; flex:0 0 auto; }
-.ins-nudge { font-size:10.5px; color:#e89a3c; line-height:1.4; margin-top:8px; padding-top:8px; border-top:.5px solid rgba(214,154,92,.12); }
-.ins-more { font-size:10px; color:#8c7d68; margin-top:8px; }
-.ins-foot { font-size:9.5px; color:#a89a85; line-height:1.45; margin-top:8px; padding-top:8px; border-top:.5px solid rgba(214,154,92,.12); }
-.ins-rel { font-size:9.5px; font-weight:600; white-space:nowrap; }
-.ins-rel-mut { color:#6fcf7f; }
-.ins-rel-fan { color:#c9a25a; }
-.da { display:flex; align-items:center; gap:7px; flex:0 0 auto; }
-.discovery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; padding:0 14px 9px; flex:0 0 auto; }
-.discovery .findb { width:100%; min-width:0; }
-.fresh-receipt { grid-column:1/-1; min-width:0; padding:6px 8px; border-radius:8px; background:rgba(214,154,92,.07); color:#a99a83; font-size:10px; line-height:1.35; }
-.fresh-receipt strong { color:#e0a45c; font-weight:750; }
-.scanb { background:none; border:.5px solid rgba(214,154,92,.32); color:${ACCENT}; border-radius:999px;
-         font:500 12px -apple-system,system-ui,sans-serif; padding:6px 12px; cursor:pointer; white-space:nowrap; }
-.scanb:hover { background:rgba(214,154,92,.10); } .scanb:disabled { opacity:.6; cursor:default; }
-.findb { min-height:34px; padding:7px 12px; border:0; border-radius:9px; background:${ACCENT}; color:${INK}; font:700 11.5px -apple-system,system-ui,sans-serif; cursor:pointer; white-space:nowrap; }
-.findb:hover { filter:brightness(1.06); } .findb:disabled { opacity:.52; cursor:default; }
-.findb.secondary { border:1px solid var(--g-border); background:transparent; color:var(--g-accent-hover); }
-.findb.secondary:hover { background:rgba(214,154,92,.10); filter:none; }
-.foot .findb { margin-top:10px; }
-.iconb { background:none; border:1px solid var(--g-border); color:var(--g-subtle); border-radius:9px;
-         width:34px; height:34px; cursor:pointer; font-size:15px; line-height:1; flex:0 0 auto; }
-.iconb:hover { background:#221c15; }
-.kback { position:absolute; inset:0; z-index:5; }
-.kmenu { position:absolute; top:50px; right:14px; z-index:6; background:#221c15; border:.5px solid rgba(214,154,92,.22);
-         border-radius:11px; padding:5px; display:flex; flex-direction:column; gap:2px; min-width:152px; box-shadow:0 12px 32px rgba(0,0,0,.5); }
-.kitem { background:none; border:0; color:#f3ead9; text-align:left; font:500 12.5px -apple-system,system-ui,sans-serif;
-         padding:8px 10px; border-radius:7px; cursor:pointer; }
-.kitem:hover { background:#2c241d; } .kitem:disabled { opacity:.5; cursor:default; }
-.tabs { display:flex; gap:4px; padding:0 14px 8px; flex:0 0 auto; }
-.reply-tools { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 14px; border-bottom:1px solid rgba(214,154,92,.08); }
-.reply-tools-label { color:var(--g-muted); font-size:12px; font-weight:600; }
-.reply-tools-btn { min-height:32px; padding:5px 10px; border:1px solid var(--g-border); border-radius:8px; background:transparent; color:var(--g-subtle); font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.reply-tools-btn:hover { background:var(--g-raised); color:var(--g-text); }
-.tab { flex:1; min-height:32px; border:1px solid transparent; border-radius:9px; background:none; color:var(--g-subtle);
-       font:600 12px -apple-system,system-ui,sans-serif; padding:7px 4px; cursor:pointer; white-space:nowrap; }
-.tab:hover { color:#cbb89c; } .tab.on { background:rgba(214,154,92,.13); border-color:rgba(214,154,92,.32); color:#e7b277; }
-.modes { display:flex; gap:6px; min-height:42px; box-sizing:border-box; padding:4px 14px 6px; border-top:1px solid rgba(214,154,92,.08); border-bottom:1px solid rgba(214,154,92,.08); flex:0 0 auto; }
-.mode { flex:1; min-height:36px; border:1px solid var(--g-border); border-radius:10px; background:none; color:var(--g-subtle); font:600 12px -apple-system,system-ui,sans-serif; padding:8px 4px; cursor:pointer; }
-.mode:hover { color:#cbb89c; }
-.mode.on { background:${ACCENT}; border-color:transparent; color:${INK}; }
-.mode-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:5px; padding:0 4px; box-sizing:border-box; border-radius:999px; background:rgba(20,17,13,.2); font-size:10px; line-height:1; }
-.day-goals { flex:0 0 auto; padding:10px 14px 11px; border-bottom:1px solid rgba(214,154,92,.08); background:linear-gradient(180deg,rgba(30,24,18,.62),rgba(20,17,13,.38)); }
-.dg-head { display:flex; align-items:center; gap:7px; margin-bottom:8px; }
-.dg-title { color:var(--g-muted); font-size:10px; font-weight:800; letter-spacing:.65px; text-transform:uppercase; }
-.dg-summary { color:var(--g-subtle); font-size:10px; }
-.dg-edit { margin-left:auto; border:0; background:none; color:var(--g-subtle); font:600 10px -apple-system,system-ui,sans-serif; cursor:pointer; padding:2px 3px; }
-.dg-edit:hover { color:var(--g-text); }
-.dg-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
-.dg-item { min-width:0; padding:8px 9px; border:1px solid rgba(214,154,92,.13); border-radius:10px; background:#17130f; color:inherit; cursor:pointer; text-align:left; }
-.dg-item:hover { border-color:rgba(214,154,92,.3); background:#1d1812; }
-.dg-item.done { border-color:rgba(111,207,127,.22); background:rgba(111,207,127,.055); }
-.dg-item.primary { grid-column:1/-1; padding:11px 12px 10px; border-color:rgba(214,154,92,.32); background:linear-gradient(135deg,rgba(214,154,92,.12),#17130f 62%); }
-.dg-top { display:flex; align-items:baseline; justify-content:space-between; gap:5px; }
-.dg-label { min-width:0; color:var(--g-muted); font-size:10.5px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.dg-count { color:var(--g-text); font-size:11px; font-weight:750; white-space:nowrap; }
-.dg-item.primary .dg-label { color:#e7b277; font-size:12px; font-weight:780; }
-.dg-item.primary .dg-count { font-size:14px; }
-.dg-helper { display:block; margin-top:3px; color:var(--g-subtle); font-size:10.5px; line-height:1.3; }
-.dg-item.done .dg-count { color:#7fcf8d; }
-.dg-track { display:block; height:4px; margin-top:7px; border-radius:999px; overflow:hidden; background:#30271e; }
-.dg-item.primary .dg-track { height:7px; margin-top:9px; background:#382c21; }
-.dg-fill { display:block; height:100%; border-radius:999px; background:${ACCENT}; }
-.dg-item.done .dg-fill { background:#6fcf7f; }
-.growth { flex:1 1 auto; min-height:0; overflow:auto; padding:12px 14px 18px; display:flex; flex-direction:column; gap:10px; }
-.gx-hero,.gx-card { border:1px solid var(--g-border); border-radius:13px; background:var(--g-surface); padding:13px; }
-.gx-hero { background:linear-gradient(145deg,rgba(214,154,92,.13),rgba(34,28,21,.76)); border-color:rgba(214,154,92,.3); }
-.gx-kicker { color:${ACCENT}; font-size:10px; font-weight:750; letter-spacing:.08em; text-transform:uppercase; }
-.gx-title { color:var(--g-text); font-size:16px; font-weight:720; line-height:1.25; margin-top:3px; }
-.gx-copy { color:var(--g-muted); font-size:12px; line-height:1.45; margin-top:5px; }
-.gx-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin-top:11px; }
-.gx-metric { border:1px solid rgba(214,154,92,.14); border-radius:9px; background:rgba(20,17,13,.45); padding:8px; min-width:0; }
-.gx-metric b { display:block; color:var(--g-text); font-size:17px; font-weight:680; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.gx-metric span { display:block; color:var(--g-subtle); font-size:10px; margin-top:1px; }
-.gx-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
-.gx-head h3 { margin:0; color:var(--g-text); font-size:13.5px; }
-.gx-day { flex:none; color:var(--g-subtle); font-size:10.5px; }
-.gx-hyp { color:#cbb89c; font-size:12px; line-height:1.45; margin-top:6px; }
-.gx-play { display:grid; gap:6px; margin-top:10px; }
-.gx-play div { color:var(--g-muted); font-size:11.5px; line-height:1.4; padding-left:14px; position:relative; }
-.gx-play div:before { content:'◆'; position:absolute; left:0; color:${ACCENT}; font-size:8px; top:3px; }
-.gx-read { margin-top:10px; border-top:1px solid rgba(214,154,92,.12); padding-top:9px; }
-.gx-read b { color:var(--g-text); font-size:12px; }
-.gx-read div { color:var(--g-muted); font-size:11px; margin-top:3px; }
-.gx-actions { display:flex; gap:7px; align-items:center; margin-top:11px; }
-.gx-select { flex:1; min-width:0; background:#1a1510; color:var(--g-text); border:1px solid var(--g-border); border-radius:9px; padding:8px 9px; font:600 11.5px -apple-system,system-ui,sans-serif; }
-.gx-btn { border:0; border-radius:9px; background:${ACCENT}; color:${INK}; font:700 11.5px -apple-system,system-ui,sans-serif; padding:9px 12px; cursor:pointer; white-space:nowrap; }
-.gx-btn.secondary { border:1px solid var(--g-border); background:none; color:var(--g-muted); }
-.gx-btn:disabled { opacity:.46; cursor:default; }
-.gx-find { color:var(--g-muted); font-size:11.5px; line-height:1.45; margin-top:7px; }
-.gx-find.good { color:#7fcf8d; } .gx-find.act { color:#dca26a; }
-.gx-history { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
-.gx-hrow { color:var(--g-muted); font-size:11px; padding-top:7px; border-top:1px solid rgba(214,154,92,.09); }
-.gx-hmain { display:flex; justify-content:space-between; gap:8px; }
-.gx-hmeta { color:var(--g-subtle); font-size:10px; line-height:1.35; margin-top:3px; }
-.gx-hrow b { color:#cbb89c; font-weight:600; }
-.comments { flex:1 1 auto; min-height:0; overflow:hidden; display:flex; flex-direction:column; }
-.comments-intro { margin:12px 14px 8px; padding:12px 13px; border:1px solid rgba(111,207,127,.22); border-radius:12px; background:linear-gradient(145deg,rgba(111,207,127,.08),rgba(34,28,21,.55)); flex:0 0 auto; }
-.comments-title { color:var(--g-text); font-size:14px; font-weight:700; }
-.comments-copy { color:var(--g-muted); font-size:11.5px; line-height:1.45; margin-top:4px; }
-.comments .rel-body { flex:1 1 auto; max-height:none; border-top:0; border-bottom:0; overflow-y:auto; }
-.comments .ins-body { padding-top:2px; }
-.comments-empty { margin:6px 14px 14px; padding:18px 14px; border:1px dashed var(--g-border); border-radius:11px; color:var(--g-muted); font-size:12px; line-height:1.5; text-align:center; }
-.comments-empty .gx-btn { margin-top:11px; }
-.ideas { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
-.idea-compose { margin:2px 14px 12px; padding:14px; border:1px solid rgba(214,154,92,.3); border-radius:13px; background:linear-gradient(145deg,rgba(214,154,92,.11),rgba(34,28,21,.72)); flex:0 0 auto; }
-.idea-compose-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
-.idea-compose-title { color:var(--g-text); font-size:15px; font-weight:700; letter-spacing:-.1px; }
-.idea-compose-sub { color:var(--g-muted); font-size:11.5px; margin-top:2px; }
-.idea-rough { width:100%; min-height:74px; box-sizing:border-box; margin-top:11px; padding:10px 11px; resize:vertical; border:1px solid var(--g-border); border-radius:10px; background:var(--g-bg); color:var(--g-text); font:13px/1.5 -apple-system,system-ui,sans-serif; }
-.idea-rough::placeholder { color:var(--g-subtle); }
-.idea-rough:focus { border-color:var(--g-focus); outline:none; box-shadow:0 0 0 2px rgba(232,154,60,.16); }
-.idea-compose-actions { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:8px; }
-.idea-rough-count { color:var(--g-subtle); font-size:11px; }
-.idea-polish { min-height:36px; padding:8px 13px; border:0; border-radius:9px; background:var(--g-accent); color:#1a1206; font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.idea-polish:hover { background:var(--g-accent-hover); }
-.idea-polish:disabled { opacity:.5; cursor:default; }
-.idea-compose-error { margin-top:8px; color:#e8a08c; font-size:11.5px; line-height:1.4; }
-.idea-compose-status { margin-top:8px; color:var(--g-accent-hover); font-size:11.5px; line-height:1.4; }
-.idea-seeds { padding:0 14px 10px; max-height:260px; overflow:auto; flex:0 1 auto; }
-.idea-seeds > .idea-section-title { margin:0 0 7px; }
-.ideahead { padding:0 14px 9px; flex:0 0 auto; }
-.idea-section-title { color:var(--g-text); font-size:13px; font-weight:700; }
-.idea-head-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
-.idea-clear { min-height:32px; padding:5px 9px; border:1px solid var(--g-border); border-radius:8px; background:transparent; color:var(--g-subtle); font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.idea-clear:hover { color:var(--g-text); background:var(--g-raised); }
-.idea-clear.armed { border-color:var(--g-danger); background:rgba(214,96,74,.1); color:#e8a08c; }
-.idea-clear:not(:disabled):where(:focus-visible) { border-color:var(--g-danger); }
-.idea-clear:disabled { opacity:.4; cursor:default; }
-.idea-niche-note { margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(214,154,92,.07); color:var(--g-muted); font-size:11px; line-height:1.4; }
-.ideasub { font-size:10.5px; color:#8c7d68; margin-top:6px; line-height:1.4; }
-.idea { position:relative; display:flex; align-items:stretch; background:#1b150f; border:1px solid rgba(214,154,92,.16); border-radius:12px; padding:0; margin-bottom:9px; cursor:pointer; overflow:hidden; transition:background .12s, border-color .12s; }
-.idea:hover { background:#201a12; border-color:rgba(214,154,92,.28); }
-.idea.open { cursor:default; background:#1d1710; border-color:rgba(214,154,92,.34); flex-wrap:wrap; }
-.idea.open .idea-main { display:none; }
-.idea.open .idea-rowact { margin-left:auto; padding:8px 11px 4px; }
-.idea.dimmed { opacity:.5; pointer-events:none; }
-.idea-pip { flex:0 0 4px; align-self:stretch; background:rgba(214,154,92,.18); }
-.idea.kept { border-color:rgba(214,154,92,.42); }
-.idea.remind-due { border-color:rgba(232,154,60,.5); box-shadow:0 0 0 1px rgba(232,154,60,.22); }
-.idea-remind-chip { color:var(--g-warning); font-weight:700; }
-.idea-remind-chip.overdue { color:var(--g-danger); }
-.idea-remind { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:2px; }
-.idea-remind-note { flex-basis:100%; font-size:10px; color:#8c7d68; line-height:1.4; }
-.idea-remind-dt { background:#221c15; border:1px solid rgba(214,154,92,.25); color:#cbb89c; border-radius:8px; font:600 11px -apple-system,system-ui,sans-serif; padding:4px 6px; color-scheme:dark; }
-.idea-main { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; gap:7px; padding:13px 8px 13px 13px; }
-.idea-hook { font:600 13px -apple-system,system-ui,sans-serif; color:#f3ead9; line-height:1.45; white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.idea.open .idea-hook { display:none; }
-.idea-meta { font-size:11px; color:var(--g-subtle); line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.idea-meta b { font-weight:700; }
-.idea-summary { font-size:11px; color:#8c7d68; margin-top:6px; } .idea-summary b { font-weight:700; }
-.idea-improve { border:.5px solid rgba(232,154,60,.4); background:rgba(232,154,60,.14); color:#e89a3c; border-radius:9px; padding:8px 12px; font:600 12px inherit; cursor:pointer; }
-.idea-improve:hover { background:rgba(232,154,60,.22); } .idea-improve:disabled { opacity:.6; cursor:default; }
-.idea.open .idea-meta { display:none; }
-.idea-rowact { flex:0 0 auto; display:flex; align-items:center; padding:0 11px 0 3px; }
-.idea-edit { min-width:48px; min-height:32px; border:1px solid var(--g-border); border-radius:8px; background:transparent; color:var(--g-accent-hover); font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.idea-edit:hover { background:var(--g-raised); color:var(--g-text); }
-.idea-quickopen { border:0; background:none; color:${ACCENT}; font-size:15px; line-height:1; width:30px; height:30px; border-radius:8px; cursor:pointer; }
-.idea-quickopen:hover { background:rgba(214,154,92,.14); }
-.idea.open .idea-quickopen { display:none; }
-.idea-chev { color:#8c7d68; font-size:11px; width:14px; text-align:center; transition:transform .15s; }
-.idea.open .idea-chev { transform:rotate(90deg); }
-.idea-body { flex-basis:100%; order:99; display:none; padding:3px 14px 14px; }
-.idea.open .idea-body { display:block; }
-.idea-draft-label { display:block; margin-bottom:6px; color:var(--g-muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.45px; }
-.idea-ta { width:100%; box-sizing:border-box; margin:0 0 2px; background:var(--g-bg); color:#f3ead9; border:1px solid var(--g-border); border-radius:10px; padding:10px 11px; font:inherit; font-size:14px; line-height:1.55; resize:none; white-space:pre-wrap; min-height:72px; }
-.idea-ta:focus { outline:none; border-color:var(--g-focus); box-shadow:0 0 0 2px rgba(232,154,60,.13); }
-.idea-quality { margin-top:8px; color:var(--g-muted); font-size:11.5px; line-height:1.4; }
-.idea-why-toggle { display:block; width:100%; margin-top:11px; padding:7px 0; border:0; border-top:1px solid rgba(214,154,92,.12); background:transparent; color:var(--g-subtle); text-align:left; font:600 11px -apple-system,system-ui,sans-serif; cursor:pointer; }
-.idea-why-toggle:hover { color:var(--g-text); }
-.idea-details { padding:1px 0 4px; }
-.idea-detail-meta { margin-top:7px; color:var(--g-subtle); font-size:11px; line-height:1.4; }
-.idea-outcome { margin-top:9px; padding:9px 10px; border:1px solid rgba(111,207,127,.2); border-radius:9px; background:rgba(111,207,127,.06); color:#b8c7ad; font-size:11px; line-height:1.45; }
-.idea-outcome a { color:#8bd397; text-decoration:none; font-weight:650; }
-.idea-outcome a:hover { text-decoration:underline; }
-.idea-why { font-size:12px; color:#b6a892; margin-top:10px; line-height:1.5; }
-.idea-src { font-size:11px; color:var(--g-subtle); margin-top:9px; }
-.idea-srctog { display:block; width:100%; padding:4px 0; border:0; background:none; text-align:left; font:inherit; color:inherit; cursor:pointer; }
-.idea-srctog:hover { color:#cbb89c; }
-.idea-quote { margin-top:7px; border-left:2px solid rgba(214,154,92,.3); padding:2px 0 2px 9px; }
-.idea-qtext { font-size:11.5px; color:#b6a892; line-height:1.4; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; white-space:pre-wrap; }
-.idea-qfoot { display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:10.5px; color:#8c7d68; }
-.idea-qlink { color:${ACCENT}; text-decoration:none; }
-.idea-actions { display:flex; gap:7px; align-items:center; flex-wrap:wrap; margin-top:12px; padding-top:11px; border-top:1px solid rgba(214,154,92,.12); }
-.idea-quiet-actions { display:flex; align-items:center; gap:2px; margin-left:auto; }
-.idea-open { border:0; border-radius:9px; padding:8px 14px; font:600 12px inherit; cursor:pointer; background:${ACCENT}; color:${INK}; }
-.idea-open:hover { filter:brightness(1.06); }
-.idea-copy { border:.5px solid rgba(214,154,92,.28); background:none; color:#cbb89c; border-radius:9px; padding:8px 12px; font:600 12px inherit; cursor:pointer; }
-.idea-copy:hover { background:rgba(214,154,92,.1); color:#f3ead9; }
-.idea-pin { border:0; background:none; color:var(--g-subtle); border-radius:8px; padding:6px 8px; cursor:pointer; font-size:11px; }
-.idea-pin + .idea-pin { margin-left:0; }
-.idea-pin.on { background:rgba(214,154,92,.14); border-color:transparent; color:${ACCENT}; }
-.idea-pin:hover { background:var(--g-raised); color:var(--g-text); }
-.idea-delete:hover { color:#e8a08c; }
-.idea-trend { font-size:10.5px; color:#8c7d68; margin-top:6px; }
-.idea-trend b { color:#cbb89c; }
-.idea-streak { font:600 11.5px -apple-system,system-ui,sans-serif; color:#cbb89c; margin:0; }
-.idea-streak b { color:${ACCENT}; }
-.ideagate-t { font-weight:600; font-size:13.5px; color:#cbb89c; }
-.idea.busy .idea-ta { opacity:.5; }
-.idea.shipped { opacity:.85; }
-.idea.shipped .idea-hook { color:#b6a892; }
-.idea-steer { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:10px; }
-.idea-chip { border:1px solid rgba(214,154,92,.25); background:#221c15; color:#cbb89c; border-radius:8px; font:600 11px -apple-system,system-ui,sans-serif; padding:5px 9px; cursor:pointer; }
-.idea-chip:hover { background:rgba(214,154,92,.13); color:#f3ead9; }
-.idea-undo { color:#8c7d68; }
-.idea-steerin { flex:1; min-width:90px; background:#1a1510; color:#f3ead9; border:1px solid rgba(214,154,92,.2); border-radius:8px; padding:6px 9px; font:inherit; font-size:11px; }
-.idea-steerin:focus { outline:none; border-color:${ACCENT}; }
-.idea-steerbusy { font-size:11px; color:#cbb89c; padding:4px 0; }
-.idea-shiptog { font-size:11px; color:#8c7d68; cursor:pointer; padding:6px 2px 10px; }
-.idea-shiptog:hover { color:#cbb89c; }
-.idea-load { display:flex; align-items:center; justify-content:center; height:96px; }
-.idea-loadcap { text-align:center; font-size:11.5px; color:#a89a85; line-height:1.4; padding:2px 18px 10px; }
-.ideahead-top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.idea-gate { text-align:center; padding:24px 16px; margin:2px 0; border:.5px dashed rgba(214,154,92,.24); border-radius:12px; background:#1b150f; }
-.idea-err { text-align:center; padding:20px 18px; margin:4px 0; border-radius:12px; background:rgba(214,96,74,.08); border:.5px solid rgba(214,96,74,.28); }
-.idea-err-t { color:#e8a08c; font:600 12.5px -apple-system,system-ui,sans-serif; margin-bottom:10px; }
-.idea-err .scanb { display:inline-flex; margin:0 auto; }
-.idea-empty { text-align:center; padding:26px 18px; color:#8c7d68; font-size:12.5px; line-height:1.5; }
-.idea-list { padding:0 14px 10px; }
-.idea-list .idea-err { text-align:left; padding:11px 12px; margin:0 0 9px; }
-.idea-list .idea-err-t { margin:0 0 8px; line-height:1.4; }
-.idea-list .idea-empty { margin:0; padding:28px 16px; border:1px dashed rgba(214,154,92,.2); border-radius:12px; color:var(--g-muted); background:rgba(214,154,92,.035); }
-.tg-add { display:flex; gap:6px; margin-top:9px; }
-.tg-add .idea-steerin { flex:1; }
-.tg-card { background:#1b150f; border:.5px solid rgba(214,154,92,.16); border-radius:12px; padding:11px 12px; margin-bottom:7px; }
-.tg-top { display:flex; align-items:center; gap:9px; }
-.tg-x { margin-left:auto; background:none; border:0; color:#8c7d68; font-size:17px; line-height:1; cursor:pointer; padding:2px 4px; flex:0 0 auto; }
-.tg-x:hover { color:#e0a45c; }
-.tg-stand { font-size:11px; margin-top:8px; line-height:1.4; }
-.tg-good { color:#6fcf7f; }
-.tg-muted { color:#8c7d68; }
-.tg-find { margin-top:10px; background:none; border:.5px solid rgba(214,154,92,.3); color:#e7b277; border-radius:9px; padding:7px 12px; font:600 12px inherit; cursor:pointer; }
-.tg-find:hover { background:rgba(214,154,92,.1); } .tg-find:disabled { opacity:.55; cursor:default; }
-.tg-post { margin-top:10px; font-size:13px; color:#cbb89c; line-height:1.45; background:#221c15; border-radius:9px; padding:9px 10px; white-space:pre-wrap; max-height:120px; overflow:auto; }
-.tg-fresh { font-size:10.5px; color:#8c7d68; margin-top:6px; }
-.tg-live { color:#6fcf7f; font-weight:600; }
-.tg-warn { font-size:10.5px; color:#e89a3c; margin-top:7px; line-height:1.4; }
-.tg-foot { font-size:9.5px; color:#a89a85; margin-top:8px; line-height:1.4; }
-.tg-sughead { font:600 11.5px -apple-system,system-ui,sans-serif; color:#cbb89c; margin:2px 0; }
-.tg-sug { display:flex; align-items:center; gap:9px; padding:7px 0; border-bottom:.5px solid rgba(214,154,92,.08); }
-.tg-radar-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 10px; margin:2px 0 3px; border:1px solid rgba(214,154,92,.24); border-radius:11px; background:linear-gradient(135deg,rgba(214,154,92,.1),rgba(27,21,15,.72)); }
-.tg-radar-head > div { min-width:0; }
-.tg-radar-head .tg-foot { margin-top:2px; }
-.tg-radar-row { padding-left:4px; padding-right:4px; }
-.tg-track { padding:5px 10px; font-size:11px; flex:0 0 auto; }
-.tg-hh { margin-top:8px; }
-.dm-from-target { margin-left:7px; color:#bda98d; }
-.dm-head { padding-bottom:12px; }
-.dm-stats { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:10px; }
-.dm-stat,.dm-pace,.dm-warm { display:inline-flex; align-items:center; min-height:24px; box-sizing:border-box; padding:3px 8px; border-radius:999px; border:1px solid rgba(214,154,92,.18); background:#221c15; color:#b6a892; font:650 10.5px -apple-system,system-ui,sans-serif; }
-.dm-stat.hot { border-color:rgba(232,154,60,.42); color:#e7b277; background:rgba(232,154,60,.1); }
-.dm-pace { margin-left:auto; color:#8c7d68; }
-.dm-pace.caution { color:#e89a3c; } .dm-pace.pause { color:#e88c77; }
-.dm-next { display:flex; align-items:center; gap:10px; margin-top:10px; padding:10px 11px; border:1px solid rgba(111,207,127,.24); border-radius:11px; background:linear-gradient(135deg,rgba(111,207,127,.09),rgba(34,28,21,.72)); }
-.dm-next-mark { flex:0 0 auto; color:#79d68a; font:750 9px -apple-system,system-ui,sans-serif; letter-spacing:.65px; }
-.dm-next-copy { flex:1; min-width:0; }
-.dm-next-label { color:#f3ead9; font-size:12px; font-weight:700; }
-.dm-next-why { margin-top:2px; color:#b6a892; font-size:10.5px; line-height:1.35; }
-.dm-next-act { flex:0 0 auto; padding:7px 11px; }
-.dm-outcomes { margin-top:8px; color:#a89a82; font-size:10.5px; line-height:1.4; }
-.dm-outcomes b { color:#cbb89c; }
-.dm-learning { display:block; margin-top:2px; color:#8c7d68; }
-.dm-people-learning { color:#a89a82; }
-.dm-add { display:grid; grid-template-columns:minmax(90px,.55fr) minmax(180px,1.45fr) auto; gap:7px; margin-top:10px; }
-.dm-add .idea-steerin { min-height:34px; box-sizing:border-box; }
-.dm-message { margin-top:7px; color:#e7b277; font-size:11px; }
-.dm-list { padding:0 14px 14px; }
-.dm-suggestions { margin:2px 0 12px; padding:11px 12px; border:1px solid rgba(214,154,92,.15); border-radius:12px; background:rgba(214,154,92,.035); }
-.dm-section-title { color:#f3ead9; font-size:12.5px; font-weight:700; }
-.dm-section-sub { color:#8c7d68; font-size:10.5px; margin:2px 0 6px; }
-.dm-suggestion { display:flex; align-items:center; gap:9px; min-height:42px; border-top:1px solid rgba(214,154,92,.08); }
-.dm-suggestion-main { flex:1; min-width:0; }
-.dm-warm { min-height:21px; padding:2px 7px; }
-.dm-warm.warm { color:#6fcf7f; border-color:rgba(111,207,127,.25); background:rgba(111,207,127,.07); }
-.dm-warm.research { color:#a89a82; }
-.dm-plan { padding:5px 9px; flex:0 0 auto; }
-.dm-empty { border:1px dashed rgba(214,154,92,.2); border-radius:12px; background:rgba(214,154,92,.025); }
-.dm-card { margin:0 0 8px; padding:11px 12px; border:1px solid rgba(214,154,92,.16); border-radius:13px; background:#1b150f; }
-.dm-card.due { border-color:rgba(232,154,60,.38); box-shadow:inset 3px 0 0 rgba(232,154,60,.72); }
-.dm-card-top { display:flex; align-items:center; gap:9px; }
-.dm-ident { flex:1; min-width:0; }
-.dm-stage { flex:0 0 auto; border-radius:999px; padding:3px 8px; background:#221c15; color:#a89a82; font-size:10.5px; font-weight:700; }
-.dm-stage.ready,.dm-stage.active { background:rgba(111,207,127,.08); color:#79d68a; }
-.dm-stage.waiting { background:rgba(232,154,60,.08); color:#e7b277; }
-.dm-stage.won { background:rgba(111,207,127,.14); color:#8bd397; }
-.dm-stage.closed { opacity:.7; }
-.dm-toggle { width:30px; height:30px; border:0; border-radius:8px; background:transparent; color:#8c7d68; cursor:pointer; }
-.dm-toggle:hover { background:#221c15; color:#f3ead9; }
-.dm-evidence { margin-top:8px; color:#b6a892; font-size:11.5px; line-height:1.42; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; white-space:pre-wrap; }
-.dm-card.open .dm-evidence { -webkit-line-clamp:4; }
-.dm-candidate-signal { margin-top:7px; padding:6px 8px; border-radius:8px; background:rgba(111,207,127,.06); color:#8bd397; font-size:10.5px; line-height:1.35; }
-.dm-controls { display:flex; gap:7px; margin-top:11px; }
-.dm-select { flex:0 1 150px; min-width:0; height:34px; box-sizing:border-box; border:1px solid rgba(214,154,92,.22); border-radius:9px; padding:0 9px; background:#221c15; color:#f3ead9; font:600 11.5px -apple-system,system-ui,sans-serif; }
-.dm-product { flex:1 1 220px; }
-.dm-goal { width:100%; box-sizing:border-box; margin-top:8px; padding:9px 10px; resize:vertical; border:1px solid rgba(214,154,92,.2); border-radius:9px; background:#14110d; color:#f3ead9; font:12px/1.45 -apple-system,system-ui,sans-serif; }
-.dm-goal:focus,.dm-select:focus { outline:none; border-color:#e89a3c; box-shadow:0 0 0 2px rgba(232,154,60,.12); }
-.dm-context,.dm-timeline { margin-top:10px; padding:9px 10px; border-radius:10px; background:#221c15; }
-.dm-mini-title { margin-bottom:5px; color:#cbb89c; font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.35px; }
-.dm-context-row { display:flex; align-items:flex-start; gap:8px; padding:5px 0; border-top:1px solid rgba(214,154,92,.08); }
-.dm-context-copy { flex:1; min-width:0; color:#b6a892; font-size:11px; line-height:1.4; white-space:pre-wrap; }
-.dm-remove { flex:0 0 auto; border:0; background:none; color:#8c7d68; cursor:pointer; font-size:16px; }
-.dm-remove:hover { color:#e8a08c; }
-.dm-draft { margin-top:10px; resize:vertical; }
-.dm-warning { margin-top:7px; color:#e89a3c; font-size:11px; line-height:1.4; }
-.dm-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:9px; }
-.dm-actions.compact { margin-top:6px; }
-.dm-secondary { display:flex; align-items:center; flex-wrap:wrap; gap:2px; margin-top:8px; padding-top:7px; border-top:1px solid rgba(214,154,92,.09); }
-.dm-secondary .idea-pin:last-child { margin-left:auto; }
-.dm-capture { margin-top:9px; }
-.dm-touch { display:flex; align-items:flex-start; gap:8px; padding:4px 0; color:#b6a892; font-size:11px; line-height:1.4; border-top:1px solid rgba(214,154,92,.07); white-space:pre-wrap; }
-.dm-touch > span { flex:1; min-width:0; }
-.dm-touch.inbound { color:#c9b99f; }
-.dm-disclosure,.dm-footer { color:#8c7d68; font-size:10.5px; line-height:1.45; }
-.dm-disclosure { margin-top:9px; }
-.dm-footer { padding:12px 4px 2px; text-align:center; }
-.df { margin:0 14px 8px; background:#221c15; border:.5px solid rgba(214,154,92,.18); border-radius:10px;
-      color:#f3ead9; font:inherit; font-size:12.5px; padding:9px 12px; outline:none; flex:0 0 auto; }
-.dl { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; padding:0; } /* basis auto: shows its content, grows into leftover, and shrinks+scrolls (with an open .rel-body) when the dock is full */
-.it { display:flex; flex-direction:column; padding:6px 10px; border-top:.5px solid rgba(214,154,92,.07); }
-.reply-card { border:1px solid transparent; border-radius:13px; background:transparent; transition:background .14s ease,border-color .14s ease,box-shadow .14s ease; }
-.reply-card:hover { background:rgba(214,154,92,.035); }
-.reply-card.open { background:#1b1712; border-color:rgba(214,154,92,.18); box-shadow:0 8px 24px rgba(0,0,0,.18); }
-.reply-card.fresh-hero { margin-bottom:7px; border-color:rgba(214,154,92,.36); background:linear-gradient(145deg,rgba(214,154,92,.12),rgba(27,23,18,.82) 62%); box-shadow:0 10px 28px rgba(0,0,0,.22); }
-.reply-card.inbound-own-post { margin-bottom:5px; border-color:rgba(111,207,127,.34); background:linear-gradient(145deg,rgba(111,207,127,.085),rgba(27,23,18,.72) 68%); box-shadow:inset 3px 0 0 rgba(111,207,127,.72); }
-.reply-inbound-banner { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:7px 10px 0; padding:7px 9px; border:1px solid rgba(111,207,127,.25); border-radius:9px; background:rgba(111,207,127,.09); }
-.reply-inbound-kicker { color:#9be5aa; font-size:10.5px; font-weight:850; letter-spacing:.35px; text-transform:uppercase; }
-.reply-inbound-explain { color:#b9cfb9; font-size:10px; line-height:1.3; text-align:right; }
-.fresh-hero-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 10px 0; }
-.fresh-hero-title { color:#f0b56f; font-size:11.5px; font-weight:800; letter-spacing:.01em; }
-.fresh-hero-sub { margin-top:2px; color:#b6a892; font-size:10px; line-height:1.35; }
-.fresh-hero-band { flex:0 0 auto; padding:4px 7px; border-radius:999px; background:rgba(214,154,92,.18); color:#efbd80; font-size:9.5px; font-weight:750; text-transform:capitalize; white-space:nowrap; }
-.reply-summary { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; padding:9px 10px; }
-.reply-toggle { min-width:0; display:flex; align-items:center; gap:10px; border-radius:9px; cursor:pointer; }
-.reply-toggle:focus-visible,.reply-disclose:focus-visible,.reply-draft-quick:focus-visible { outline:2px solid ${ACCENT}; outline-offset:2px; }
-.reply-copy { min-width:0; flex:1; }
-.reply-id { display:flex; align-items:center; min-width:0; gap:5px; }
-.reply-id .nm { min-width:0; }
-.reply-compact-meta { display:flex; align-items:center; min-width:0; gap:6px; margin-top:4px; color:#8c7d68; font-size:10.5px; white-space:nowrap; }
-.reply-lane { min-width:0; max-width:180px; overflow:hidden; text-overflow:ellipsis; color:#f3ead9; font-weight:700; }
-.reply-strength { flex:0 0 auto; padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:750; text-transform:uppercase; letter-spacing:.28px; }
-.reply-repeat { flex:0 0 auto; padding:1px 6px; border-radius:999px; color:#f0b66f; background:rgba(232,154,60,.13); font-size:9.5px; font-weight:700; }
-.reply-age { flex:0 0 auto; }
-.reply-compact-text { min-width:0; margin-top:4px; color:#b6a892; font-size:11.5px; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.reply-summary-actions { display:flex; align-items:center; gap:5px; }
-.reply-draft-quick { min-height:34px; padding:0 11px; border:0; border-radius:9px; background:${ACCENT}; color:${INK}; cursor:pointer; font:700 11.5px -apple-system,system-ui,sans-serif; white-space:nowrap; }
-.reply-draft-quick:hover { filter:brightness(1.06); }
-.reply-disclose { display:inline-flex; align-items:center; justify-content:center; width:30px; height:34px; border:0; border-radius:8px; background:transparent; color:#8c7d68; cursor:pointer; font-size:13px; }
-.reply-disclose:hover { background:#282018; color:#f3ead9; }
-.reply-detail { margin:0 10px 9px 56px; padding-top:10px; border-top:1px solid rgba(214,154,92,.10); }
-.reply-post { color:#d8c9b2; font-size:12px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.reply-repeat-warning { margin-top:9px; padding:8px 10px; border-radius:9px; color:#f0b66f; background:rgba(232,154,60,.11); border:1px solid rgba(232,154,60,.28); font-size:11.5px; line-height:1.4; }
-.reply-why-card { margin-top:9px; padding:9px 10px; border-radius:10px; background:#221c15; border:1px solid rgba(214,154,92,.11); }
-.reply-section-label { color:${ACCENT}; font-size:9.5px; font-weight:800; letter-spacing:.7px; text-transform:uppercase; }
-.reply-why-line { display:flex; align-items:flex-start; gap:7px; margin-top:5px; color:#d8c9b2; font-size:11.5px; line-height:1.4; }
-.reply-why-dot { flex:0 0 auto; color:${ACCENT}; }
-.reply-signal-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-top:9px; }
-.reply-signal { padding:7px 8px; border-radius:9px; background:#17130f; border:1px solid rgba(214,154,92,.10); }
-.reply-signal-top { display:flex; justify-content:space-between; gap:4px; color:#8c7d68; font-size:9.5px; }
-.reply-signal-top b { color:#d8c9b2; font-size:10.5px; }
-.reply-signal-track { height:3px; margin-top:6px; overflow:hidden; border-radius:999px; background:#30271e; }
-.reply-signal-fill { display:block; height:100%; border-radius:999px; }
-.reply-evidence { margin-top:7px; color:#8c7d68; font-size:10.5px; line-height:1.4; }
-.reply-detail-actions { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-top:9px; padding-top:8px; border-top:1px solid rgba(214,154,92,.08); }
-.reply-action { min-height:30px; padding:5px 8px; border:0; border-radius:7px; background:transparent; color:#a99a83; cursor:pointer; font:600 11px -apple-system,system-ui,sans-serif; white-space:nowrap; }
-.reply-action:hover { background:#282018; color:#f3ead9; }
-.reply-action.remove { margin-left:auto; color:#9a806e; }
-.top { display:flex; gap:12px; }
-.botacts { display:flex; align-items:center; gap:3px; flex-wrap:wrap; margin-top:8px; padding-top:7px; border-top:.5px solid rgba(214,154,92,.08); }
-.av { width:40px; height:40px; border-radius:50%; object-fit:cover; flex:0 0 auto; background:#221c15; }
-.av.init { display:inline-flex; align-items:center; justify-content:center; font-size:16px; font-weight:600; color:#fff; }
-.reply-avatar-state { position:relative; display:inline-flex; flex:0 0 auto; border-radius:50%; }
-.reply-avatar-state.offpage::after { content:"↗"; position:absolute; right:-2px; bottom:0; display:flex; align-items:center; justify-content:center; width:14px; height:14px; box-sizing:border-box; border:1px solid #14110d; border-radius:50%; background:var(--g-accent); color:var(--g-bg); font:800 8px/1 -apple-system,system-ui,sans-serif; box-shadow:0 1px 4px rgba(0,0,0,.45); }
-.bodywrap { flex:1; min-width:0; display:flex; gap:12px; }
-.main { flex:1; min-width:0; }
-.nm { display:flex; align-items:center; gap:6px; font-weight:600; font-size:14px; }
-.nmt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
-.vf { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px;
-      border-radius:50%; background:#1d9bf0; color:#fff; font-size:9px; }
-.fc { flex:0 0 auto; color:#b6a892; font-weight:500; font-size:12px; white-space:nowrap; }
-.ix { color:#b6a892; font-size:13px; line-height:1.4; margin:7px 0 6px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.why { color:${ACCENT}; font-size:12px; line-height:1.4; display:flex; gap:5px; }
-.why .wst { flex:0 0 auto; } .why b { font-weight:600; }
-.meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:5px; font-size:11.5px; color:#8c7d68; }
-.chip { font-size:10.5px; font-weight:600; padding:2px 9px; border-radius:999px; }
-.srch { flex:0 0 auto; }
-.pfav { width:14px; height:14px; border-radius:3px; flex:0 0 auto; vertical-align:-3px; }
-.pini { display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%;
-        flex:0 0 auto; font-size:9px; font-weight:700; color:#fff; vertical-align:-3px; }
-.rcol { flex:0 0 124px; display:flex; flex-direction:column; }
-.rf { font-size:11px; color:#8c7d68; } .inf { cursor:default; }
-.pct { font-size:17px; font-weight:650; line-height:1.15; margin-top:5px; }
-.vd { font-size:11.5px; font-weight:500; margin-top:1px; }
-.acts { margin-top:12px; }
-.draftb { width:100%; background:${ACCENT}; color:${INK}; border:0; border-radius:9px;
-          font:600 12.5px -apple-system,system-ui,sans-serif; padding:9px 8px; cursor:pointer; }
-.draftb:hover { filter:brightness(1.06); }
-.lk { background:none; border:0; color:#8c7d68; font:500 12px -apple-system,system-ui,sans-serif; padding:6px 9px; border-radius:7px; cursor:pointer; white-space:nowrap; }
-.lk:hover { background:#221c15; color:#cbb89c; } .lk:disabled { opacity:.6; cursor:default; } .lk.skip { margin-left:auto; }
-.foot { padding:13px 14px; text-align:center; border-top:.5px solid rgba(214,154,92,.10); flex:0 0 auto; }
-.foot1 { font-size:12.5px; color:#b6a892; } .foot2 { font-size:11.5px; color:#8c7d68; margin-top:2px; }
-.dhl { display:flex; align-items:center; gap:11px; min-width:0; flex:1 1 auto; }
-.dhgoobi { display:inline-flex; align-items:center; justify-content:center; min-width:36px; min-height:36px; flex:0 0 auto; cursor:pointer; border-radius:10px; }
-.dt { min-width:0; flex:1 1 auto; }
-.gcv { display:block; image-rendering:pixelated; transform-origin:bottom center; }
-.g-bob { animation:g-bob 1.7s ease-in-out infinite; }
-.g-snooze { animation:g-snooze 3.8s ease-in-out infinite; }
-.g-wobble { animation:g-wobble 1.6s ease-in-out infinite; }
-.g-tada { animation:g-tada .9s ease-in-out infinite; }
-.g-trick { animation:g-trick 1.05s ease-in-out infinite; }
-.g-dance { animation:g-dance .9s ease-in-out infinite; }
-.g-slide { animation:g-slide 1.7s ease-in-out infinite; }
-.g-wave { animation:g-wave 1.1s ease-in-out infinite; }
-.g-jump { animation:g-jump .8s ease-in-out infinite; }
-.g-spin { animation:g-spin .9s ease-in-out infinite; }
-.g-flip { animation:g-flip .85s ease-in-out infinite; }
-.g-love { animation:g-love .85s ease-in-out infinite; }
-@keyframes g-trick { 0%{transform:rotate(0) translateY(0) scale(1)} 18%{transform:rotate(-12deg) translateY(-34%) scale(1.06)} 60%{transform:rotate(360deg) translateY(0) scale(1.06)} 80%{transform:rotate(360deg) translateY(-12%) scale(1)} 100%{transform:rotate(360deg) translateY(0) scale(1)} }
-@keyframes g-dance { 0%{transform:translateY(0) rotate(5deg) scale(1.05,.95)} 25%{transform:translateY(-14%) rotate(2deg) scale(.95,1.05)} 50%{transform:translateY(0) rotate(-5deg) scale(1.05,.95)} 75%{transform:translateY(-14%) rotate(-2deg) scale(.95,1.05)} 100%{transform:translateY(0) rotate(5deg) scale(1.05,.95)} }
-@keyframes g-slide { 0%{transform:translateX(-46%) translateY(0)} 25%{transform:translateX(-46%) translateY(-9%)} 50%{transform:translateX(46%) translateY(0)} 75%{transform:translateX(46%) translateY(-9%)} 100%{transform:translateX(-46%) translateY(0)} }
-@keyframes g-wave { 0%,100%{transform:rotate(0) translateY(0)} 15%{transform:rotate(-15deg) translateY(-6%)} 35%{transform:rotate(11deg)} 55%{transform:rotate(-11deg)} 75%{transform:rotate(8deg)} }
-@keyframes g-jump { 0%{transform:translateY(0) scale(1,1)} 15%{transform:translateY(0) scale(1.1,.9)} 35%{transform:translateY(-45%) scale(.94,1.08)} 50%{transform:translateY(-50%) scale(1,1)} 65%{transform:translateY(0) scale(1.1,.9)} 85%,100%{transform:translateY(0) scale(1,1)} }
-@keyframes g-spin { 0%{transform:rotate(0) scale(1)} 50%{transform:rotate(180deg) scale(1.08)} 100%{transform:rotate(360deg) scale(1)} }
-@keyframes g-flip { 0%{transform:translateY(0) rotate(0)} 40%{transform:translateY(-48%) rotate(-180deg)} 70%{transform:translateY(-12%) rotate(-360deg)} 100%{transform:translateY(0) rotate(-360deg)} }
-@keyframes g-love { 0%,100%{transform:translateY(0) scale(1,1) rotate(0)} 25%{transform:translateY(-13%) scale(1.04,.96) rotate(-4deg)} 50%{transform:translateY(0) scale(1.07,.93)} 75%{transform:translateY(-13%) scale(1.04,.96) rotate(4deg)} }
-.g-think { animation:g-think 1.5s ease-in-out infinite; }
-.g-hunt { animation:g-hunt 1.1s ease-in-out infinite; }
-@keyframes g-hunt { 0%{transform:translateX(-7%) translateY(0)} 25%{transform:translateX(-7%) translateY(-9%)} 50%{transform:translateX(7%) translateY(0)} 75%{transform:translateX(7%) translateY(-9%)} 100%{transform:translateX(-7%) translateY(0)} }
-.g-wiggle { animation:g-wiggle .85s ease-in-out infinite; }
-.g-bounce { animation:g-bounce .65s ease-in-out infinite; }
-.g-heartbeat { animation:g-heartbeat 1.3s ease-in-out infinite; }
-.g-float { animation:g-float 3.6s ease-in-out infinite; }
-@keyframes g-think { 0%,100%{transform:translateY(0) scale(1,1)} 50%{transform:translateY(-5%) scale(1.02,1.03)} }
-@keyframes g-wiggle { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(5deg)} }
-@keyframes g-bounce { 0%{transform:translateY(0) scale(1.06,.94)} 30%{transform:translateY(-34%) scale(1,1)} 50%{transform:translateY(0) scale(1.08,.92)} 68%{transform:translateY(-10%) scale(1,1)} 100%{transform:translateY(0) scale(1.06,.94)} }
-@keyframes g-heartbeat { 0%,42%,100%{transform:scale(1)} 10%,30%{transform:scale(1.1)} 20%{transform:scale(1)} }
-@keyframes g-float { 0%{transform:translateY(0) rotate(-2deg)} 50%{transform:translateY(-9%) rotate(2deg)} 100%{transform:translateY(0) rotate(-2deg)} }
-@keyframes g-bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-9%)} }
-@keyframes g-snooze { 0%,100%{transform:scale(1,1) rotate(-3deg)} 50%{transform:scale(1.03,1.06) rotate(3deg)} }
-@keyframes g-wobble { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(5deg)} }
-@keyframes g-tada { 0%,100%{transform:scale(1) rotate(0)} 20%{transform:scale(1.12) rotate(-7deg)} 40%,60%,80%{transform:scale(1.14) rotate(7deg)} 50%,70%{transform:scale(1.14) rotate(-7deg)} }
-.empty { color:#8c7d68; font-size:12.5px; padding:24px 16px; text-align:center; }
-.paused { padding:26px 18px 22px; text-align:center; }
-.pttl { font-weight:600; font-size:14px; color:#cbb89c; }
-.pcopy { font-size:12px; color:#8c7d68; line-height:1.5; margin:7px 0 14px; }
-/* Goobi's in-dock playground — springs open when you tap him */
-.dplay { overflow:hidden; }
-.dpg { padding:8px 14px 16px; }
-.dpg-stage { position:relative; width:100%; box-sizing:border-box; height:128px; border-radius:14px; background:#221c15; border:1px solid rgba(214,154,92,.16); display:flex; align-items:flex-end; justify-content:center; padding-bottom:18px; cursor:pointer; color:inherit; }
-.dpg-shadow { position:absolute; bottom:14px; width:46px; height:9px; background:rgba(0,0,0,.3); border-radius:50%; filter:blur(2px); }
-.dpg-msg { text-align:center; font-size:12.5px; color:#cbb89c; min-height:17px; margin:11px 0 9px; }
-.dpg-meter { height:9px; border-radius:6px; background:#221c15; border:.5px solid rgba(214,154,92,.12); overflow:hidden; }
-.dpg-fill { height:100%; width:0%; background:linear-gradient(90deg,#f4b07e,#f4411f); border-radius:6px; transition:width .4s cubic-bezier(.34,1.56,.64,1); }
-.dpg-lbl { display:flex; justify-content:space-between; font-size:10.5px; color:#8c7d68; margin-top:5px; }
-.dpg-stat { text-align:center; font-size:10.5px; color:#8c7d68; margin-top:9px; }
-.dpg-treats { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:14px; min-height:6px; }
-.dpg-treat { position:relative; overflow:hidden; width:30px; height:30px; border-radius:50%; border:1.5px solid rgba(244,176,126,.55); cursor:pointer; background:radial-gradient(circle at 35% 30%,#f0b07e,#c25e3f); box-shadow:0 1px 3px rgba(0,0,0,.35); transition:transform .1s; }
-.dpg-treat:hover { transform:scale(1.14); }
-.dpg-treat:active { transform:scale(.9); }
-.dpg-av { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
-.dpg-row { display:flex; gap:8px; align-items:center; margin-top:16px; }
-.dpg-hunt { flex:1; border:0; border-radius:10px; padding:10px; font:600 13px inherit; cursor:pointer; background:#3a322a; color:#8c7d68; transition:background .25s,color .25s,box-shadow .25s; }
-.dpg-hunt.ready { background:linear-gradient(90deg,#f4b07e,#f4411f); color:#1a1206; box-shadow:0 4px 14px rgba(244,65,31,.35); animation:dpg-pulse 1.7s ease-in-out infinite; }
-.dpg-hunt:disabled { cursor:default; }
-.dpg-back { border:0; background:none; color:#8c7d68; font:600 13px inherit; cursor:pointer; padding:10px 12px; }
-.dpg-back:hover { color:#cbb89c; }
-.dpg-movelbl { font-size:10.5px; color:#8c7d68; margin-top:16px; }
-.dpg-moves { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
-.dpg-move { border:.5px solid rgba(214,154,92,.25); background:#221c15; color:#cbb89c; border-radius:8px; font:600 10.5px -apple-system,system-ui,sans-serif; padding:5px 8px; cursor:pointer; }
-.dpg-move:hover { background:rgba(214,154,92,.13); color:#f3ead9; }
-@keyframes dpg-pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.03)} }
-/* Meaningful copy never drops below 12px; compact metadata stays at an 11px floor. */
-.mom-label,.mom-coach,.mom-cue,.ins-fact,.ins-learn,.ins-trend,.ins-ar,.ins-meta,.ins-nudge,
-.idea-summary,.idea-trend,.idea-streak,.idea-loadcap,.idea-qfoot,.tg-stand,.tg-track,.tg-sughead,.tg-fresh,.tg-warn,.tg-foot,
-.rf,.meta,.foot2,.ins-foot,.ins-thin,.ins-more,.dpg-lbl,.dpg-stat,.dpg-movelbl { font-size:11px; color:var(--g-subtle); }
-.ideasub,.idea-why,.tg-post,.tg-warn,.tg-foot,.pcopy,.foot1 { color:var(--g-muted); }
-.rel-tab { min-height:34px; border-width:1px; font-size:12px; }
-.idea-quickopen,.idea-pin,.tg-x,.dpg-treat { min-width:32px; min-height:32px; }
-@media (max-width: 480px) {
-  .d,.d.wide { width:calc(100vw - 16px); max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); border-radius:13px; }
-  .dh { padding:12px 12px 8px; align-items:center; }
-  .da { gap:5px; }
-  .discovery { gap:6px; padding:0 10px 8px; }
-  .scanb { display:none; }
-  .modes,.tabs { padding-left:10px; padding-right:10px; overflow-x:auto; }
-  .day-goals { padding-left:10px; padding-right:10px; }
-  .mode,.tab { flex:1 0 auto; min-width:78px; }
-  .rel-tabs { padding:7px 10px; overflow-x:auto; }
-  .rel-tab { flex:1 0 auto; min-width:94px; }
-  .bodywrap { flex-direction:column; gap:7px; }
-  .rcol { flex:0 0 auto; width:100%; flex-direction:row; align-items:center; gap:10px; }
-  .rcol .acts { margin:0 0 0 auto; }
-  .pct { font-size:24px; margin:0; }
-  .it { padding:5px 8px; }
-  .reply-summary { gap:7px; padding:8px; }
-  .reply-detail { margin-left:48px; margin-right:8px; }
-  .reply-draft-quick { padding:0 9px; }
-  .reply-signal-grid { grid-template-columns:1fr; }
-  .idea-compose { margin:2px 10px 10px; padding:12px; }
-  .ideahead-top { align-items:flex-start; gap:8px; }
-  .idea-head-actions .scanb { display:inline-flex; }
-  .dm-add { grid-template-columns:1fr auto; }
-  .dm-why-input { grid-column:1 / -1; grid-row:2; }
-  .dm-add .scanb { display:inline-flex; }
-  .dm-controls { flex-wrap:wrap; }
-  .dm-select { flex:1 1 130px; }
-  .dm-pace { margin-left:0; }
-  .dm-next { align-items:flex-start; flex-wrap:wrap; }
-  .dm-next-act { margin-left:auto; }
-}
-`;
+const DOCK_CSS = dockStyles(ACCENT, INK);
 
 let dockHost: HTMLElement | null = null;
 let dockRoot: ShadowRoot | null = null;
@@ -3104,6 +2572,19 @@ function dockInputFocused(): boolean {
 function friendlyErr(raw?: string): string {
   const s = (raw || "").toLowerCase();
   if (/no-key/.test(s)) return "add your Anthropic key in the side panel first";
+  if (/author-continuity/.test(s)) return "the draft made an unsupported claim about your experience; add your current take and try again";
+  if (/ungrounded-contribution/.test(s)) return "the draft needs a more grounded contribution; add a real detail or try another angle";
+  if (/jev-key-required|jev-analysis-consent-required/.test(s)) return "set up Jev fast analysis in Goobi settings, or switch analysis back to Claude";
+  if (/jev-http-40[13]/.test(s)) return "check your TypeSafe key in Goobi settings";
+  if (/jev-http-429|jev-cooldown/.test(s)) return "Jev is rate limited; wait a minute before scanning again";
+  if (/^jev-/.test(s)) return "Jev analysis is unavailable. Retry or switch to Claude in Goobi settings";
+  if (/anthropic-(?:queue-timeout|busy)/.test(s)) return "other drafts are still running, try again shortly";
+  if (/anthropic-timeout/.test(s)) return "the model took too long, try again";
+  if (/anthropic-cancelled/.test(s)) return "this request was cancelled after your settings changed";
+  if (/anthropic-output-truncated/.test(s)) return "the draft was incomplete, try generating it again";
+  if (/anthropic-output-refused/.test(s)) return "the model could not draft a response to this post";
+  if (/x-disabled/.test(s)) return "enable the X copilot and review data use in the side panel";
+  if (/x-paused/.test(s)) return "resume the X copilot before drafting";
   if (/40[13]/.test(s)) return "your Anthropic key looks invalid or expired, check it in the side panel";
   if (/429/.test(s)) return "rate limited, give it a minute and try again";
   if (/insufficient|credit|billing|402/.test(s)) return "your Anthropic account looks out of credit";
@@ -3149,7 +2630,7 @@ function watchSetupGate(): void {
   setupGateListener = (changes, area) => {
     if (area !== "local" || (!changes[CONFIG.X_DATA_CONSENT_KEY] && !changes[CONFIG.ANTHROPIC_KEY_KEY] && !changes[CONFIG.X_COPILOT_KEY])) return;
     void (async () => {
-      const requestedOn = (await getLocal(CONFIG.X_COPILOT_KEY)) !== false;
+      let requestedOn = (await getLocal(CONFIG.X_COPILOT_KEY)) !== false;
       const consent = (await getLocal(CONFIG.X_DATA_CONSENT_KEY)) === "v1";
       const hasKey = Boolean(await getLocal(CONFIG.ANTHROPIC_KEY_KEY));
       if (!requestedOn) {
@@ -3172,7 +2653,7 @@ function watchSetupGate(): void {
 
 /** handle(lower) -> follower lookup. `followers` set once known; `pending`
  *  while a request is in flight; `failed` + `at` to back off transient misses. */
-const authorReach = new Map<string, { followers?: number; following?: number; bio?: string; at: number; pending?: boolean; failed?: boolean }>();
+export const authorReach = new Map<string, { followers?: number; following?: number; bio?: string; at: number; pending?: boolean; failed?: boolean }>();
 const reachQueue: string[] = [];
 let reachInFlight = 0;
 let reachLookups = 0;            // lookup attempts this session (a failed author may retry after REACH_FAIL_TTL)
@@ -3296,6 +2777,26 @@ function authorSignals(now: number): ReturnType<typeof aggregateAccounts>["accou
   return _authorSignalMemo.accounts;
 }
 
+/** Who shows up for the user (replies/mentions harvested from notifications), as a per-author
+ *  scoring input. Empty while the reciprocal-ring (pod) guard fires, so the boost can never
+ *  feed a closed like-for-like loop. Memoized: inbound and the reply log change rarely. */
+let _supporterMemo: { key: string; map: Record<string, SupporterInput> } = { key: "", map: {} };
+function supporterSignals(now: number): Record<string, SupporterInput> {
+  const key = `${inbound.length}:${inbound[inbound.length - 1]?.at ?? 0}:${replyLog.sent.length}:${Math.floor(now / 3_600_000)}`;
+  if (_supporterMemo.key === key) return _supporterMemo.map;
+  const map: Record<string, SupporterInput> = {};
+  const outbound = replyLog.sent.filter((s) => s.author).map((s) => s.author as string);
+  if (!reciprocalConcentration(inbound, outbound, now)) {
+    const sup = aggregateSupporters(inbound, now);
+    const rel = fuseMutual(aggregateAccounts(replyLog.sent, now), sup);
+    for (const [handle, a] of Object.entries(sup.supporters)) {
+      map[handle.replace(/^@+/, "").toLowerCase()] = { weight: a.nSup, lastAt: a.lastAt, mutual: rel[handle]?.rel === "mutual" };
+    }
+  }
+  _supporterMemo = { key, map };
+  return map;
+}
+
 function recentRepliesTo(handle: string, now: number): number {
   const h = handle.replace(/^@+/, "").toLowerCase();
   const since = now - 7 * DAY_MS;
@@ -3307,9 +2808,12 @@ function recommendationFor(o: Opp, now = Date.now()): ReplyRecommendation {
   const handle = o.author.replace(/^@+/, "").toLowerCase();
   const reach = authorReach.get(handle);
   const history = authorSignals(now)[handle];
+  const contribution = assessXContribution(o);
   return recommendReply({
     authorHandle: o.author,
     modelFit: o.score,
+    contributionEligible: contribution.eligible,
+    contributionReason: contribution.reason,
     postedAt: o.postedAt,
     replies: o.replies,
     authorFollowers: knownFollowers(o),
@@ -3322,6 +2826,7 @@ function recommendationFor(o: Opp, now = Date.now()): ReplyRecommendation {
     recentAuthorReplies: recentRepliesTo(o.author, now),
     lastAuthorReplyAt: replyLog.authors[handle],
     isReplyToOwnPost: o.isReplyToOwnPost,
+    supporter: supporterSignals(now)[handle],
   }, now);
 }
 
@@ -3344,17 +2849,10 @@ function rankScore(o: Opp, now = Date.now()): number {
   return applyMomentum(learned, opportunityMomentum(o.id, now));
 }
 
-/** An at-a-glance "reply fit" verdict for a spot, from its live effectiveScore
- *  (which already folds in fit, freshness, reach, reply-pileup, and reciprocity). */
-function scoreVerdict(s: number): { label: string; color: string } {
-  if (s >= 0.55) return { label: "High", color: "#6fcf7f" };   // fresh + reachable + genuine fit
-  if (s >= 0.4) return { label: "Medium", color: "#e89a3c" };
-  return { label: "Low", color: "#8c7d68" };                   // stale, tiny audience, or engagement bait
-}
-
 /** "Easy replies" ranking — short, answerable posts you can reply to fast and
  *  early: favors short text, a genuine question, few existing replies, freshness. */
 function easyScore(o: Opp): number {
+  if (!assessXContribution(o).eligible) return 0;
   const len = o.text.length;
   const short = len < 120 ? 1 : len < 220 ? 0.6 : 0.3;
   const question = /\?\s*$|\b(how|what|why|which|who|when|where|anyone|recommend|thoughts|favou?rite)\b/i.test(o.text) ? 1 : 0.4;
@@ -3366,11 +2864,8 @@ function easyScore(o: Opp): number {
 
 type DockSort = "best" | "recent" | "reach" | "easy";
 let dockSort: DockSort = "best";
-type DockView = "replies" | "comments" | "ideas" | "targets" | "dms" | "growth"; // targets is a secondary drill-in; the other five are primary workspaces
+type DockView = "replies" | "comments" | "ideas" | "targets"; // replies/comments are primary; the rest open through More
 let dockView: DockView = "replies";
-let growthStrategyChoice: GrowthStrategyId | undefined;
-let growthOwnerProblem = "";
-let growthEndArmedUntil = 0;
 interface IdeaSource { handle: string; id: string; text: string; likes?: number; reposts?: number; views?: number; } // the real over-performing post we remixed
 interface IdeaGrade { tier: "strong" | "ok" | "weak"; lever?: string; callout?: string; fixable?: boolean; } // per-idea quality call-out from the judge (distinct from the virality band = source reach)
 interface IdeaRecord {
@@ -3384,7 +2879,6 @@ interface IdeaRecord {
   remindAt?: number;   // draft-and-remind: when the user asked to be nudged to ship this
   remindedAt?: number; // when the one-shot due toast fired (the chip + badge stay until acted on)
   createdAt: number; lastEditedAt: number; postedAt?: number;
-  growthExperimentId?: string; growthStrategyId?: GrowthStrategyId; // stamped when shipped/matched
   publication?: IdeaPublication; // exact, unique RapidAPI match to the real post + latest measured outcome
 }
 let ideaQueue: IdeaRecord[] = [];          // persisted drafts queue (X_IDEAS_KEY): working drafts + shipped
@@ -3407,66 +2901,8 @@ let clearedSuggestions: IdeaRecord[] = [];
 const IDEAS_MAX = 30;
 function newIdeaId(): string { return "i" + Date.now().toString(36) + (ideaSeq++).toString(36); }
 
-const growthStorageKey = (handle: string): string => `${CONFIG.X_GROWTH_LOOP_KEY}:${handle.replace(/^@+/, "").trim().toLowerCase()}`;
-function growthActions(): TaggedGrowthAction[] {
-  const replies: TaggedGrowthAction[] = replyLog.sent.flatMap((r) => r.growthExperimentId && r.growthStrategyId ? [{ at: r.at, experimentId: r.growthExperimentId, strategyId: r.growthStrategyId, kind: "reply" as const, confirmed: isConfirmedReply(r) }] : []);
-  const posts: TaggedGrowthAction[] = ideaQueue.flatMap((i) => i.postedAt && i.growthExperimentId && i.growthStrategyId ? [{ at: i.postedAt, experimentId: i.growthExperimentId, strategyId: i.growthStrategyId, kind: "post" as const, confirmed: !!i.publication }] : []);
-  return [...replies, ...posts];
-}
-function growthExperimentAt(at: number): GrowthExperiment | undefined {
-  return growthStore.experiments.find((e) => at >= e.startedAt && at <= (e.endedAt ?? e.endsAt));
-}
-function tagIdeaGrowth(rec: IdeaRecord, at = rec.postedAt ?? Date.now()): boolean {
-  if (rec.growthExperimentId) return false;
-  const gx = growthExperimentAt(at); if (!gx) return false;
-  rec.growthExperimentId = gx.id; rec.growthStrategyId = gx.strategyId; return true;
-}
-async function persistGrowth(snapshot: GrowthStore = growthStore): Promise<void> {
-  if (!snapshot.ownerHandle) return;
-  const key = growthStorageKey(snapshot.ownerHandle);
-  const stored = await getLocal(key) as GrowthStore | undefined;
-  growthStore = mergeGrowthStores(stored, snapshot, snapshot.ownerHandle, Date.now());
-  safeSet({ [key]: growthStore });
-}
-function captureGrowthData(now = Date.now()): void {
-  if (growthOwnerProblem) return;
-  const owner = growthStore.ownerHandle || learn.handle || selfHandle;
-  if (!owner) return;
-  const posts = (ownStats ?? []).flatMap((p) => p.postedAt ? [{ id: p.id, day: dayKey(p.postedAt), postedAt: p.postedAt, views: p.views, likes: p.likes, reposts: p.reposts, replies: p.replies }] : []);
-  growthStore = captureGrowthSnapshot(growthStore, owner, now, dayKey(now), myFollowers || undefined, posts);
-  let ideaChanged = false;
-  for (const idea of ideaQueue) if (idea.status === "posted" && idea.postedAt) ideaChanged = tagIdeaGrowth(idea, idea.postedAt) || ideaChanged;
-  const settled = settleGrowthExperiments(growthStore, growthActions(), now);
-  growthStore = settled.store;
-  if (ideaChanged) persistIdeas();
-  void persistGrowth();
-}
-async function ensureGrowthOwner(): Promise<void> {
-  const configured = await myHandle();
-  const session = getSelf() || selfHandle;
-  if (configured && session && configured.toLowerCase() !== session.toLowerCase()) {
-    growthOwnerProblem = `Goobi is configured for @${configured}, but this X session is @${session}. Match the handle in the side panel before tracking growth.`;
-    growthStore = freshGrowthStore("");
-    return;
-  }
-  const owner = configured || session;
-  if (!owner) {
-    growthOwnerProblem = "Open Goobi while signed into X, or set your X handle in the side panel, before starting a growth test.";
-    growthStore = freshGrowthStore("");
-    return;
-  }
-  growthOwnerProblem = "";
-  const stored = await getLocal(growthStorageKey(owner)) as GrowthStore | undefined;
-  growthStore = mergeGrowthStores(growthStore, stored, owner, Date.now());
-  if (learn.handle.toLowerCase() === owner.toLowerCase()) for (const sn of Object.values(learn.snaps)) {
-    if (sn.followers == null) continue;
-    const at = new Date(`${sn.day}T12:00:00`).getTime();
-    if (Number.isFinite(at)) growthStore = seedFollowerSnapshot(growthStore, owner, sn.day, at, sn.followers, Date.now());
-  }
-  captureGrowthData();
-}
 function profileStateForCurrentOwner(): ProfileState | undefined {
-  const owner = (growthStore.ownerHandle || learn.handle || selfHandle).replace(/^@+/, "").toLowerCase();
+  const owner = (freshReachWatchStore.ownerHandle || learn.handle || selfHandle).replace(/^@+/, "").toLowerCase();
   const measured = (profileState?.ownerHandle || "").replace(/^@+/, "").toLowerCase();
   return owner && measured === owner ? profileState : undefined;
 }
@@ -3485,7 +2921,6 @@ function reconcileIdeasWithOwnPosts(now = Date.now()): boolean {
   const result = reconcileIdeaPublications(ideaQueue, ownStats, now);
   if (!result.changed) return false;
   ideaQueue = result.ideas;
-  for (const idea of ideaQueue) if (idea.status === "posted" && idea.postedAt) tagIdeaGrowth(idea, idea.postedAt);
   persistIdeas();
   if (result.matched) toast(`${result.matched === 1 ? "A post" : `${result.matched} posts`} matched on X — outcome tracking is now live.`);
   return true;
@@ -3503,10 +2938,10 @@ async function polishRoughIdea(): Promise<void> {
     const resp = await send<{ text?: string; error?: string }>({
       type: "POST_IDEA_REWRITE",
       text: seed,
-      steer: "Turn this rough idea into one polished, publish-ready X post in my voice. Preserve my actual point and any concrete details. Make the hook clear and the writing concise. Do not invent facts, numbers, experiences, or claims.",
+      steer: "Turn this rough idea into one complete, natural X post in my voice, under 280 characters. Preserve my actual point and concrete details. Start directly with the useful thought and cut filler. No quotation marks or apostrophes and very few commas. Do not invent facts, numbers, experiences, or claims. Return only the post.",
     });
     if (resp?.error === "no-key") { roughError = "Add your Anthropic key in the Goobi panel to polish this idea."; return; }
-    if (!resp?.text?.trim()) { roughError = resp?.error ? `Couldn't polish it: ${friendlyErr(resp.error)}` : "Couldn't polish that idea. Try adding a little more detail."; return; }
+    if (!resp?.text?.trim()) { roughError = resp?.error === "anthropic-output-truncated" ? "The draft was cut off after a retry. Your idea is safe. Try again or shorten the input." : resp?.error ? `Couldn't polish it: ${friendlyErr(resp.error)}. Your idea is still here.` : "Couldn't polish that idea. Your idea is still here. Try adding a little more detail."; return; }
     const now = Date.now();
     const rec: IdeaRecord = {
       id: newIdeaId(), text: resp.text.trim(), source: "Your rough idea", pattern: "original thought",
@@ -3514,7 +2949,8 @@ async function polishRoughIdea(): Promise<void> {
       band: "Niche", basis: "Your original idea — no reach prediction until it ships.",
       origin: "seed", status: "working", createdAt: now, lastEditedAt: now,
     };
-    ideaQueue = [rec, ...ideaQueue]; roughIdea = ""; persistIdeas();
+    ideaQueue = [rec, ...ideaQueue]; if (roughIdea.trim() === seed) roughIdea = ""; persistIdeas();
+    ideaUndo.set(rec.id, seed); // The original thought remains one click away.
     expandedIdeas.clear(); expandedIdeas.add(rec.id);
   } catch {
     roughError = "Couldn't polish this yet. Your rough idea is still here.";
@@ -3568,7 +3004,6 @@ let goobiLastSeen = 0;                            // last active use (persisted)
 let goobiWelcomeBack = false;                     // set at boot when you've been away a while
 let goobiDrafting = false;                        // a reply is being drafted (Claude)
 let goobiDockHandle: GoobiHandle | null = null;   // the live dock/pill Goobi, for in-place mood updates
-const DAY_MS = 24 * HOUR_MS;
 
 function replyPaceEvents(): ReplyPaceEvent[] {
   const laneByAt = new Map(replyLog.sent.filter((record) => record.lane).map((record) => [record.at, record.lane]));
@@ -3660,7 +3095,7 @@ function goobiStatus(): { mood: GoobiMood; line: string; sub: string } {
 
 function topOpps(): Opp[] {
   const f = dockFilter.toLowerCase();
-  const list = [...opps.values()].filter((o) => !f || o.author.toLowerCase().includes(f) || o.text.toLowerCase().includes(f) || (o.name || "").toLowerCase().includes(f));
+  const list = [...opps.values()].filter((o) => o.manual || assessXContribution(o).eligible).filter((o) => !f || o.author.toLowerCase().includes(f) || o.text.toLowerCase().includes(f) || (o.name || "").toLowerCase().includes(f));
   const now = Date.now();
   const freshScores = new Map(list.map((o) => [o.id, currentFreshOpeningScore(o, now)]));
   const key = (o: Opp): number =>
@@ -3671,7 +3106,9 @@ function topOpps(): Opp[] {
   list.sort((a, b) => key(b) - key(a));
   // Fresh Reach is a first-class decision surface. On Best, pin the strongest live opening once;
   // other sorts remain literal. Reach already uses the same opening index as its primary key.
-  if (dockSort === "best") {
+  // Warm first: never pin a cold opening above someone who replied to you or keeps showing up.
+  const warmTop = !!list[0] && (list[0].isReplyToOwnPost || !!supporterSignals(now)[list[0].author.replace(/^@+/, "").toLowerCase()]);
+  if (dockSort === "best" && !warmTop) {
     const best = bestFreshOpening(list, now);
     if (best) {
       const index = list.findIndex((o) => o.id === best.opp.id);
@@ -3747,15 +3184,16 @@ function renderList(list: HTMLElement) {
   for (const o of items) {
     maybeFetchReach(o.author); // enrich with the author's real follower count (best-effort)
     const rec = recommendationFor(o);
+    const contribution = assessXContribution(o);
     const liveFresh = currentFreshReach(o);
     const open = expandedReplyCards.has(o.id);
     const isFreshHero = hero?.opp.id === o.id;
     const card = document.createElement("div"); card.className = "it reply-card" + (open ? " open" : "") + (isFreshHero ? " fresh-hero" : "") + (o.isReplyToOwnPost ? " inbound-own-post" : "");
     const toggle = () => { const wasOpen = expandedReplyCards.has(o.id); expandedReplyCards.clear(); if (!wasOpen) expandedReplyCards.add(o.id); renderDock(); };
     const draftNow = () => void draftFor({ author: o.author, text: o.text, context: o.context, oppId: o.id, angle: initialAngle(o.category), style: preferredReplyStyle(), avatar: o.avatar, products: o.products, name: o.name, isReplyToOwnPost: o.isReplyToOwnPost });
-    const laneColor = rec.lane === "inbound" || rec.lane === "continue" ? "#6fcf7f" : rec.lane === "community" ? "#5dcaa5" : ACCENT;
+    const priority = opportunityPresentation(!contribution.eligible ? "manual" : replyPriorityTone(rec.strength));
     const age = fmtAge(o.postedAt);
-    const strength = rec.strength === "best next" ? "Best next" : rec.strength === "good option" ? "Good" : "Later";
+    const strength = priority.label;
 
     if (o.isReplyToOwnPost) {
       const inboundHead = document.createElement("div"); inboundHead.className = "reply-inbound-banner";
@@ -3778,7 +3216,7 @@ function renderList(list: HTMLElement) {
       heroCopy.append(heroTitle, heroSub); heroHead.append(heroCopy, band); card.append(heroHead);
     }
     const summary = document.createElement("div"); summary.className = "reply-summary";
-    const summaryToggle = document.createElement("div"); summaryToggle.className = "reply-toggle"; summaryToggle.setAttribute("role", "button"); summaryToggle.tabIndex = 0; summaryToggle.setAttribute("aria-expanded", String(open)); summaryToggle.title = open ? "Collapse reply details" : "Show why Goobi recommends this reply";
+    const summaryToggle = document.createElement("div"); summaryToggle.className = "reply-toggle"; summaryToggle.dataset.focusKey = `reply-details-${o.id}`; summaryToggle.setAttribute("role", "button"); summaryToggle.tabIndex = 0; summaryToggle.setAttribute("aria-expanded", String(open)); summaryToggle.title = open ? "Collapse reply details" : "Show why Goobi recommends this reply";
     summaryToggle.onclick = toggle;
     summaryToggle.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
     const opensPostPage = replyReviewNeedsPage(o.id, o);
@@ -3789,8 +3227,8 @@ function renderList(list: HTMLElement) {
     const avatarState = document.createElement("span"); avatarState.className = "reply-avatar-state" + (opensPostPage ? " offpage" : ""); avatarState.append(avatar);
     if (opensPostPage) {
       avatarState.setAttribute("role", "img");
-      avatarState.setAttribute("aria-label", `Reviewing this reply opens @${o.author}'s post on a separate X page`);
-      avatarState.title = "Review & reply opens this exact post on X because it is not currently in your feed.";
+      avatarState.setAttribute("aria-label", `Starting this challenge opens @${o.author}'s exact post in this tab`);
+      avatarState.title = "Start typing opens this exact post in this tab because it is not currently in your feed.";
     } else avatarState.setAttribute("aria-hidden", "true");
     summaryToggle.append(avatarState);
     const copy = document.createElement("div"); copy.className = "reply-copy";
@@ -3801,9 +3239,9 @@ function renderList(list: HTMLElement) {
     const fc = knownFollowers(o); if (fc) { const fcs = document.createElement("span"); fcs.className = "fc"; fcs.textContent = `${fmtCount(fc)} followers`; nm.append(fcs); }
     identity.append(nm); copy.append(identity);
     const compactMeta = document.createElement("div"); compactMeta.className = "reply-compact-meta";
-    const lane = document.createElement("span"); lane.className = "reply-lane"; lane.style.color = laneColor; lane.textContent = rec.laneLabel;
-    const strengthEl = document.createElement("span"); strengthEl.className = "reply-strength"; strengthEl.style.color = laneColor; strengthEl.style.background = `${laneColor}1f`; strengthEl.textContent = strength;
-    compactMeta.append(lane, strengthEl);
+    const lane = document.createElement("span"); lane.className = "reply-lane"; lane.style.color = "#c3b8a7"; lane.textContent = replyConversationLabel(rec.lane);
+    const strengthEl = document.createElement("span"); strengthEl.className = "reply-strength"; strengthEl.style.color = priority.fg; strengthEl.style.background = priority.bg; strengthEl.style.border = `1px solid ${priority.border}`; strengthEl.textContent = strength; strengthEl.title = priority.description;
+    compactMeta.append(strengthEl, lane);
     if (rec.authorRepeat) { const repeat = document.createElement("span"); repeat.className = "reply-repeat"; repeat.textContent = `↻ replied ${rec.authorRepeat.label}`; repeat.title = rec.cautions[0] || "Recent reply to this author lowers all recommendation scores."; compactMeta.append(repeat); }
     if (age) { const ageEl = document.createElement("span"); ageEl.className = "reply-age"; ageEl.textContent = `· ${age}`; compactMeta.append(ageEl); }
     if (o.source === "fresh-reach") {
@@ -3819,8 +3257,8 @@ function renderList(list: HTMLElement) {
     copy.append(compactMeta, excerpt); summaryToggle.append(copy);
 
     const quick = document.createElement("div"); quick.className = "reply-summary-actions";
-    const draft = document.createElement("button"); draft.className = "reply-draft-quick"; draft.textContent = o.isReplyToOwnPost ? "Reply back" : "Draft"; draft.title = o.isReplyToOwnPost ? `Draft a reply to @${o.author}'s comment on your post` : `Draft a ${catLabel(o.category).toLowerCase()} reply in your voice`; draft.onclick = draftNow;
-    const disclose = document.createElement("button"); disclose.className = "reply-disclose"; disclose.textContent = open ? "▴" : "▾"; disclose.setAttribute("aria-label", open ? "Collapse reply details" : "Expand reply details"); disclose.setAttribute("aria-expanded", String(open)); disclose.onclick = toggle;
+    const draft = document.createElement("button"); draft.className = "reply-draft-quick"; draft.dataset.focusKey = `reply-draft-${o.id}`; draft.textContent = o.isReplyToOwnPost ? "Reply back" : "Draft"; draft.title = o.isReplyToOwnPost ? `Draft a reply to @${o.author}'s comment on your post` : `Draft a ${catLabel(o.category).toLowerCase()} reply in your voice`; draft.onclick = draftNow;
+    const disclose = document.createElement("button"); disclose.className = "reply-disclose"; disclose.dataset.focusKey = `reply-disclose-${o.id}`; disclose.textContent = open ? "▴" : "▾"; disclose.setAttribute("aria-label", open ? "Collapse reply details" : "Expand reply details"); disclose.setAttribute("aria-expanded", String(open)); disclose.onclick = toggle;
     quick.append(draft, disclose); summary.append(summaryToggle, quick); card.append(summary);
 
     if (open) {
@@ -3842,7 +3280,7 @@ function renderList(list: HTMLElement) {
       if (meta.childNodes.length) detail.append(meta);
 
       const post = document.createElement("div"); post.className = "reply-post"; post.textContent = o.text; if (meta.childNodes.length) post.style.marginTop = "8px"; detail.append(post);
-      if (o.replyBrief) {
+      if (contribution.ready && o.replyBrief) {
         const move = document.createElement("div"); move.className = "reply-why-card";
         const moveLabel = document.createElement("div"); moveLabel.className = "reply-section-label"; moveLabel.textContent = "Best contribution";
         const moveText = document.createElement("div"); moveText.className = "reply-why-line"; moveText.textContent = o.replyBrief;
@@ -3850,12 +3288,13 @@ function renderList(list: HTMLElement) {
         if (o.anchor) { const anchor = document.createElement("div"); anchor.className = "reply-evidence"; anchor.textContent = `Engage this exact detail: ${o.anchor}`; move.append(anchor); }
         detail.append(move);
       }
+      if (!contribution.eligible) { const warning = document.createElement("div"); warning.className = "reply-repeat-warning"; warning.textContent = `Added by you: ${contribution.reason}. Goobi is not recommending this reply.`; detail.append(warning); }
       if (rec.authorRepeat) { const warning = document.createElement("div"); warning.className = "reply-repeat-warning"; warning.textContent = o.isReplyToOwnPost
         ? `Already replied to @${o.author} ${rec.authorRepeat.label}. This is a direct comment on your post, so Goobi kept it important as an ongoing conversation. Reply only if you have something useful to add.`
         : `Already replied to @${o.author} ${rec.authorRepeat.label}. Goobi lowered all three scores to encourage account spread; continue only for a real ongoing conversation.`; detail.append(warning); }
       const why = document.createElement("div"); why.className = "reply-why-card";
-      const whyLabel = document.createElement("div"); whyLabel.className = "reply-section-label"; whyLabel.textContent = "Why this is worth your time"; why.append(whyLabel);
-      const reasons = [...new Set([...rec.reasons, o.reason].filter(Boolean))].slice(0, 3);
+      const whyLabel = document.createElement("div"); whyLabel.className = "reply-section-label"; whyLabel.textContent = contribution.eligible ? "Why this is worth your time" : "Your selected post"; why.append(whyLabel);
+      const reasons = [...new Set([...rec.reasons, ...(contribution.eligible ? [o.reason] : [])].filter(Boolean))].slice(0, 3);
       for (const reason of reasons) { const line = document.createElement("div"); line.className = "reply-why-line"; const dot = document.createElement("span"); dot.className = "reply-why-dot"; dot.textContent = "◆"; const text = document.createElement("span"); text.textContent = reason; line.append(dot, text); why.append(line); }
       detail.append(why);
       if (o.source === "fresh-reach") {
@@ -3899,10 +3338,9 @@ function renderList(list: HTMLElement) {
         else if (result === "paced") { follow.disabled = false; follow.textContent = "+ Follow"; toast("Slow down on follows — give it a minute."); }
         else { follow.disabled = false; follow.textContent = "+ Follow"; toast("Couldn't follow here — open the post and follow from X."); }
       })(); }); follow.disabled = followed.has(o.author);
-      const dm = action("Plan DM", () => planDmFromReplySpot(o)); dm.title = "Save this public context in the draft-only DM workspace.";
       const replied = action("Mark replied", () => { expandedReplyCards.delete(o.id); opps.delete(o.id); recordSentReply("", o, undefined, Date.now(), "manual"); toast("Marked as replied — counted as manually verified."); }); replied.title = "Manual record only: counts this toward today's replies and removes it from the queue.";
       const skip = action("Skip", () => { expandedReplyCards.delete(o.id); opps.delete(o.id); renderDock(); }, true); skip.title = "Remove from the queue without counting a reply.";
-      actions.append(openX, follow, dm, replied, skip); detail.append(actions); card.append(detail);
+      actions.append(openX, follow, replied, skip); detail.append(actions); card.append(detail);
     }
     list.appendChild(card);
   }
@@ -4158,7 +3596,7 @@ const OWN_POSTS_TTL = 24 * HOUR_MS;     // idea de-dupe text
 const OWN_STATS_TTL = 60 * 60_000;      // 60 min — real "views today" stat
 interface OwnPostsCache { posts: string[]; stats?: OwnPost[]; at: number; handle: string }
 let ownStats: OwnPost[] | undefined;    // in memory so the strip renders synchronously
-async function myHandle(): Promise<string> { return (((await getLocal(CONFIG.X_MY_HANDLE_KEY)) as string) || "").replace(/^@/, "").trim(); }
+export async function myHandle(): Promise<string> { return (((await getLocal(CONFIG.X_MY_HANDLE_KEY)) as string) || "").replace(/^@/, "").trim(); }
 /** One from:<handle> search-v3 call → cache both text (de-dupe) and stats (views). */
 async function fetchOwnData(handle: string): Promise<OwnPostsCache | null> {
   const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({
@@ -4170,7 +3608,6 @@ async function fetchOwnData(handle: string): Promise<OwnPostsCache | null> {
   safeSet({ [CONFIG.X_MY_POSTS_KEY]: cache });
   ownStats = stats;
   reconcileIdeasWithOwnPosts();
-  captureGrowthData();
   return cache;
 }
 async function getOwnPosts(): Promise<{ text: string; likes?: number; reposts?: number }[]> {
@@ -4192,7 +3629,6 @@ async function refreshOwnStats(): Promise<void> {
   if (cached && cached.handle === handle && Date.now() - cached.at < OWN_STATS_TTL) {
     ownStats = cached.stats;
     if (reconcileIdeasWithOwnPosts()) renderDock();
-    captureGrowthData();
     return;
   }
   const before = ownStats;
@@ -4212,12 +3648,7 @@ function postedToday(): number {
   return ideaQueue.filter((i) => i.status === "posted" && i.postedAt && dayKey(i.postedAt) === today).length;
 }
 
-function dmPeopleToday(): number {
-  const today = dayKey(Date.now());
-  return new Set(dmStore.candidates.filter((c) => c.touches.some((t) => t.direction === "outbound" && dayKey(t.at) === today)).map((c) => c.handle)).size;
-}
-
-function dailyGoalTracker(counts: { replies: number; posts: number; dms: number }): HTMLElement {
+function dailyGoalTracker(counts: { replies: number; posts: number }): HTMLElement {
   const wrap = document.createElement("section"); wrap.className = "day-goals"; wrap.setAttribute("aria-label", "Today's activity goals");
   const active = (Object.keys(dailyGoals) as Array<keyof DailyGoals>).filter((key) => dailyGoals[key] > 0);
   const complete = active.filter((key) => counts[key] >= dailyGoals[key]).length;
@@ -4230,7 +3661,6 @@ function dailyGoalTracker(counts: { replies: number; posts: number; dms: number 
   const specs: Array<{ key: keyof DailyGoals; label: string; view: DockView; title: string }> = [
     { key: "replies", label: "Replies", view: "replies", title: "Only replies matched through RapidAPI or explicitly marked as posted count here." },
     { key: "posts", label: "Posts", view: "ideas", title: "X-detected originals today, or posts explicitly marked shipped in Goobi when X data is unavailable." },
-    { key: "dms", label: "DM people", view: "dms", title: "Unique people with an outbound DM you explicitly marked sent today. Goobi cannot read or verify the X inbox." },
   ];
   for (const spec of specs) {
     const target = dailyGoals[spec.key], done = counts[spec.key], met = target > 0 && done >= target;
@@ -4259,7 +3689,7 @@ const VERIFY_MIN_AGE_MS = 6 * 60_000;  // give X/provider timelines time to publ
 const VERIFY_RETRY_MS = 30 * 60_000;   // a successful no-match waits; avoids hammering the expensive timeline endpoint
 const VERIFY_WINDOW_MS = 72 * HOUR_MS; // same honest attribution window as matchOutcomes
 interface DailySnap extends DailyDelta { day: string; followers?: number; } // followers = free daily snapshot (already in storage) → the measured "picking up" trend
-interface LearnStore { handle: string; scanDay: string; measureDay?: string; measureAt?: number; restId?: string; prevById: Record<string, PostMetrics>; snaps: Record<string, DailySnap>; answeredThreadIds?: Record<string, number>; }
+interface LearnStore { handle: string; scanDay: string; measureDay?: string; inboundDay?: string; measureAt?: number; restId?: string; prevById: Record<string, PostMetrics>; snaps: Record<string, DailySnap>; answeredThreadIds?: Record<string, number>; }
 function freshLearn(handle: string): LearnStore { return { handle, scanDay: "", prevById: {}, snaps: {} }; }
 let learn: LearnStore = freshLearn("");
 let learnBusy = false;
@@ -4362,7 +3792,7 @@ async function maybeRunDailyLearn(): Promise<void> {
   // events since the morning pass still credit same-day; the day-gate below only guards fetches.
   if (fillAuthorReplied(inbound, replyLog.sent) > 0) safeSet({ [CONFIG.X_REPLY_LOG_KEY]: replyLog });
   const verifyDue = verificationDue(Date.now());
-  if (learn.scanDay === today && learn.measureDay === today && !verifyDue) return; // daily passes done; pending new replies may still request one verification
+  if (learn.scanDay === today && learn.measureDay === today && learn.inboundDay === today && !verifyDue) return; // daily passes done; pending new replies may still request one verification
   learnBusy = true;
   try {
     // (A) own-post view-growth trend — CONSUME the momentum cache only. refreshOwnStats (fired
@@ -4382,12 +3812,31 @@ async function maybeRunDailyLearn(): Promise<void> {
         learn.scanDay = day2;
         pruneSnaps(learn.snaps);
         safeSet({ [CONFIG.X_LEARN_STATS_KEY]: learn });
-        captureGrowthData();
       }
     }
     // (B) Tier-2 measure-pass — the real engagement your replies earned.
     if (learn.measureDay !== today || verifyDue) await runMeasurePass(handle, today);
+    // (C) Who showed up for you — one ambient search a day backfills replies and mentions, so the
+    // Showed up queue fills without visiting /notifications.
+    if (learn.inboundDay !== today) await backfillInbound(handle, today);
   } finally { learnBusy = false; renderDock(); }
+}
+
+/** One `(to:me OR @me) -from:me` search per day. Ambient (intent: false), so the governor cuts it
+ *  first under budget pressure; the day is marked either way so a failure never retries in a loop. */
+async function backfillInbound(handle: string, today: string): Promise<void> {
+  const h = handle.replace(/^@+/, "");
+  const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({
+    type: "TWTTR_GET", path: "search-v3", query: { type: "Latest", count: "20", query: `(to:${h} OR @${h}) -from:${h}` }, intent: false,
+  });
+  if (invalidated || learn.handle !== handle) return;
+  learn.inboundDay = today;
+  safeSet({ [CONFIG.X_LEARN_STATS_KEY]: learn });
+  if (!res?.ok) return;
+  const added = inboundFromSearch(parseTimelineTweets(res.data), h, inboundKeys, Date.now());
+  if (!added.length) return;
+  for (const rec of added) pushInbound(rec);
+  foldRelationshipMemory(); schedulePersistInbound();
 }
 
 /* ---- Reciprocity engine: who engages with ME (harvested from the notifications page) ----
@@ -4550,7 +3999,21 @@ function renderThreadsPanel(d: HTMLElement, opts: { topLevel?: boolean } = {}): 
       act.title = "Open their reply on X so you can respond in-thread (Goobi never posts for you).";
       act.style.cssText = "font:600 11px -apple-system,system-ui,sans-serif;color:#e89a3c;background:rgba(232,154,60,.12);border:1px solid rgba(232,154,60,.35);border-radius:6px;padding:3px 8px;cursor:pointer";
       act.onclick = () => { if (r.postId) window.open(`https://x.com/${r.handle}/status/${r.postId}`, "_blank", "noopener"); };
-      acts.append(doneBtn, act);
+      // Draft in place when their post is on this page (usually: you're on notifications).
+      // Otherwise open it here, where Goobi's Draft reply works on the post itself.
+      const draft = document.createElement("button");
+      draft.textContent = "Draft reply"; draft.setAttribute("aria-label", `Draft a reply to @${r.handle}`);
+      draft.title = "Goobi drafts a reply to them. You review it and post it yourself.";
+      draft.style.cssText = "font:600 11px -apple-system,system-ui,sans-serif;color:#1a1208;background:#e89a3c;border:1px solid #e89a3c;border-radius:6px;padding:3px 8px;cursor:pointer";
+      draft.disabled = !r.postId;
+      draft.onclick = () => {
+        if (!r.postId) return;
+        const el = findPost(r.postId);
+        if (el) { el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" }); openDraftFromEl(el); return; }
+        toast("Opening their post. Use Goobi's Draft reply on it.");
+        location.assign(`https://x.com/${r.handle}/status/${r.postId}`);
+      };
+      acts.append(doneBtn, draft, act);
       row.append(acts);
       body.append(row);
     }
@@ -4577,9 +4040,9 @@ function renderThreadsPanel(d: HTMLElement, opts: { topLevel?: boolean } = {}): 
 function buildComments(): HTMLElement {
   const wrap = document.createElement("div"); wrap.className = "comments";
   const intro = document.createElement("section"); intro.className = "comments-intro";
-  const title = document.createElement("div"); title.className = "comments-title"; title.textContent = "Warm conversations first";
+  const title = document.createElement("div"); title.className = "comments-title"; title.textContent = "Show up for the people who show up for you";
   const copy = document.createElement("div"); copy.className = "comments-copy";
-  copy.textContent = "Comments on your own posts get the strongest warm signal. Goobi labels those separately from mentions because continuing inbound conversation is more important than cold outreach.";
+  copy.textContent = "Replies to your posts and mentions, freshest first. Answer these before cold outreach. Their own posts also rank higher in Replies.";
   intro.append(title, copy); wrap.append(intro);
   const ranked = rankThreads(inbound as InboundLite[], replyLog.sent, Date.now(), 20, completedThreadIds());
   if (ranked.total) renderThreadsPanel(wrap, { topLevel: true });
@@ -4857,7 +4320,6 @@ async function generateIdeas() {
       ownPosts,
       followers: myFollowers || undefined,
       shapeLine: (measuredIdeaShapeLine() ?? measuredShapeLine())?.line,
-      strategyLine: (() => { const gx = activeGrowthExperiment(growthStore); if (!gx) return undefined; const s = growthStrategy(gx.strategyId); return `${s.label}. Hypothesis: ${s.hypothesis} Post brief: ${s.postBrief}`; })(),
     });
     if (resp?.error === "no-key") { ideasError = "Add your Anthropic key in the Goobi panel to write post ideas."; return; }
     if (!resp || resp.error || !resp.ideas?.length) { ideasError = resp?.error ? `Couldn't write ideas: ${friendlyErr(resp.error)}` : "Couldn't write ideas — try again."; return; }
@@ -4920,8 +4382,7 @@ function markPosted(rec: IdeaRecord, posted: boolean): void {
   rec.status = posted ? "posted" : "working";
   rec.postedAt = posted ? Date.now() : undefined;
   if (posted) clearReminderFields(rec); // a shipped draft's reminder is served (chip + badge clear)
-  if (!posted) { rec.publication = undefined; rec.growthExperimentId = undefined; rec.growthStrategyId = undefined; }
-  else tagIdeaGrowth(rec, rec.postedAt);
+  if (!posted) rec.publication = undefined;
   if (posted) reconcileIdeasWithOwnPosts();
   if (posted) goobiReact("cheer", "Posted! 🎉", "saved to your history", 3200);
   persistIdeas(); renderDock();
@@ -4988,18 +4449,24 @@ async function rewriteIdea(rec: IdeaRecord, steer: string): Promise<void> {
   if (ideaBusy.has(rec.id) || !steer.trim()) return;
   ideaBusy.add(rec.id); goobiDrafting = true; refreshGoobi(); renderDock();
   const prior = rec.text;
-  const resp = await send<{ text?: string; error?: string }>({ type: "POST_IDEA_REWRITE", text: rec.text, steer: steer.trim(), source: rec.src?.text, pattern: rec.pattern });
-  ideaBusy.delete(rec.id); goobiDrafting = false; refreshGoobi();
-  if (resp?.text) { ideaUndo.set(rec.id, prior); rec.text = resp.text; rec.grade = undefined; rec.lastEditedAt = Date.now(); persistIdeas(); } // clear the now-stale grade (its call-out described the old text)
-  else toast(resp?.error === "no-key" ? "Add your Anthropic key to rewrite ideas." : "Rewrite failed — try again.");
-  renderDock();
+  try {
+    const resp = await send<{ text?: string; error?: string }>({ type: "POST_IDEA_REWRITE", text: prior, steer: steer.trim(), source: rec.src?.text, pattern: rec.pattern });
+    // Do not overwrite edits, a removed draft, or a post marked as shipped while waiting.
+    if (!ideaQueue.includes(rec) || rec.text !== prior || rec.status !== "working") return;
+    if (resp?.text?.trim()) { ideaUndo.set(rec.id, prior); rec.text = resp.text.trim(); rec.grade = undefined; rec.lastEditedAt = Date.now(); persistIdeas(); }
+    else toast(resp?.error === "no-key" ? "Add your Anthropic key to rewrite ideas." : `Rewrite failed: ${friendlyErr(resp?.error || "bad-output")}. Your draft is unchanged.`);
+  } catch {
+    toast("Rewrite could not finish. Your draft is unchanged. Try again.");
+  } finally {
+    ideaBusy.delete(rec.id); goobiDrafting = false; refreshGoobi(); renderDock();
+  }
 }
 
 /** The quick-shape row: steer chips + a free nudge + undo. */
 function steerRow(rec: IdeaRecord): HTMLElement {
   const wrap = document.createElement("div"); wrap.className = "idea-steer";
   if (ideaBusy.has(rec.id)) { const b = document.createElement("div"); b.className = "idea-steerbusy"; b.textContent = "✨ Goobi's rewriting this one…"; wrap.append(b); return wrap; }
-  const CHIPS: [string, string][] = [["Punchier", "punchier, sharper hook"], ["Shorter", "shorter and tighter"], ["+ number", "add a specific number or concrete detail"], ["More me", "more in my own voice, less generic"]];
+  const CHIPS: [string, string][] = [["Punchier", "punchier, sharper opening without exaggerating"], ["Shorter", "shorter and tighter while preserving the point"], ["More concrete", "Make the point more concrete using only details already supplied. Never invent a number, result, or personal experience."], ["More me", "more in my own voice, less generic"]];
   for (const [label, steer] of CHIPS) { const b = document.createElement("button"); b.className = "idea-chip"; b.textContent = label; b.onclick = () => void rewriteIdea(rec, steer); wrap.append(b); }
   if (ideaUndo.has(rec.id)) { const u = document.createElement("button"); u.className = "idea-chip idea-undo"; u.textContent = "↶ Undo"; u.title = "Revert the last rewrite"; u.onclick = () => { const p = ideaUndo.get(rec.id); if (p != null) { rec.text = p; ideaUndo.delete(rec.id); rec.lastEditedAt = Date.now(); persistIdeas(); renderDock(); } }; wrap.append(u); }
   const inp = document.createElement("input"); inp.className = "idea-steerin"; inp.type = "text"; inp.placeholder = "or nudge it…";
@@ -5244,182 +4711,6 @@ let targetAddMsg = "";
 const dismissedSuggestions = new Set<string>(); // session-only (resets on reload) — "× not interested"
 function persistTargets(): void { safeSet({ [CONFIG.X_TARGETS_KEY]: targetStore }); }
 
-/* ---------- DM workspace: deliberate, draft-only relationship growth ---------- */
-let dmStore: DmStore = freshDmStore("");
-const dmExpanded = new Set<string>();
-const dmBusy = new Set<string>();
-const dmContextDrafts = new Map<string, string>();
-let dmAdding = false;
-let dmAddMsg = "";
-let dmContextRefreshes = 0;
-let dmPersistChain: Promise<void> = Promise.resolve();
-
-function dmStorageKey(owner = dmStore.ownerHandle): string { return `${CONFIG.X_DM_WORKSPACE_KEY}:${owner.toLowerCase()}`; }
-function persistDms(snapshot: DmStore = dmStore): void {
-  const owner = snapshot.ownerHandle;
-  if (!owner) return;
-  dmPersistChain = dmPersistChain.then(async () => {
-    const stored = await getLocal(dmStorageKey(owner)) as DmStore | undefined;
-    const now = Date.now();
-    const normalizedStored = pruneDmStore(stored, owner, now);
-    const merged = mergeDmStores(normalizedStored, snapshot, owner, now);
-    if (invalidated || !contextOK()) return;
-    if (JSON.stringify(merged) !== JSON.stringify(normalizedStored)) {
-      try { await chrome.storage.local.set({ [dmStorageKey(owner)]: merged }); } catch { return; }
-    }
-    if (dmStore.ownerHandle === owner) dmStore = mergeDmStores(dmStore, merged, owner, Date.now());
-  }).catch(() => { /* best-effort local CRM persistence */ });
-}
-async function ensureDmOwner(): Promise<void> {
-  const owner = (await myHandle()).toLowerCase();
-  if (!owner) { if (dmStore.ownerHandle) { dmStore = freshDmStore(""); dmExpanded.clear(); dmContextDrafts.clear(); renderDock(); } return; }
-  if (owner === dmStore.ownerHandle) return;
-  dmStore = pruneDmStore(await getLocal(dmStorageKey(owner)) as DmStore | undefined, owner, Date.now());
-  dmExpanded.clear(); dmContextDrafts.clear();
-  if (dockView === "dms") renderDock();
-}
-function dmMutate(next: DmStore): void { dmStore = next; persistDms(); renderDock(); }
-function dmAge(at?: number): string {
-  if (!at) return "";
-  const mins = Math.max(0, Math.floor((Date.now() - at) / 60_000));
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60); if (hours < 48) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-}
-function dmDueLabel(candidate: DmCandidate): string {
-  const at = candidate.snoozedUntil ?? candidate.dueAt; if (!at) return "";
-  const days = Math.ceil((at - Date.now()) / DAY_MS);
-  return days <= 0 ? "follow-up due" : candidate.snoozedUntil ? `snoozed ${days}d` : `follow-up in ${days}d`;
-}
-
-function dmSuggestions(): ReturnType<typeof rankDmSuggestions> {
-  const owner = dmStore.ownerHandle;
-  const inputs: DmSuggestionInput[] = [];
-  for (const handle of Object.keys(relationshipMemory.owners[owner]?.accounts ?? {})) {
-    const e = connectionEvidence(relationshipMemory, owner, handle, Date.now());
-    if (!e) continue;
-    const reach = authorReach.get(handle);
-    inputs.push({ handle, followers: reach?.followers, bio: reach?.bio, source: "relationship", exactExchanges: e.completed, activeWeeks: e.activeWeeks, lastAt: e.lastAt });
-  }
-  if (targetStore.handle.toLowerCase() === owner) for (const target of targetStore.targets) {
-    const reach = authorReach.get(target.handle.toLowerCase()), post = targetPosts.get(target.handle);
-    inputs.push({ handle: target.handle, followers: target.followers, bio: reach?.bio, source: "target", publicContext: post?.text, lastAt: post?.postedAt });
-  }
-  return rankDmSuggestions(inputs, new Set(dmStore.candidates.map((c) => c.handle)), Date.now(), 5);
-}
-
-function planDm(input: Parameters<typeof addDmCandidate>[2]): void {
-  const result = addDmCandidate(dmStore, dmStore.ownerHandle, input, Date.now());
-  if (result.error && !result.candidate) { toast(result.error); return; }
-  dmStore = result.store;
-  if (result.candidate) { dmExpanded.add(result.candidate.handle); dmAddMsg = ""; }
-  persistDms();
-  if (dockView !== "dms") dockView = "dms";
-  renderDock();
-}
-
-function planDmFromTarget(handle: string): void {
-  if (targetStore.handle.toLowerCase() !== dmStore.ownerHandle) { toast("That Target list belongs to another configured account. Reopen Goobi on the current account first."); return; }
-  const target = targetStore.targets.find((t) => t.handle.toLowerCase() === handle.toLowerCase());
-  if (!target) return;
-  const now = Date.now(), post = targetPosts.get(target.handle), reach = authorReach.get(target.handle.toLowerCase());
-  planDm({ handle: target.handle, followers: target.followers, bioSnapshot: reach?.bio, source: "target", stage: "warming", intent: "connect",
-    reasons: [{ id: `target:${target.handle}`, label: "Saved target · research before reaching out", detail: post?.text, source: post?.text ? "observed" : "user", capturedAt: now }],
-    context: post?.text ? [{ id: `post:${post.id || now}`, kind: "public_post", source: "observed", text: post.text, postId: post.id, url: post.id ? `https://x.com/${target.handle}/status/${post.id}` : undefined, capturedAt: now }] : [],
-  });
-}
-
-function planDmFromReplySpot(opportunity: Opp): void {
-  const now = Date.now();
-  const connection = connectionEvidence(relationshipMemory, dmStore.ownerHandle, opportunity.author, now);
-  planDm({ handle: opportunity.author, name: opportunity.name, avatar: opportunity.avatar, followers: knownFollowers(opportunity),
-    source: connection?.established ? "relationship" : "reply_spot", stage: connection?.established ? "ready" : "warming", intent: "connect",
-    reasons: [{ id: `reply-spot:${opportunity.id}`, label: connection?.established ? `${connection.completed} exact exchanges across ${connection.activeWeeks} weeks` : "Relevant public post · warm up before moving private", detail: opportunity.text, source: connection?.established ? "measured" : "observed", sourceRef: opportunity.id, capturedAt: now }],
-    context: [{ id: `post:${opportunity.id}`, kind: "public_post", source: "observed", text: opportunity.text, postId: opportunity.id, url: `https://x.com/${opportunity.author}/status/${opportunity.id}`, capturedAt: now }],
-  });
-}
-
-async function addDmByHandle(raw: string, why: string): Promise<void> {
-  if (dmAdding) return;
-  const handle = raw.replace(/^@+/, "").trim();
-  if (!handle) { dmAddMsg = "Enter an @handle."; renderDock(); return; }
-  if (why.replace(/\s/g, "").length < 20) { dmAddMsg = "Add a specific ‘why now?’ note (at least 20 characters)."; renderDock(); return; }
-  const owner = dmStore.ownerHandle;
-  dmAdding = true; dmAddMsg = `Checking @${handle}…`; renderDock();
-  let profile: ReturnType<typeof parseUser> = null;
-  try {
-    const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({ type: "TWTTR_GET", path: "user", query: { username: handle }, intent: true });
-    if (dmStore.ownerHandle !== owner) return;
-    if (res?.ok) profile = parseUser(res.data);
-    else if (res?.error && res.error !== "no-twttr-config") { dmAddMsg = `Couldn't refresh @${handle}; saved from your note instead.`; }
-    const now = Date.now();
-    const result = addDmCandidate(dmStore, owner, {
-      handle: profile?.handle || handle, name: profile?.name, userId: profile?.id, followers: profile?.followers, bioSnapshot: profile?.bio,
-      source: "manual", stage: "research", goal: why, intent: "connect",
-      reasons: [{ id: `note:${now}`, label: "Why now", detail: why, source: "user", capturedAt: now }],
-      context: profile?.bio ? [{ id: `profile:${profile.id || now}`, kind: "profile", source: "observed", text: profile.bio, capturedAt: now }] : [],
-    }, now);
-    dmStore = result.store;
-    if (result.error) dmAddMsg = result.error;
-    else if (result.candidate) { dmExpanded.add(result.candidate.handle); dmAddMsg = ""; persistDms(); }
-  } finally { dmAdding = false; renderDock(); }
-}
-
-async function refreshDmContext(handle: string): Promise<void> {
-  if (dmBusy.has(handle) || dmContextRefreshes >= 2) { if (dmContextRefreshes >= 2) toast("Public-context refresh is capped at two people per session."); return; }
-  const owner = dmStore.ownerHandle;
-  dmBusy.add(handle); dmContextRefreshes++; renderDock();
-  try {
-    const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({ type: "TWTTR_GET", path: "search-v3", query: { type: "Latest", count: "10", query: `from:${handle}` }, intent: true });
-    if (dmStore.ownerHandle !== owner) return;
-    if (!res?.ok) { toast(res?.error === "no-twttr-config" ? "Add your RapidAPI key to refresh public context." : "Couldn't refresh public context."); return; }
-    const post = parseTimelineTweets(res.data).filter((t) => t.author.toLowerCase() === handle && !t.isReply && t.text).sort((a, b) => (b.postedAt ?? 0) - (a.postedAt ?? 0))[0];
-    if (!post) { toast(`No recent original post found for @${handle}.`); return; }
-    dmStore = appendDmContext(dmStore, handle, "public_post", "observed", post.text, Date.now(), { postId: post.id, url: `https://x.com/${handle}/status/${post.id}` });
-    persistDms();
-  } finally { dmBusy.delete(handle); renderDock(); }
-}
-
-async function draftDmFor(candidate: DmCandidate, phase: DmPhase): Promise<void> {
-  const owner = dmStore.ownerHandle;
-  candidate = dmStore.candidates.find((c) => c.handle === candidate.handle) ?? candidate;
-  const check = canDraftDm(candidate, phase, Date.now());
-  if (!check.ok) { toast(check.reason || "Add more context before drafting."); return; }
-  const sendGate = canMarkDmSend(dmStore, phase, Date.now()); if (!sendGate.ok) { toast(sendGate.reason || "Pause DMs for now."); return; }
-  if (dmBusy.has(candidate.handle)) return;
-  dmBusy.add(candidate.handle); renderDock();
-  try {
-    const product = xProducts.find((p) => p.name === candidate.productName);
-    const resp = await send<{ text?: string; error?: string }>({ type: "DRAFT_DM", handle: candidate.handle, intent: candidate.intent, phase, goal: candidate.goal,
-      recipient: { name: candidate.name, bio: candidate.bioSnapshot, followers: candidate.followers }, product,
-      reasons: candidate.reasons, context: candidate.context.filter((x) => !x.removedAt), priorMessages: candidate.touches });
-    if (dmStore.ownerHandle !== owner) return;
-    if (resp?.error) { toast(`Couldn't draft: ${friendlyErr(resp.error)}.`); return; }
-    if (resp?.text) { dmStore = updateDmCandidate(dmStore, candidate.handle, { draft: resp.text, draftPhase: phase }, Date.now()); persistDms(); }
-  } finally { dmBusy.delete(candidate.handle); renderDock(); }
-}
-
-function markCurrentDmSent(handle: string): void {
-  const candidate = dmStore.candidates.find((c) => c.handle === handle);
-  if (!candidate) return;
-  const text = candidate.draft?.trim(), phase = candidate.draftPhase;
-  if (!text || !phase) return;
-  const lifecycle = canDraftDm(candidate, phase, Date.now());
-  if (!lifecycle.ok && !window.confirm(`${lifecycle.reason}\n\nIf you already sent it on X, record that fact anyway?`)) return;
-  const dupe = findDmDuplicate(dmStore, text);
-  if (dupe && !window.confirm(`This is too similar to a recent DM to @${dupe.handle}. Goobi recommends editing it.\n\nIf you already sent it on X, record it anyway?`)) return;
-  const sendGate = canMarkDmSend(dmStore, phase, Date.now());
-  if (!sendGate.ok && !window.confirm(`${sendGate.reason}\n\nIf you already sent it on X, record that fact anyway?`)) return;
-  dmMutate(markDmSent(dmStore, candidate.handle, text, phase, Date.now()));
-}
-
-function saveDmContext(candidate: DmCandidate, kind: DmContextKind, asReply = false): void {
-  const text = (dmContextDrafts.get(candidate.handle) || "").trim();
-  if (!text) { toast("Paste a message or write a note first."); return; }
-  dmStore = asReply ? markDmReplied(dmStore, candidate.handle, text, Date.now()) : appendDmContext(dmStore, candidate.handle, kind, "user", text, Date.now());
-  dmContextDrafts.delete(candidate.handle); persistDms(); renderDock();
-}
-
 /** The ONLY measured-on-our-data factor: how our replies to this handle have actually done.
  *  Neutral (undefined → 1.0 in the ranker) for a new candidate — never imputed. */
 function learnedMultForHandle(handle: string, agg: ReturnType<typeof aggregateAccounts>): number | undefined {
@@ -5582,6 +4873,10 @@ async function pollTargets(): Promise<void> {
 }
 
 async function draftTargetReply(handle: string): Promise<void> {
+  if (!enabled || paused || invalidated || !contextOK()) return;
+  const generation = scoreGeneration;
+  const account = getSelf();
+  const current = () => generation === scoreGeneration && account === getSelf() && !invalidated && contextOK() && enabled && !paused && targetPosts.get(handle) === post;
   const post = targetPosts.get(handle);
   if (!post?.text || targetBusy.has(handle)) return;
   targetBusy.add(handle); goobiDrafting = true; refreshGoobi(); renderDock();
@@ -5595,9 +4890,10 @@ async function draftTargetReply(handle: string): Promise<void> {
       const scored = await send<{ scores?: ScoredPost[]; error?: string }>({
         type: "SCORE_POSTS", posts: [{ i: 0, author: post.author, text: post.text.slice(0, 400), context: post.context?.slice(0, 320) }],
       });
+      if (!current()) return;
       if (scored?.error === "no-key") { toast("Add your Anthropic key in the Goobi panel to score and draft replies."); return; }
       const s = scored?.scores?.[0];
-      if (!s) { toast("Couldn't score that post before drafting — try again."); return; }
+      if (!hasCompleteXScores(scored?.scores, [0]) || !s) { toast("Couldn't score that post before drafting — try again."); return; }
       const reason = (s.reason || "").split(/\s+/).slice(0, 6).join(" ");
       const category = catId(s.category);
       const products = category === "promote" && Array.isArray(s.products)
@@ -5606,7 +4902,8 @@ async function draftTargetReply(handle: string): Promise<void> {
       const freshCandidate = pickFreshReachCandidates([{
         ...post, followers: target?.followers, isReply: false,
       }], myFollowers, Date.now(), replyLog.authors, 1)[0];
-      const isFreshReach = freshReachContentEligible(s) && !!freshCandidate;
+      const contribution = assessXContribution({ ...s, text: post.text.slice(0, 400), context: post.context?.slice(0, 320) });
+      const isFreshReach = contribution.eligible && freshReachContentEligible(s) && !!freshCandidate;
       const targetFreshEvidence: FreshReachEvidence | undefined = isFreshReach && freshCandidate ? {
         runId: `target.${Date.now().toString(36)}`, discoveredAt: Date.now(), observedAt: post.observedAt ?? Date.now(),
         expiresAt: (post.postedAt ?? Date.now()) + FRESH_REACH_MAX_AGE_MS,
@@ -5624,12 +4921,15 @@ async function draftTargetReply(handle: string): Promise<void> {
         reason, category, products, anchor: s.anchor, replyMove: s.replyMove, replyBrief: s.replyBrief, risk: s.risk,
         postedAt: post.postedAt, likes: post.likes, replies: post.replies,
         reposts: post.reposts, quotes: post.quotes, views: post.views, followers: target?.followers,
-        source: isFreshReach ? "fresh-reach" : "target", freshReach: targetFreshEvidence,
+        source: isFreshReach ? "fresh-reach" : "target", freshReach: targetFreshEvidence, manual: !contribution.eligible,
       };
       opps.set(post.id, opp);
       seen.set(post.id, { score: s.score, reason, category, products, anchor: s.anchor, replyMove: s.replyMove, replyBrief: s.replyBrief, risk: s.risk });
     }
-    const angle = initialAngle(opp.category);
+    const contribution = assessXContribution(opp);
+    if (!contribution.eligible) toast(`Your selected post: ${contribution.reason.toLowerCase()}. Review the draft carefully.`);
+    const groundedGuidance = contribution.ready ? opp : undefined;
+    const angle = initialAngle(groundedGuidance?.category);
     const authorLine = [
       `@${opp.author}`,
       knownFollowers(opp) != null ? `~${fmtCount(knownFollowers(opp))} followers` : "",
@@ -5642,332 +4942,14 @@ async function draftTargetReply(handle: string): Promise<void> {
         : "This tracked post was originally a Fresh reach opening but has since cooled or filled. Do not imply urgency; draft only a contribution that remains specifically worthwhile."
       : "This is a user selected target account. The post is not inside the strict fresh reach window, so do not imply urgency or manufacture a reason to reply. Draft only a specific, self contained contribution.";
     const resp = await send<{ reply?: string; error?: string }>({
-      type: "DRAFT_REPLY", author: post.author, text: post.text, context: post.context, angle, style: preferredReplyStyle(),
-      product: productContext(opp.products?.[0]), reason: opp.reason, category: opp.category, anchor: opp.anchor, replyBrief: opp.replyBrief,
+      type: "DRAFT_REPLY", author: post.author, text: post.text.slice(0, X_PAYLOAD_LIMITS.text), context: post.context?.slice(0, X_PAYLOAD_LIMITS.context), angle, style: preferredReplyStyle(),
+      product: productContext(opp.products?.[0])?.slice(0, X_PAYLOAD_LIMITS.product), reason: groundedGuidance?.reason?.slice(0, X_PAYLOAD_LIMITS.reason), category: groundedGuidance?.category, anchor: groundedGuidance?.anchor, replyBrief: groundedGuidance?.replyBrief,
       authorLine, opportunityLine,
     });
     if (resp?.error === "no-key") { toast("Add your Anthropic key in the Goobi panel to draft replies."); return; }
+    if (!current()) return;
     if (resp?.reply) targetDrafts.set(handle, resp.reply); else toast("Couldn't draft a reply — try again.");
   } finally { targetBusy.delete(handle); goobiDrafting = false; refreshGoobi(); renderDock(); }
-}
-
-/* ---- Fresh Reach radar: discover larger accounts through governed Top + Latest searches ---- */
-/** Cross-session persistence for the two coverage caches — implements the governor's stated v2.
- *  MERGE-into-stored (never overwrite: the long-session memory bound clears the in-memory maps,
- *  and a plain write would wipe the compounding history), prune past-TTL on both load and write,
- *  cap sizes. authorReach is PUBLIC author data (no owner stamp); heavyHitters is derived from
- *  the user's niche QUERY, so it's stamped with the niche and flushed when the niche changes. */
-const REACH_PERSIST_MAX = 600, HEAVY_PERSIST_MAX = 400;
-type ReachEntry = { followers?: number; following?: number; bio?: string; at: number };
-function mergeHeavyHitterEntry(stored: HeavyHitterEntry | undefined, live: HeavyHitterEntry): HeavyHitterEntry {
-  if (!stored) return live;
-  const allIds = [...new Set([...(stored.openingPostIds ?? []), ...(live.openingPostIds ?? [])])];
-  const ids = allIds.slice(-20);
-  const checkCounts = mergeFreshReachCounters(stored.checkCounts, live.checkCounts, stored.checks ?? 0, live.checks ?? 0);
-  const openingBaseCount = Math.max(
-    stored.openingBaseCount ?? stored.strongOpenings ?? stored.openingPostIds?.length ?? 0,
-    live.openingBaseCount ?? live.strongOpenings ?? live.openingPostIds?.length ?? 0,
-  );
-  const openingEventIds = [...new Set([...(stored.openingEventIds ?? []), ...(live.openingEventIds ?? [])])];
-  const liveIsNewer = (live.lastSeenAt ?? live.at ?? 0) >= (stored.lastSeenAt ?? stored.at ?? 0);
-  const shortlist = (live.shortlistAt ?? 0) >= (stored.shortlistAt ?? 0) ? live : stored;
-  const now = Date.now();
-  const storedFallback = stored.lastSeenAt ?? stored.discoveredAt ?? stored.at;
-  const liveFallback = live.lastSeenAt ?? live.discoveredAt ?? live.at;
-  const distribution = strongestFreshReachEvidence(
-    { value: stored.distributionScore, observedAt: stored.distributionObservedAt ?? storedFallback },
-    { value: live.distributionScore, observedAt: live.distributionObservedAt ?? liveFallback },
-    now,
-  );
-  const viewRate = strongestFreshReachEvidence(
-    { value: stored.viewRate, observedAt: stored.viewRateObservedAt ?? storedFallback },
-    { value: live.viewRate, observedAt: live.viewRateObservedAt ?? liveFallback },
-    now,
-  );
-  const peakViews = strongestFreshReachEvidence(
-    { value: stored.peakViews, observedAt: stored.peakViewsObservedAt ?? storedFallback },
-    { value: live.peakViews, observedAt: live.peakViewsObservedAt ?? liveFallback },
-    now,
-  );
-  const peakEngagements = strongestFreshReachEvidence(
-    { value: stored.peakEngagements, observedAt: stored.peakEngagementsObservedAt ?? storedFallback },
-    { value: live.peakEngagements, observedAt: live.peakEngagementsObservedAt ?? liveFallback },
-    now,
-  );
-  return {
-    ...stored, ...live,
-    followers: liveIsNewer ? live.followers : stored.followers,
-    engRate: liveIsNewer ? live.engRate : stored.engRate,
-    n: Math.max(stored.n, live.n),
-    at: Math.max(stored.at ?? 0, live.at ?? 0) || undefined,
-    discoveredAt: Math.min(stored.discoveredAt ?? Infinity, live.discoveredAt ?? Infinity) === Infinity ? undefined : Math.min(stored.discoveredAt ?? Infinity, live.discoveredAt ?? Infinity),
-    lastSeenAt: Math.max(stored.lastSeenAt ?? 0, live.lastSeenAt ?? 0) || undefined,
-    lastCheckedAt: Math.max(stored.lastCheckedAt ?? 0, live.lastCheckedAt ?? 0) || undefined,
-    checkCounts: Object.keys(checkCounts).length ? checkCounts : undefined,
-    checks: freshReachCounterTotal(checkCounts) || undefined,
-    openingPostIds: ids.length ? ids : undefined,
-    openingBaseCount: openingBaseCount || undefined,
-    openingEventIds: openingEventIds.length ? openingEventIds : undefined,
-    strongOpenings: Math.max(openingBaseCount + openingEventIds.length, allIds.length, stored.strongOpenings ?? 0, live.strongOpenings ?? 0) || undefined,
-    distributionScore: distribution.value,
-    distributionObservedAt: distribution.observedAt,
-    viewRate: viewRate.value,
-    viewRateObservedAt: viewRate.observedAt,
-    peakViews: peakViews.value,
-    peakViewsObservedAt: peakViews.observedAt,
-    peakEngagements: peakEngagements.value,
-    peakEngagementsObservedAt: peakEngagements.observedAt,
-    source: stored.source === "top" || live.source === "top" ? "top" : (live.source ?? stored.source),
-    shortlisted: shortlist.shortlisted,
-    replyViewOutcomes: shortlist.replyViewOutcomes,
-    replyViewScore: shortlist.replyViewScore,
-    bestReplyViews: shortlist.bestReplyViews,
-    shortlistAt: shortlist.shortlistAt,
-  };
-}
-async function persistReachCaches(): Promise<void> {
-  // Two-tab note: this read-modify-write can drop the OTHER tab's increments (both merge from the
-  // same stored snapshot; last writer wins). Accepted — every entry is a TTL'd, refetchable cache.
-  const now = Date.now();
-  // authorReach: merge fresh, real entries (pending/failed are session-only states, never persisted)
-  const storedR = (await getLocal(CONFIG.X_AUTHOR_REACH_KEY)) as Record<string, ReachEntry> | undefined;
-  const mergedR: Record<string, ReachEntry> = {};
-  for (const [k, v] of Object.entries(storedR ?? {})) if (v && now - v.at < AUTHOR_REACH_TTL_MS) mergedR[k] = v;
-  for (const [k, v] of authorReach) if (!v.pending && !v.failed && now - v.at < AUTHOR_REACH_TTL_MS) mergedR[k] = { followers: v.followers, following: v.following, bio: v.bio, at: v.at };
-  const rKeys = Object.keys(mergedR);
-  if (rKeys.length > REACH_PERSIST_MAX) for (const k of rKeys.sort((a, b) => mergedR[a].at - mergedR[b].at).slice(0, rKeys.length - REACH_PERSIST_MAX)) delete mergedR[k];
-  safeSet({ [CONFIG.X_AUTHOR_REACH_KEY]: mergedR });
-  // heavyHitters: same merge, stamped with the niche that produced it
-  const niche = xNiche.trim();
-  const ownerHandle = (await myHandle() || getSelf()).replace(/^@+/, "").trim().toLowerCase();
-  if (niche && ownerHandle) {
-    const storedH = (await getLocal(CONFIG.X_HEAVY_HITTERS_KEY)) as HeavyHitterStore | undefined;
-    const mergedH: Record<string, HeavyHitterEntry> = {};
-    if (storedH?.ownerHandle === ownerHandle && storedH.niche === niche) for (const [k, v] of Object.entries(storedH.entries ?? {})) if (v?.at && now - v.at < HEAVY_HITTER_TTL_MS) mergedH[k] = v;
-    for (const [k, v] of heavyHitters) if (v.at && now - v.at < HEAVY_HITTER_TTL_MS) mergedH[k] = mergeHeavyHitterEntry(mergedH[k], v);
-    const hKeys = Object.keys(mergedH);
-    if (hKeys.length > HEAVY_PERSIST_MAX) for (const k of hKeys.sort((a, b) => (mergedH[a].at ?? 0) - (mergedH[b].at ?? 0)).slice(0, hKeys.length - HEAVY_PERSIST_MAX)) delete mergedH[k];
-    safeSet({ [CONFIG.X_HEAVY_HITTERS_KEY]: { ownerHandle, niche, entries: mergedH } });
-  }
-}
-let persistReachTimer: number | undefined;
-function schedulePersistReach(): void {
-  if (persistReachTimer) clearTimeout(persistReachTimer);
-  persistReachTimer = setTimeout(() => { persistReachTimer = undefined; void persistReachCaches(); }, 2000) as unknown as number;
-}
-
-let heavyHitters = new Map<string, HeavyHitterEntry>(); // persistent Fresh Reach radar: size, observed engagement, checks, and strong openings
-let heavyLoading = false;
-let showAllFreshRadar = false;
-interface HeavyRefreshResult {
-  discovered: number; total: number; budgetLimited: boolean;
-  providerCalls: number; cacheHits: number;
-  status?: number; error?: string;
-}
-const heavyFlights = new Map<string, Promise<HeavyRefreshResult>>();
-let heavyTried = false; // auto-discover once per session on entering Targets
-
-/** Fold the max-10 settled reply-view keep-list into the durable radar. The reply ledger remains
- * the source of truth; these copied fields only keep API rotation/check timestamps useful. */
-function syncFreshReachShortlistIntoRadar(): FreshReachShortlistAccount[] {
-  const shortlist = currentFreshReachShortlist();
-  const desired = new Map(shortlist.map((winner) => [winner.handle, winner]));
-  let changed = false;
-  for (const [handle, entry] of heavyHitters) {
-    const winner = desired.get(handle);
-    if (!winner) {
-      if (entry.shortlisted || entry.replyViewOutcomes != null || entry.replyViewScore != null || entry.bestReplyViews != null || entry.shortlistAt != null) {
-        changed = true;
-        delete entry.shortlisted;
-        delete entry.replyViewOutcomes;
-        delete entry.replyViewScore;
-        delete entry.bestReplyViews;
-        delete entry.shortlistAt;
-      }
-      continue;
-    }
-    desired.delete(handle);
-    if (!entry.shortlisted || entry.followers !== winner.followers || entry.replyViewOutcomes !== winner.outcomes
-      || entry.replyViewScore !== winner.replyViewScore || entry.bestReplyViews !== winner.bestReplyViews || entry.shortlistAt !== winner.lastOutcomeAt) changed = true;
-    heavyHitters.set(handle, {
-      ...entry,
-      followers: winner.followers,
-      at: Math.max(entry.at ?? 0, winner.lastOutcomeAt),
-      discoveredAt: entry.discoveredAt ?? winner.lastOutcomeAt,
-      shortlisted: true,
-      replyViewOutcomes: winner.outcomes,
-      replyViewScore: winner.replyViewScore,
-      bestReplyViews: winner.bestReplyViews,
-      shortlistAt: winner.lastOutcomeAt,
-    });
-    authorReach.set(winner.handle, { ...(authorReach.get(winner.handle) ?? { at: winner.lastOutcomeAt }), followers: winner.followers, at: Date.now() });
-  }
-  for (const winner of desired.values()) {
-    if (!winner.followers) continue;
-    changed = true;
-    heavyHitters.set(winner.handle, {
-      followers: winner.followers,
-      engRate: 0,
-      n: 0,
-      at: winner.lastOutcomeAt,
-      discoveredAt: winner.lastOutcomeAt,
-      shortlisted: true,
-      replyViewOutcomes: winner.outcomes,
-      replyViewScore: winner.replyViewScore,
-      bestReplyViews: winner.bestReplyViews,
-      shortlistAt: winner.lastOutcomeAt,
-    });
-    authorReach.set(winner.handle, { followers: winner.followers, at: Date.now() });
-  }
-  if (changed) schedulePersistReach();
-  return shortlist;
-}
-
-/** Fold niche-search authors into the persistent radar. Top and Latest are discovery evidence only;
- * every individual post still has to pass the strict live/content gates before it becomes a reply. */
-function captureFreshRadarTweets(tweets: readonly TwttrTweet[], source: "top" | "latest"): number {
-  const now = Date.now();
-  let discovered = 0;
-  const grouped = new Map<string, { followers: number; observedAt: number; rates: number[]; viewRates: number[]; distribution: number[]; views: number[]; engagements: number[] }>();
-  for (const tweet of tweets) {
-    if (tweet.isReply || !tweet.author || !tweet.followers || tweet.followers < Math.max(2, myFollowers * 2)) continue;
-    if (!tweet.text || looksLikeRT(tweet.text) || !isEnglish(tweet.text, tweet.lang) || isBait(tweet.text)) continue;
-    const handle = tweet.author.toLowerCase();
-    if (!/^[a-z0-9_]{1,15}$/.test(handle) || handle === selfHandle) continue;
-    const snapshotAt = tweet.observedAt ?? now;
-    const signals = freshReachPostSignals(tweet, snapshotAt);
-    const engagementRate = signals.engagementRate ?? 0;
-    const group = grouped.get(handle) ?? { followers: tweet.followers, observedAt: snapshotAt, rates: [], viewRates: [], distribution: [], views: [], engagements: [] };
-    group.followers = tweet.followers;
-    group.observedAt = Math.min(group.observedAt, snapshotAt); // conservative when snapshots are mixed
-    group.rates.push(engagementRate);
-    if (signals.viewRate != null) group.viewRates.push(signals.viewRate);
-    group.distribution.push(signals.distributionScore);
-    if (tweet.views != null) group.views.push(tweet.views);
-    if (signals.engagements != null) group.engagements.push(signals.engagements);
-    grouped.set(handle, group);
-  }
-  const robust = (values: number[]): number => {
-    if (!values.length) return 0;
-    const sorted = [...values].sort((a, b) => a - b);
-    const median = sorted[Math.floor((sorted.length - 1) / 2)];
-    return 0.65 * sorted[sorted.length - 1] + 0.35 * median;
-  };
-  for (const [handle, group] of grouped) {
-    const evidenceAt = group.observedAt;
-    const previous = heavyHitters.get(handle);
-    if (!previous) discovered++;
-    const observedRate = robust(group.rates);
-    const observedDistribution = robust(group.distribution);
-    const observedViewRate = robust(group.viewRates);
-    const fallback = previous?.lastSeenAt ?? previous?.discoveredAt ?? previous?.at;
-    const distribution = strongestFreshReachEvidence(
-      { value: previous?.distributionScore, observedAt: previous?.distributionObservedAt ?? fallback },
-      { value: observedDistribution, observedAt: evidenceAt },
-      now,
-    );
-    const viewRate = strongestFreshReachEvidence(
-      { value: previous?.viewRate, observedAt: previous?.viewRateObservedAt ?? fallback },
-      { value: observedViewRate, observedAt: group.viewRates.length ? evidenceAt : undefined },
-      now,
-    );
-    const peakViews = strongestFreshReachEvidence(
-      { value: previous?.peakViews, observedAt: previous?.peakViewsObservedAt ?? fallback },
-      { value: group.views.length ? Math.max(...group.views) : undefined, observedAt: group.views.length ? evidenceAt : undefined },
-      now,
-    );
-    const peakEngagements = strongestFreshReachEvidence(
-      { value: previous?.peakEngagements, observedAt: previous?.peakEngagementsObservedAt ?? fallback },
-      { value: group.engagements.length ? Math.max(...group.engagements) : undefined, observedAt: group.engagements.length ? evidenceAt : undefined },
-      now,
-    );
-    heavyHitters.set(handle, {
-      ...previous,
-      followers: group.followers,
-      engRate: source === "top" ? observedRate : (previous?.engRate ?? observedRate),
-      distributionScore: distribution.value,
-      distributionObservedAt: distribution.observedAt,
-      viewRate: viewRate.value,
-      viewRateObservedAt: viewRate.observedAt,
-      peakViews: peakViews.value,
-      peakViewsObservedAt: peakViews.observedAt,
-      peakEngagements: peakEngagements.value,
-      peakEngagementsObservedAt: peakEngagements.observedAt,
-      n: source === "top" ? group.rates.length : (previous?.n ?? group.rates.length),
-      at: Math.max(previous?.at ?? 0, evidenceAt),
-      discoveredAt: previous?.discoveredAt ?? evidenceAt,
-      lastSeenAt: Math.max(previous?.lastSeenAt ?? 0, evidenceAt),
-      source: previous?.source === "top" ? "top" : source,
-    });
-    authorReach.set(handle, { ...(authorReach.get(handle) ?? { at: evidenceAt }), followers: group.followers, at: Math.max(authorReach.get(handle)?.at ?? 0, evidenceAt) });
-  }
-  if (heavyHitters.size > HEAVY_PERSIST_MAX) {
-    const overflow = heavyHitters.size - HEAVY_PERSIST_MAX;
-    const oldest = [...heavyHitters.entries()].sort((a, b) => (a[1].at ?? 0) - (b[1].at ?? 0)).slice(0, overflow);
-    for (const [handle] of oldest) heavyHitters.delete(handle);
-  }
-  if (grouped.size) schedulePersistReach();
-  return discovered;
-}
-/** Top search supplies account-discovery evidence and normalized observed distribution. A manual
- * Fresh hunt uses the focused niche query and up to two rotating exploration queries; the governor
- * still owns caching and monthly-budget enforcement for every request. */
-function findHeavyHitters(silent = false, queryOverride?: string | readonly string[]): Promise<HeavyRefreshResult> {
-  const niche = xNiche.trim();
-  if (!niche) return Promise.resolve({ discovered: 0, total: heavyHitters.size, budgetLimited: false, providerCalls: 0, cacheHits: 0 });
-  const requested = Array.isArray(queryOverride) ? queryOverride : [queryOverride || nicheSearchQuery(niche)];
-  const queries = [...new Set(requested.map((query) => query.trim()).filter(Boolean))].slice(0, FRESH_REACH_TOP_LENSES);
-  const flightKey = queries.join("\n");
-  const existing = heavyFlights.get(flightKey);
-  if (existing) return existing;
-  heavyLoading = true; if (!silent) renderDock();
-  let flight!: Promise<HeavyRefreshResult>;
-  flight = (async () => { try {
-    // LIVE-VERIFIED 2026-07: the provider's Top tab REJECTS search operators (-filter:/lang: →
-    // zero results) while honoring the OR-topic form — so the query is operator-FREE and the
-    // quality filtering happens entirely in the client-side screen below (isBait/RT/lang), which
-    // was already in place. (The operator suffix added in the "hardening" pass silently killed
-    // this feature: 0 parsed → empty pool, no error.)
-    const results = await Promise.all(queries.map((query) => send<TwttrGetResponse>({
-      type: "TWTTR_GET", path: "search-v3", query: { type: "Top", count: "40", query }, intent: true,
-    })));
-    const providerCalls = results.reduce((sum, result) => sum + (result?.networkAttempts ?? (result?.network ? 1 : 0)), 0);
-    const cacheHits = results.filter((result) => result?.cached).length;
-    const successful = results.filter((result) => result?.ok);
-    const firstFailure = results.find((result) => !result?.ok);
-    const firstError = firstFailure?.error;
-    if (!successful.length) {
-      if (!silent) {
-        if (firstError === "no-twttr-config") toast("Add your RapidAPI key in the Goobi panel to expand the Fresh Reach radar.");
-        else if (firstError?.startsWith("budget-")) toast("Local/provider X-data safety budget nearly used — check RapidAPI for the billing-cycle reset.");
-        else if ([401, 402, 403].includes(firstFailure?.status ?? 0)) toast(`Fresh Reach radar blocked (HTTP ${firstFailure?.status}) — the key is invalid or not subscribed to twitter241.`);
-        else if (firstFailure?.status === 429 || firstError?.startsWith("provider-backoff")) toast("Fresh Reach radar is waiting for the provider rate-limit/backoff window to reset.");
-        else toast("Couldn't expand the Fresh Reach radar — try again.");
-      }
-      return {
-        discovered: 0, total: heavyHitters.size,
-        budgetLimited: !!firstError?.startsWith("budget-"),
-        providerCalls, cacheHits,
-        status: firstFailure?.status, error: firstError,
-      };
-    }
-    const now = Date.now();
-    for (const [handle, value] of heavyHitters) if (!value.at || now - value.at >= HEAVY_HITTER_TTL_MS) heavyHitters.delete(handle);
-    const discovered = captureFreshRadarTweets(results.flatMap((result) => result?.ok
-      ? parseTimelineTweets(result.data).map((post) => ({ ...post, observedAt: result.cachedAt ?? now }))
-      : []), "top");
-    return {
-      discovered, total: heavyHitters.size,
-      budgetLimited: results.some((result) => result?.error?.startsWith("budget-")),
-      providerCalls, cacheHits,
-    };
-  } finally {
-    if (heavyFlights.get(flightKey) === flight) heavyFlights.delete(flightKey);
-    heavyLoading = heavyFlights.size > 0;
-    if (!silent) renderDock();
-  } })();
-  heavyFlights.set(flightKey, flight);
-  return flight;
 }
 
 function buildTargets(): HTMLElement {
@@ -6026,7 +5008,7 @@ function buildTargets(): HTMLElement {
   hhB.onclick = () => void findHeavyHitters(false, nextFreshReachExploreQuery(xNiche));
   head.append(hhB);
   const hasDiscoveredRadar = [...heavyHitters.values()].some((entry) => entry.source === "top" || entry.source === "latest");
-  if (xNiche.trim() && !hasDiscoveredRadar && !heavyLoading && !heavyTried) { heavyTried = true; void findHeavyHitters(); }
+  if (xNiche.trim() && !hasDiscoveredRadar && !heavyLoading && !heavyTried) { markFreshRadarTried(); void findHeavyHitters(); }
   wrap.append(head);
 
   const now = Date.now();
@@ -6112,7 +5094,7 @@ function buildTargets(): HTMLElement {
       const more = document.createElement("button"); more.className = "lk";
       more.textContent = showAllFreshRadar ? "Show strongest 12" : `Show all ${radarAccounts.length} saved accounts`;
       more.title = showAllFreshRadar ? "Collapse the radar list" : `${radarAccounts.length - 12} more accounts remain in automatic scan rotation even while hidden`;
-      more.onclick = () => { showAllFreshRadar = !showAllFreshRadar; renderDock(); };
+      more.onclick = () => { toggleShowAllFreshRadar(); renderDock(); };
       body.append(more);
     }
   }
@@ -6184,7 +5166,6 @@ function buildTargets(): HTMLElement {
     rm.onclick = () => { targetStore = removeTarget(targetStore, tg.handle); targetPosts.delete(tg.handle); targetDrafts.delete(tg.handle); persistTargets(); renderDock(); };
     top.append(rm); c.append(top);
     const st = targetStanding(tg.handle, agg); const stEl = document.createElement("div"); stEl.className = `tg-stand ${st.cls}`; stEl.textContent = st.text; c.append(stEl);
-    const planDmB = document.createElement("button"); planDmB.className = "tg-find dm-from-target"; planDmB.textContent = "Plan a DM"; planDmB.title = "Keep this target and add a separate, draft-only private conversation plan."; planDmB.onclick = () => planDmFromTarget(tg.handle); c.append(planDmB);
 
     const busy = targetBusy.has(tg.handle);
     const post = targetPosts.get(tg.handle);
@@ -6218,18 +5199,18 @@ function buildTargets(): HTMLElement {
         const warn = replyQualityWarning(draft); if (warn) { const w = document.createElement("div"); w.className = "tg-warn"; w.textContent = warn; c.append(w); }
         const row = document.createElement("div"); row.className = "idea-actions";
         const visiblePost = !replyReviewNeedsPage(post.id, opps.get(post.id));
-        const handoff = document.createElement("button"); handoff.className = "idea-open"; handoff.textContent = visiblePost ? "Copy & scroll to post" : "Copy & open exact post ↗";
+        const handoff = document.createElement("button"); handoff.className = "idea-open"; handoff.textContent = visiblePost ? "Start typing challenge" : "Open post & start typing ↗";
         handoff.onclick = () => {
           const liveDraft = targetDrafts.get(tg.handle) || "";
           const sharedOpp = opps.get(post.id);
           draftOppId = post.id; draftOppAuthor = tg.handle;
           lastDraft = { author: post.author, text: post.text, oppId: post.id, angle: initialAngle(sharedOpp?.category) };
-          void runReplyDraftAction(liveDraft);
+          void handoffReply(liveDraft);
         };
         row.append(handoff); c.append(row);
         const foot = document.createElement("div"); foot.className = "tg-foot"; foot.textContent = visiblePost
-          ? "Goobi copies the draft and scrolls to the post. You click X's Reply button, paste, review, and post manually."
-          : "Goobi copies the draft and opens the exact post. You click Reply, paste, review, and post manually, then confirm it in Goobi.";
+          ? "Edit the draft until it sounds like you. Then type it into X with Goobi’s guide."
+          : "Open the exact post in this tab and type your reply with Goobi’s guide. Review and post on X.";
         c.append(foot);
       }
     }
@@ -6237,196 +5218,6 @@ function buildTargets(): HTMLElement {
   }
   wrap.append(body);
   return wrap;
-}
-
-function buildDms(): HTMLElement {
-  const wrap = document.createElement("div"); wrap.className = "ideas dm-workspace";
-  const head = document.createElement("div"); head.className = "ideahead dm-head";
-  const sub = document.createElement("div"); sub.className = "ideasub";
-  sub.textContent = "Turn real public signals into thoughtful private conversations. Goobi finds context and drafts; you decide whom to contact and send every message yourself.";
-  head.append(sub);
-  if (!dmStore.ownerHandle) {
-    const gate = document.createElement("div"); gate.className = "idea-gate";
-    const gt = document.createElement("div"); gt.className = "ideagate-t"; gt.textContent = "Set your X handle first";
-    const gp = document.createElement("div"); gp.className = "ideasub"; gp.textContent = "The DM workspace is isolated per account. Add your handle in the Goobi side panel, then reopen it here.";
-    gate.append(gt, gp); head.append(gate); wrap.append(head); return wrap;
-  }
-
-  const pace = dmPacingStatus(dmStore, Date.now()), due = dueFollowUps(dmStore, Date.now());
-  const visibleCandidates = dmStore.candidates.filter((c) => !c.removedAt);
-  const stats = document.createElement("div"); stats.className = "dm-stats";
-  const stat = (label: string, value: number, hot = false) => { const s = document.createElement("span"); s.className = "dm-stat" + (hot ? " hot" : ""); s.textContent = `${label} ${value}`; return s; };
-  stats.append(stat("Due", due.length, due.length > 0), stat("Ready", visibleCandidates.filter((c) => c.stage === "ready").length), stat("Conversations", visibleCandidates.filter((c) => c.stage === "active").length));
-  const paceEl = document.createElement("span"); paceEl.className = `dm-pace ${pace.level}`; paceEl.textContent = `${pace.firstDay} first · ${pace.totalDay} total today`; paceEl.title = "Based only on messages you marked sent in Goobi."; stats.append(paceEl); head.append(stats);
-
-  // One decision, not a dashboard wall: real conversations and due follow-ups always beat new outreach.
-  const intelligence = deriveDmMetrics(dmStore), nextAction = rankDmNextActions(dmStore, Date.now())[0];
-  if (nextAction) {
-    const next = document.createElement("div"); next.className = "dm-next";
-    const mark = document.createElement("span"); mark.className = "dm-next-mark"; mark.textContent = "NEXT";
-    const copy = document.createElement("div"); copy.className = "dm-next-copy";
-    const label = document.createElement("div"); label.className = "dm-next-label"; label.textContent = nextAction.label;
-    const whyNext = document.createElement("div"); whyNext.className = "dm-next-why"; whyNext.textContent = nextAction.why; copy.append(label, whyNext); next.append(mark, copy);
-    const act = document.createElement("button"); act.className = "idea-open dm-next-act";
-    act.textContent = nextAction.kind === "reply" ? "Reply" : nextAction.kind === "follow_up" ? "Follow up" : nextAction.kind === "draft_first" ? "Draft" : nextAction.kind === "mark_ready" ? "Mark ready" : "Open plan";
-    act.onclick = () => {
-      const candidate = dmStore.candidates.find((c) => c.handle === nextAction.handle); if (!candidate) return;
-      dmExpanded.add(candidate.handle);
-      if (nextAction.kind === "mark_ready") dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "ready" }, Date.now()));
-      else if (nextAction.kind === "reply" && !candidate.draft) void draftDmFor(candidate, "reply");
-      else if (nextAction.kind === "follow_up" && !candidate.draft) void draftDmFor(candidate, "follow_up");
-      else if (nextAction.kind === "draft_first" && !candidate.draft) void draftDmFor(candidate, "first");
-      else renderDock();
-    };
-    next.append(act); head.append(next);
-  }
-  const outcomes = document.createElement("div"); outcomes.className = "dm-outcomes";
-  if (intelligence.firstSent) {
-    const rate = document.createElement("b"); rate.textContent = `${Math.round(intelligence.replyRate * 100)}% marked reply rate`;
-    outcomes.append(rate, document.createTextNode(` · ${intelligence.conversations} conversations · ${intelligence.wins} won`));
-  }
-  const learning = document.createElement("span"); learning.className = "dm-learning"; learning.textContent = intelligence.insight; outcomes.append(learning); outcomes.title = "Based only on first messages, replies, and outcomes you manually marked in Goobi. Display-only; this does not change ranking or automate outreach."; head.append(outcomes);
-  if (intelligence.peopleInsight) { const people = document.createElement("span"); people.className = "dm-learning dm-people-learning"; people.textContent = intelligence.peopleInsight; outcomes.append(people); }
-
-  const add = document.createElement("div"); add.className = "dm-add";
-  const handle = document.createElement("input"); handle.className = "idea-steerin"; handle.placeholder = "@handle"; handle.setAttribute("aria-label", "X handle to add");
-  const why = document.createElement("input"); why.className = "idea-steerin dm-why-input"; why.placeholder = "Why now? Add a specific reason…"; why.setAttribute("aria-label", "Why contact this person now");
-  const addB = document.createElement("button"); addB.className = "scanb"; addB.textContent = dmAdding ? "Checking…" : "Add person"; addB.disabled = dmAdding;
-  const doAdd = () => { const h = handle.value, note = why.value; handle.value = ""; why.value = ""; void addDmByHandle(h, note); };
-  addB.onclick = doAdd; why.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); doAdd(); } };
-  add.append(handle, why, addB); head.append(add);
-  if (dmAddMsg) { const msg = document.createElement("div"); msg.className = "dm-message"; msg.textContent = dmAddMsg; head.append(msg); }
-  wrap.append(head);
-
-  const body = document.createElement("div"); body.className = "dl dm-list";
-  const suggestions = dmSuggestions();
-  if (suggestions.length) {
-    const block = document.createElement("section"); block.className = "dm-suggestions";
-    const sh = document.createElement("div"); sh.className = "dm-section-title"; sh.textContent = "People worth considering"; block.append(sh);
-    const note = document.createElement("div"); note.className = "dm-section-sub"; note.textContent = "Warm relationships first; saved targets stay research—not assumed interest."; block.append(note);
-    for (const s of suggestions) {
-      const row = document.createElement("div"); row.className = "dm-suggestion"; row.append(avatarChip(s.handle, s.avatar));
-      const mid = document.createElement("div"); mid.className = "dm-suggestion-main";
-      const name = document.createElement("a"); name.className = "ins-h"; name.textContent = `@${s.handle}`; name.href = `https://x.com/${s.handle}`; name.target = "_blank"; name.rel = "noopener";
-      const reason = document.createElement("div"); reason.className = "ins-meta"; reason.textContent = s.reason; mid.append(name, reason); row.append(mid);
-      const badge = document.createElement("span"); badge.className = `dm-warm ${s.warm ? "warm" : "research"}`; badge.textContent = s.warm ? "Warm" : "Research"; row.append(badge);
-      const plan = document.createElement("button"); plan.className = "scanb dm-plan"; plan.textContent = "+ Plan";
-      plan.onclick = () => { const now = Date.now(); planDm({ handle: s.handle, name: s.name, avatar: s.avatar, followers: s.followers, bioSnapshot: s.bio, source: s.source, intent: s.intent, stage: s.warm ? "ready" : "research", reasons: [{ id: `suggest:${s.handle}`, label: s.reason, detail: s.publicContext, source: s.warm ? "measured" : "observed", capturedAt: now }], context: s.publicContext ? [{ id: `suggest-context:${s.handle}`, kind: "public_post", source: "observed", text: s.publicContext, capturedAt: now }] : [] }); };
-      row.append(plan); block.append(row);
-    }
-    body.append(block);
-  }
-
-  const candidates = sortDmCandidates(dmStore, Date.now());
-  if (!candidates.length) {
-    const empty = document.createElement("div"); empty.className = "idea-empty dm-empty";
-    empty.textContent = suggestions.length ? "Plan someone above, add an @handle, or move a person here from Targets." : "Add an @handle or move someone here from Targets. Start with a real reason—not a list.";
-    body.append(empty);
-  }
-  for (const candidate of candidates) {
-    const open = dmExpanded.has(candidate.handle), isDue = due.some((c) => c.handle === candidate.handle);
-    const card = document.createElement("article"); card.className = `dm-card${open ? " open" : ""}${isDue ? " due" : ""}`;
-    const top = document.createElement("div"); top.className = "dm-card-top"; top.append(avatarChip(candidate.handle, candidate.avatar));
-    const ident = document.createElement("div"); ident.className = "dm-ident";
-    const name = document.createElement("a"); name.className = "ins-h"; name.textContent = `@${candidate.handle}`; name.href = `https://x.com/${candidate.handle}`; name.target = "_blank"; name.rel = "noopener";
-    const meta = document.createElement("div"); meta.className = "ins-meta"; meta.textContent = [DM_INTENT_LABEL[candidate.intent], candidate.followers != null ? `${fmtCount(candidate.followers)} followers` : "", candidate.touches.length ? `${candidate.touches.length} logged touch${candidate.touches.length === 1 ? "" : "es"}` : "No private history yet", dmDueLabel(candidate)].filter(Boolean).join(" · ");
-    ident.append(name, meta); top.append(ident);
-    const stage = document.createElement("span"); stage.className = `dm-stage ${candidate.stage}`; stage.textContent = isDue ? "Follow-up due" : DM_STAGE_LABEL[candidate.stage]; top.append(stage);
-    const toggle = document.createElement("button"); toggle.className = "dm-toggle"; toggle.textContent = open ? "▾" : "▸"; toggle.title = open ? "Collapse" : "Open plan"; toggle.setAttribute("aria-expanded", String(open));
-    toggle.onclick = () => { open ? dmExpanded.delete(candidate.handle) : dmExpanded.add(candidate.handle); renderDock(); }; top.append(toggle); card.append(top);
-
-    const evidence = document.createElement("div"); evidence.className = "dm-evidence";
-    evidence.textContent = candidate.reasons.length ? candidate.reasons.map((r) => `◆ ${r.label}${r.detail ? ` — ${r.detail}` : ""}`).join("\n") : "Add a real reason before drafting."; card.append(evidence);
-    const learnedSignals = candidateDmSignal(candidate, intelligence);
-    if (learnedSignals.length) { const signal = document.createElement("div"); signal.className = "dm-candidate-signal"; signal.textContent = `✓ Your marked history · ${learnedSignals.join(" · ")}`; signal.title = "Observed correlation from your manually marked first messages and replies. It does not prove this person will reply and does not change their rank."; card.append(signal); }
-    if (!open) { body.append(card); continue; }
-
-    const controls = document.createElement("div"); controls.className = "dm-controls";
-    const intent = document.createElement("select"); intent.className = "dm-select"; intent.setAttribute("aria-label", "DM angle");
-    (Object.keys(DM_INTENT_LABEL) as DmIntent[]).forEach((id) => { const o = document.createElement("option"); o.value = id; o.textContent = DM_INTENT_LABEL[id]; o.selected = candidate.intent === id; intent.append(o); });
-    intent.onchange = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { intent: intent.value as DmIntent, draft: undefined, draftPhase: undefined, stage: candidate.stage === "ready" ? "research" : candidate.stage }, Date.now())); controls.append(intent);
-    if (xProducts.length) {
-      const product = document.createElement("select"); product.className = "dm-select dm-product"; product.setAttribute("aria-label", "Product or resource");
-      const none = document.createElement("option"); none.value = ""; none.textContent = "No product/resource"; product.append(none);
-      xProducts.forEach((p) => { const o = document.createElement("option"); o.value = p.name; o.textContent = p.name; o.selected = candidate.productName === p.name; product.append(o); });
-      product.onchange = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { productName: product.value || undefined, draft: undefined, draftPhase: undefined, stage: candidate.stage === "ready" ? "research" : candidate.stage }, Date.now())); controls.append(product);
-    }
-    card.append(controls);
-    const goal = document.createElement("textarea"); goal.className = "dm-goal"; goal.rows = 2; goal.value = candidate.goal || ""; goal.placeholder = "Goal and angle: what would make this conversation useful for both of you?";
-    goal.oninput = () => { dmStore = updateDmCandidate(dmStore, candidate.handle, { goal: goal.value, draft: undefined, draftPhase: undefined, stage: candidate.stage === "ready" ? "research" : candidate.stage }, Date.now()); };
-    goal.onblur = () => { persistDms(); renderDock(); }; card.append(goal);
-
-    const visibleContext = candidate.context.filter((x) => !x.removedAt);
-    if (visibleContext.length) {
-      const context = document.createElement("div"); context.className = "dm-context";
-      const label = document.createElement("div"); label.className = "dm-mini-title"; label.textContent = "Saved context"; context.append(label);
-      for (const item of visibleContext.slice().reverse()) {
-        const row = document.createElement("div"); row.className = "dm-context-row";
-        const copy = document.createElement("div"); copy.className = "dm-context-copy"; copy.textContent = `${item.kind.replace("_", " ")} · ${item.text || item.url || ""}`; row.append(copy);
-        const rm = document.createElement("button"); rm.className = "dm-remove"; rm.textContent = "×"; rm.title = "Remove this saved context"; rm.onclick = () => dmMutate(removeDmContext(dmStore, candidate.handle, item.id, Date.now())); row.append(rm); context.append(row);
-      }
-      card.append(context);
-    }
-
-    if (candidate.draft) {
-      const draft = document.createElement("textarea"); draft.className = "idea-ta dm-draft"; draft.rows = Math.min(9, Math.max(4, Math.ceil(candidate.draft.length / 60))); draft.value = candidate.draft; draft.setAttribute("aria-label", "Editable DM draft");
-      draft.oninput = () => { dmStore = updateDmCandidate(dmStore, candidate.handle, { draft: draft.value }, Date.now()); };
-      draft.onblur = () => persistDms(); card.append(draft);
-      const duplicate = findDmDuplicate(dmStore, candidate.draft);
-      if (duplicate) { const warning = document.createElement("div"); warning.className = "dm-warning"; warning.textContent = `Too similar to a recent DM to @${duplicate.handle}. Add something specific before marking sent.`; card.append(warning); }
-      const actions = document.createElement("div"); actions.className = "dm-actions";
-      const draftLifecycle = candidate.draftPhase ? canDraftDm(candidate, candidate.draftPhase, Date.now()) : { ok: false, reason: "Regenerate this draft." };
-      const copy = document.createElement("button"); copy.className = "idea-copy"; copy.textContent = "Copy"; copy.disabled = !!duplicate || !draftLifecycle.ok; copy.title = duplicate ? "Edit this draft until it is specific enough to differ from recent DMs." : draftLifecycle.reason || "Copy this draft"; copy.onclick = async () => { try { const live = dmStore.candidates.find((c) => c.handle === candidate.handle); const gate = live?.draftPhase ? canDraftDm(live, live.draftPhase, Date.now()) : { ok: false }; if (!live?.draft || !gate.ok || findDmDuplicate(dmStore, live.draft)) { toast("This draft is stale or too similar. Regenerate or edit it before copying."); return; } await navigator.clipboard.writeText(live.draft); copy.textContent = "Copied ✓"; setTimeout(() => (copy.textContent = "Copy"), 1400); } catch { /* ignore */ } };
-      const openProfile = document.createElement("button"); openProfile.className = "idea-copy"; openProfile.textContent = "Open profile ↗"; openProfile.onclick = () => window.open(`https://x.com/${candidate.handle}`, "_blank", "noopener");
-      const sent = document.createElement("button"); sent.className = "idea-open"; sent.textContent = "Mark sent"; sent.title = "Manual record only—Goobi cannot verify DM delivery or reads."; sent.onclick = () => markCurrentDmSent(candidate.handle);
-      actions.append(copy, openProfile, sent); card.append(actions);
-    } else {
-      const actions = document.createElement("div"); actions.className = "dm-actions";
-      const phase: DmPhase = candidate.stage === "active" ? "reply" : candidate.stage === "waiting" ? "follow_up" : "first";
-      const draft = document.createElement("button"); draft.className = "idea-open"; draft.textContent = dmBusy.has(candidate.handle) ? "Drafting…" : candidate.stage === "research" || candidate.stage === "warming" ? "Mark ready first" : candidate.stage === "closed" || candidate.stage === "won" ? "Reopen first" : phase === "follow_up" ? "Draft follow-up" : phase === "reply" ? "Draft reply" : "Draft first DM"; draft.disabled = dmBusy.has(candidate.handle) || (phase === "follow_up" && !isDue) || candidate.stage === "research" || candidate.stage === "warming" || candidate.stage === "closed" || candidate.stage === "won"; draft.onclick = () => void draftDmFor(candidate, phase); actions.append(draft);
-      const profile = document.createElement("button"); profile.className = "idea-copy"; profile.textContent = "Open profile ↗"; profile.onclick = () => window.open(`https://x.com/${candidate.handle}`, "_blank", "noopener"); actions.append(profile); card.append(actions);
-    }
-
-    const secondary = document.createElement("div"); secondary.className = "dm-secondary";
-    if (candidate.stage === "research" || candidate.stage === "warming") {
-      const ready = document.createElement("button"); ready.className = "idea-pin"; ready.textContent = "Mark ready"; ready.onclick = () => { const live = dmStore.candidates.find((c) => c.handle === candidate.handle) ?? candidate; const gate = canMoveDmReady(live); if (!gate.ok) { toast(gate.reason || "Add specific context first."); return; } dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "ready", draft: undefined, draftPhase: undefined }, Date.now())); }; secondary.append(ready);
-    }
-    if (candidate.stage === "waiting") {
-      const snooze = document.createElement("button"); snooze.className = "idea-pin"; snooze.textContent = "Snooze 7d"; snooze.onclick = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { snoozedUntil: Date.now() + 7 * DAY_MS, draft: undefined, draftPhase: undefined }, Date.now())); secondary.append(snooze);
-    }
-    if (candidate.stage === "active") {
-      const won = document.createElement("button"); won.className = "idea-pin"; won.textContent = "Mark won"; won.onclick = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "won", draft: undefined, draftPhase: undefined, dueAt: undefined, snoozedUntil: undefined }, Date.now())); secondary.append(won);
-    }
-    if (candidate.stage === "won" || candidate.stage === "closed") {
-      const reopen = document.createElement("button"); reopen.className = "idea-pin"; reopen.textContent = "Reopen"; reopen.onclick = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "research", draft: undefined, draftPhase: undefined }, Date.now())); secondary.append(reopen);
-    } else {
-      const close = document.createElement("button"); close.className = "idea-pin"; close.textContent = "Close"; close.onclick = () => dmMutate(updateDmCandidate(dmStore, candidate.handle, { stage: "closed", draft: undefined, draftPhase: undefined, dueAt: undefined, snoozedUntil: undefined }, Date.now())); secondary.append(close);
-    }
-    const refresh = document.createElement("button"); refresh.className = "idea-pin"; refresh.textContent = dmBusy.has(candidate.handle) ? "Refreshing…" : "Refresh public context"; refresh.disabled = dmBusy.has(candidate.handle) || dmContextRefreshes >= 2; refresh.onclick = () => void refreshDmContext(candidate.handle); secondary.append(refresh);
-    const remove = document.createElement("button"); remove.className = "idea-pin idea-delete"; remove.textContent = "Remove"; remove.onclick = () => { if (window.confirm(`Remove @${candidate.handle} and its locally saved DM context?`)) dmMutate(removeDmCandidate(dmStore, candidate.handle, Date.now())); }; secondary.append(remove); card.append(secondary);
-
-    const capture = document.createElement("div"); capture.className = "dm-capture";
-    const captureInput = document.createElement("textarea"); captureInput.className = "dm-goal"; captureInput.rows = 2; captureInput.placeholder = "Paste what they said, or add a private conversation note…"; captureInput.value = dmContextDrafts.get(candidate.handle) || ""; captureInput.oninput = () => dmContextDrafts.set(candidate.handle, captureInput.value); capture.append(captureInput);
-    const captureActions = document.createElement("div"); captureActions.className = "dm-actions compact";
-    const reply = document.createElement("button"); reply.className = "idea-copy"; reply.textContent = "They replied"; reply.onclick = () => saveDmContext(candidate, "message", true);
-    const noteB = document.createElement("button"); noteB.className = "idea-copy"; noteB.textContent = "Save note"; noteB.onclick = () => saveDmContext(candidate, "note"); captureActions.append(reply, noteB); capture.append(captureActions); card.append(capture);
-
-    if (candidate.touches.length) {
-      const timeline = document.createElement("div"); timeline.className = "dm-timeline";
-      const tl = document.createElement("div"); tl.className = "dm-mini-title"; tl.textContent = "Conversation history (you marked)"; timeline.append(tl);
-      for (const touch of candidate.touches.slice().reverse()) {
-        const row = document.createElement("div"); row.className = `dm-touch ${touch.direction}`;
-        const copy = document.createElement("span"); copy.textContent = `${touch.direction === "outbound" ? "You" : "Them"} · ${touch.phase.replace("_", " ")} · ${dmAge(touch.at)}${touch.text ? ` — ${touch.text}` : " · text removed"}`; row.append(copy);
-        if (touch.text) { const redact = document.createElement("button"); redact.className = "dm-remove"; redact.textContent = "×"; redact.title = "Remove the saved private message text; keep the manual event marker"; redact.onclick = () => dmMutate(redactDmTouch(dmStore, candidate.handle, touch.id, Date.now())); row.append(redact); }
-        timeline.append(row);
-      }
-      card.append(timeline);
-    }
-    const disclosure = document.createElement("div"); disclosure.className = "dm-disclosure"; disclosure.textContent = `Manual record · ${followUpCount(candidate)}/1 unanswered follow-up used. Private context stays in Chrome local storage; only the most recent 8 visible context items and 12 visible message texts go to Claude when you click Draft.`; card.append(disclosure);
-    body.append(card);
-  }
-  const foot = document.createElement("div"); foot.className = "dm-footer"; foot.textContent = "Goobi never sends DMs automatically. X delivery, reads, and replies are not verified; the pipeline reflects what you mark."; body.append(foot);
-  wrap.append(body); return wrap;
 }
 
 function buildIdeas(): HTMLElement {
@@ -6465,14 +5256,6 @@ function buildIdeas(): HTMLElement {
   }
 
   const head = document.createElement("div"); head.className = "ideahead";
-  const activeStrategy = activeGrowthExperiment(growthStore);
-  if (activeStrategy) {
-    const strategy = growthStrategy(activeStrategy.strategyId);
-    const test = document.createElement("div"); test.className = "idea-trend";
-    test.textContent = `14-day test · ${strategy.label}: 3 ideas follow this bet; 2 stay exploratory.`;
-    test.title = `Active hypothesis: ${strategy.hypothesis}`;
-    head.append(test);
-  }
   // Row 1 — streak (left) + the Generate action anchored top-right (no longer buried mid-stack).
   const top = document.createElement("div"); top.className = "ideahead-top";
   const left = document.createElement("div");
@@ -6578,152 +5361,14 @@ function buildIdeas(): HTMLElement {
   return wrap;
 }
 
-/* ---------- Growth loop: one account-level strategy bet at a time ---------- */
-
-function growthDecisionLabel(decision: ReturnType<typeof evaluateGrowthExperiment>["decision"]): string {
-  return decision === "double-down" ? "Double down" : decision === "switch" ? "Shake it up" : decision === "tighten" ? "Tighten one lever" : "Keep collecting";
-}
-function growthExecutionInsights(experimentId: string, now: number): string[] {
-  const lines: string[] = [];
-  const fl = learnFeatures(replyLog.sent.filter((r) => r.growthExperimentId === experimentId), now);
-  const strongAngle = fl.angles.find((a) => a.rel >= 1.15);
-  const weakAngle = [...fl.angles].reverse().find((a) => a.rel <= 0.85);
-  if (strongAngle) lines.push(`${catLabel(strongAngle.angle)} replies ran at ${strongAngle.rel.toFixed(1)}× this test's average (n=${strongAngle.n})`);
-  if (weakAngle && weakAngle.angle !== strongAngle?.angle) lines.push(`${catLabel(weakAngle.angle)} replies ran at ${weakAngle.rel.toFixed(1)}× this test's average (n=${weakAngle.n})`);
-  const ideaPosts = ideaQueue.filter((i) => i.growthExperimentId === experimentId && i.publication).map((i) => ({ text: i.text, postedAt: i.publication!.postedAt ?? i.postedAt, views: i.publication!.views, likes: i.publication!.likes, reposts: i.publication!.reposts }));
-  const shapes = shapePerformance(ideaPosts, now);
-  const strongShape = shapes?.shapes.find((s) => s.rel >= 1.15);
-  if (strongShape) lines.push(`${strongShape.shape} posts ran at ${strongShape.rel.toFixed(1)}× this test's median (${shapes!.metric}, n=${strongShape.n})`);
-  return lines.slice(0, 2);
-}
-function buildGrowth(): HTMLElement {
-  const now = Date.now();
-  const wrap = document.createElement("div"); wrap.className = "growth";
-  const current = summarizeGrowthWindow(growthStore, now - GROWTH_WINDOW_DAYS * DAY_MS, now);
-  const prior = summarizeGrowthWindow(growthStore, now - 2 * GROWTH_WINDOW_DAYS * DAY_MS, now - GROWTH_WINDOW_DAYS * DAY_MS - 1);
-  const currentProfileState = profileStateForCurrentOwner();
-  const findings = profileCheck(currentProfileState, ownStats ?? []);
-  const profileNeedsWork = findings.some((f) => f.level === "act");
-  const active = activeGrowthExperiment(growthStore);
-
-  const hero = document.createElement("section"); hero.className = "gx-hero";
-  const kick = document.createElement("div"); kick.className = "gx-kicker"; kick.textContent = "Your profile · last 14 days";
-  const title = document.createElement("div"); title.className = "gx-title";
-  title.textContent = myFollowers ? `${fmtCount(myFollowers)} followers${current.followerDelta != null ? ` · ${current.followerDelta >= 0 ? "+" : ""}${current.followerDelta}` : ""}` : "Growth tracking is warming up";
-  const copy = document.createElement("div"); copy.className = "gx-copy";
-  copy.textContent = "Goobi compares one strategic bet with the previous window. Profile clicks are not exposed, so follower and post changes are reported as co-movement, never attribution. Growth history stays local to this browser and X account.";
-  const metrics = document.createElement("div"); metrics.className = "gx-metrics";
-  const metric = (value: string, label: string, tip: string) => { const m = document.createElement("div"); m.className = "gx-metric"; m.title = tip; const b = document.createElement("b"); b.textContent = value; const s = document.createElement("span"); s.textContent = label; m.append(b, s); return m; };
-  metrics.append(
-    metric(current.followerDelta == null ? "—" : `${current.followerDelta >= 0 ? "+" : ""}${current.followerDelta}`, "followers", "First vs latest observed follower snapshot in this 14-day window."),
-    metric(current.viewsPerPost == null ? "—" : fmtCount(Math.round(current.viewsPerPost))!, "views / post", `${current.measuredPosts} measured post${current.measuredPosts === 1 ? "" : "s"}; prior window ${prior.viewsPerPost == null ? "unavailable" : `~${fmtCount(Math.round(prior.viewsPerPost))}`}.`),
-    metric(current.engagementPerPost == null ? "—" : current.engagementPerPost.toFixed(1), "eng / post", `${current.posts} post${current.posts === 1 ? "" : "s"} captured by their actual publish dates.`),
-  );
-  hero.append(kick, title, copy, metrics); wrap.append(hero);
-
-  const bet = document.createElement("section"); bet.className = "gx-card";
-  if (active) {
-    const strategy = growthStrategy(active.strategyId);
-    const elapsed = Math.max(1, Math.min(GROWTH_WINDOW_DAYS, Math.ceil((now - active.startedAt) / DAY_MS)));
-    const evaluation = evaluateGrowthExperiment(growthStore, active, growthActions(), now);
-    const head = document.createElement("div"); head.className = "gx-head";
-    const h3 = document.createElement("h3"); h3.textContent = strategy.label;
-    const day = document.createElement("span"); day.className = "gx-day"; day.textContent = `Day ${elapsed} / ${GROWTH_WINDOW_DAYS}`; head.append(h3, day);
-    const hyp = document.createElement("div"); hyp.className = "gx-hyp"; hyp.textContent = strategy.hypothesis;
-    const play = document.createElement("div"); play.className = "gx-play";
-    [strategy.profileBrief, strategy.postBrief, strategy.replyBrief].forEach((line) => { const d = document.createElement("div"); d.textContent = line; play.append(d); });
-    const read = document.createElement("div"); read.className = "gx-read";
-    const rb = document.createElement("b"); rb.textContent = `${growthDecisionLabel(evaluation.decision)} · ${evaluation.headline}`; read.append(rb);
-    const adherence = document.createElement("div"); adherence.textContent = `Execution recorded: ${evaluation.taggedPosts} on-strategy post${evaluation.taggedPosts === 1 ? "" : "s"} · ${evaluation.taggedReplies} confirmed repl${evaluation.taggedReplies === 1 ? "y" : "ies"}`; read.append(adherence);
-    for (const reason of evaluation.reasons.filter((r) => !r.startsWith("Execution recorded:")).slice(0, 2)) { const d = document.createElement("div"); d.textContent = reason; read.append(d); }
-    for (const signal of growthExecutionInsights(active.id, now)) { const d = document.createElement("div"); d.textContent = `Angle signal: ${signal}`; d.title = "Measured within this strategy window, shrunk and sample-gated. Correlation, not causation."; read.append(d); }
-    const actions = document.createElement("div"); actions.className = "gx-actions";
-    const endingEarly = now < active.endsAt;
-    const endArmed = endingEarly && Date.now() < growthEndArmedUntil;
-    const end = document.createElement("button"); end.className = "gx-btn secondary"; end.textContent = endingEarly ? (endArmed ? "End early?" : "End test") : "Review window";
-    end.title = "Freeze this experiment's comparison. Early endings may stay 'keep collecting' when the sample is thin.";
-    end.onclick = () => {
-      if (endingEarly && Date.now() >= growthEndArmedUntil) {
-        growthEndArmedUntil = Date.now() + 4_000;
-        renderDock();
-        window.setTimeout(() => { if (Date.now() >= growthEndArmedUntil && dockView === "growth") renderDock(); }, 4_100);
-        return;
-      }
-      growthEndArmedUntil = 0;
-      growthStore = finishGrowthExperiment(growthStore, active.id, growthActions(), Date.now());
-      void persistGrowth(); renderDock();
-    };
-    const ideas = document.createElement("button"); ideas.className = "gx-btn"; ideas.textContent = "Make on-strategy ideas"; ideas.onclick = () => { dockView = "ideas"; renderDock(); };
-    actions.append(end, ideas); bet.append(head, hyp, play, read, actions);
-  } else {
-    const recommended = recommendedGrowthStrategy(growthStore, profileNeedsWork);
-    const chosen = growthStrategy(growthStrategyChoice ?? recommended.id);
-    const head = document.createElement("div"); head.className = "gx-head";
-    const h3 = document.createElement("h3"); h3.textContent = "Next 14-day bet";
-    const rec = document.createElement("span"); rec.className = "gx-day"; rec.textContent = chosen.id === recommended.id ? "Recommended" : "Your choice"; head.append(h3, rec);
-    const hyp = document.createElement("div"); hyp.className = "gx-hyp"; hyp.textContent = `${chosen.label}: ${chosen.hypothesis}`;
-    const play = document.createElement("div"); play.className = "gx-play";
-    [chosen.profileBrief, chosen.postBrief, chosen.replyBrief].forEach((line) => { const d = document.createElement("div"); d.textContent = line; play.append(d); });
-    const actions = document.createElement("div"); actions.className = "gx-actions";
-    const select = document.createElement("select"); select.className = "gx-select"; select.setAttribute("aria-label", "Growth strategy to test");
-    for (const s of GROWTH_STRATEGIES) { const o = document.createElement("option"); o.value = s.id; o.textContent = s.label; o.selected = s.id === chosen.id; select.append(o); }
-    select.onchange = () => { growthStrategyChoice = select.value as GrowthStrategyId; renderDock(); };
-    const start = document.createElement("button"); start.className = "gx-btn"; start.textContent = "Start test";
-    start.disabled = !!growthOwnerProblem || !growthStore.ownerHandle;
-    start.title = start.disabled ? growthOwnerProblem || "Goobi needs your X account before it can save this test." : "Start this 14-day strategy test.";
-    start.onclick = () => {
-      captureGrowthData();
-      const result = startGrowthExperiment(growthStore, chosen.id, Date.now());
-      if (result.error) { toast(result.error); return; }
-      growthStore = result.store; growthStrategyChoice = undefined; void persistGrowth(); renderDock();
-    };
-    actions.append(select, start); bet.append(head, hyp, play, actions);
-    if (growthOwnerProblem) { const setup = document.createElement("div"); setup.className = "gx-find act"; setup.textContent = growthOwnerProblem; bet.append(setup); }
-  }
-  wrap.append(bet);
-
-  const profile = document.createElement("section"); profile.className = "gx-card";
-  const ph = document.createElement("div"); ph.className = "gx-head"; const ptitle = document.createElement("h3"); ptitle.textContent = "What makes the profile click";
-  const open = document.createElement("button"); open.className = "gx-btn secondary"; open.textContent = "Open profile ↗"; open.onclick = () => { const h = growthStore.ownerHandle || selfHandle; if (h) window.open(`https://x.com/${h}`, "_blank", "noopener"); };
-  ph.append(ptitle, open); profile.append(ph);
-  const core = document.createElement("div"); core.className = "gx-copy"; core.textContent = "Specific competence earns curiosity. A clear promise, believable proof, and a strong pin give that curiosity a reason to follow."; profile.append(core);
-  if (!currentProfileState) { const f = document.createElement("div"); f.className = "gx-find act"; f.textContent = "Visit your own X profile once so Goobi can inspect this account's conversion surface locally."; profile.append(f); }
-  else if (!findings.length) { const f = document.createElement("div"); f.className = "gx-find good"; f.textContent = "No measurable profile blocker found. Test the content promise next."; profile.append(f); }
-  else for (const finding of findings.slice(0, 3)) { const f = document.createElement("div"); f.className = `gx-find ${finding.level}`; f.textContent = `${finding.level === "good" ? "✓" : "→"} ${finding.text}`; f.title = finding.why; profile.append(f); }
-  wrap.append(profile);
-
-  const history = growthStore.experiments.filter((e) => e.status === "completed").slice(0, 3);
-  if (history.length) {
-    const card = document.createElement("section"); card.className = "gx-card";
-    const h = document.createElement("div"); h.className = "gx-head"; const ht = document.createElement("h3"); ht.textContent = "What Goobi learned"; h.append(ht); card.append(h);
-    const rows = document.createElement("div"); rows.className = "gx-history";
-    for (const exp of history) {
-      const row = document.createElement("div"); row.className = "gx-hrow"; row.tabIndex = 0;
-      const top = document.createElement("div"); top.className = "gx-hmain";
-      const s = document.createElement("b"); s.textContent = growthStrategy(exp.strategyId).label;
-      const result = document.createElement("span"); result.textContent = exp.outcome ? growthDecisionLabel(exp.outcome.decision) : "Not enough data"; top.append(s, result);
-      const meta = document.createElement("div"); meta.className = "gx-hmeta";
-      const ended = exp.endedAt ?? exp.endsAt;
-      const evidence = exp.outcome ? `${exp.outcome.taggedPosts} posts · ${exp.outcome.taggedReplies} replies` : "No settled evidence";
-      meta.textContent = `${new Date(exp.startedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}–${new Date(ended).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ${evidence}${exp.outcome?.reasons[0] ? ` · ${exp.outcome.reasons[0]}` : ""}`;
-      row.title = [...(exp.outcome?.reasons ?? []), ...growthExecutionInsights(exp.id, ended)].join(" · ") || "The window ended before a comparable result settled.";
-      row.setAttribute("aria-label", `${s.textContent}: ${result.textContent}. ${meta.textContent}`);
-      row.append(top, meta); rows.append(row);
-    }
-    card.append(rows); wrap.append(card);
-  }
-  return wrap;
-}
-
-function renderDock() {
-  if (!enabled || invalidated) return;
+export function renderDock() {
+  if (!enabled || invalidated || isOverlayResizing()) return;
   if (dockPlayOpen && dockRoot?.querySelector(".dplay")) return; // playground is live — ambient re-renders must not tear it down under the user
   const root = ensureDock();
-  // Preserve the reply-list scroll across the full rebuild (ambient renders — reach completions,
-  // timers, cross-tab syncs — otherwise snap it back to the top). Restored in a microtask, after
-  // this synchronous rebuild appends the new list, before paint (no flicker). No-op on the pill.
-  const prevScroll = (root.querySelector(".dl") as HTMLElement | null)?.scrollTop ?? 0;
-  if (prevScroll > 0) queueMicrotask(() => { if (!invalidated) { const dl = root.querySelector(".dl") as HTMLElement | null; if (dl) dl.scrollTop = prevScroll; } });
+  // Keep keyboard focus and both scrolling surfaces stable through ambient updates.
+  // Restore after the synchronous rebuild, before paint. No-op on a dismissed overlay.
+  const restoreView = rememberOverlayView(root);
+  queueMicrotask(() => { if (!invalidated) restoreView(); });
   goobiDockHandle?.destroy(); goobiDockHandle = null; // stop the previous header Goobi before we rebuild (replaceChildren only detaches it)
   stopIdeasGoobi(); // the ideas-loading dancer (re-mounted below if still loading)
   root.replaceChildren();
@@ -6732,52 +5377,50 @@ function renderDock() {
     const { mood, line, sub } = goobiStatus();
     const l = document.createElement("div"); l.className = "l"; l.setAttribute("role", "button"); // div, not button — the pill hosts nested control buttons
     l.tabIndex = 0; // keep keyboard access (it was a <button> before the nested controls)
-    l.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); l.click(); } };
+    l.onkeydown = (e) => { if (e.target === l && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); l.click(); } };
     l.title = `${line} — open Goobi`;
     l.onclick = () => {
       dockOpen = true;
       if (dockPlayOpen) resetPlay(); // always open onto the posts list, never a stale playground
+      // Core loop: people who showed up for you come first. Open on their waiting replies and
+      // mentions when any are untended; the cold feed is the fallback, not the landing page.
+      if (dockView === "replies" && rankThreads(inbound as InboundLite[], replyLog.sent, Date.now(), 20, completedThreadIds()).untended > 0) dockView = "comments";
       if (goobiWelcomeBack) { goobiWelcomeBack = false; goobiReact("cheer", "Missed you!", "glad you're back", 4000); }
       touchGoobi();
       // refreshOwnStats owns the single from:<handle> fetch; run it FIRST so the daily learn
       // pass reads a warm cache (no double-bill), then the once-a-day trend + measure-pass.
       void refreshOwnStats().catch(() => {}).then(() => { if (!invalidated) void maybeRunDailyLearn(); });
       void ensureTargetOwner(); // reset the target list if the account changed
-      void ensureDmOwner(); // load the signed-in account's isolated DM workspace
-      void ensureGrowthOwner(); // refresh account-level experiment snapshots + settle due windows
       renderDock();
     };
     const gh = document.createElement("span"); gh.className = "lgoobi"; l.append(gh); // Goobi IS the launcher icon
     const txt = document.createElement("span"); txt.className = "ltext";
-    const l1 = document.createElement("span"); l1.className = "ll1"; l1.textContent = n ? `${n} reply ${n === 1 ? "spot" : "spots"}` : "Goobi";
+    const waiting = rankThreads(inbound as InboundLite[], replyLog.sent, Date.now(), 20, completedThreadIds()).untended;
+    const l1 = document.createElement("span"); l1.className = "ll1";
+    l1.textContent = waiting ? `${waiting} ${waiting === 1 ? "person" : "people"} showed up` : n ? `${n} reply ${n === 1 ? "spot" : "spots"}` : "Goobi";
     txt.append(l1);
-    const summary = n ? catSummary() : sub;
+    const summary = waiting ? "Reply to them first" : n ? catSummary() : sub;
     if (summary) { const l2 = document.createElement("span"); l2.className = "ll2"; l2.textContent = summary; txt.append(l2); }
     l.append(txt);
     if (n) { const avs = launcherAvatars(); if (avs) l.append(avs); } // overlapping faces of who to reply to
-    // Minimized controls: pause/resume + manual search, without expanding the dock.
+    // Minimized controls stay useful with only the core analysis setup.
     const ctl = document.createElement("span"); ctl.className = "lctl";
     const pb = document.createElement("button"); pb.className = "lbtn";
     pb.textContent = paused ? "▶" : "⏸";
     pb.title = paused ? "Resume — start finding reply spots again" : "Pause — no scanning, surfacing, or API calls";
     pb.setAttribute("aria-label", paused ? "Resume the copilot" : "Pause the copilot"); // icon glyphs read poorly in screen readers
     pb.onclick = (e) => { e.stopPropagation(); setPaused(!paused); };
-    const sb = document.createElement("button"); sb.className = "lbtn"; sb.textContent = "✦";
-    sb.setAttribute("aria-label", "Find reply spots in your niche");
-    sb.disabled = paused || findingSpots;
-    sb.title = paused ? "Paused — resume to search" : findingSpots ? "Searching…" : "Find spots — search X for fresh posts in your niche";
-    sb.onclick = (e) => { e.stopPropagation(); void findSpots(); };
-    const rb = document.createElement("button"); rb.className = "lbtn"; rb.textContent = "⚡";
-    rb.setAttribute("aria-label", "Find measured breakout and major-account early reply openings");
-    rb.disabled = paused || findingSpots || !myFollowers;
-    rb.title = paused ? "Paused — resume to search" : !myFollowers ? "Set your X handle first" : findingSpots ? "Searching…" : "Fresh Reach — find proven breakout distribution and unusually early openings on practical or massive accounts";
-    rb.onclick = (e) => { e.stopPropagation(); void findSpots("fresh-reach"); };
-    ctl.append(pb, sb, rb); l.append(ctl);
+    const sb = document.createElement("button"); sb.className = "lbtn"; sb.textContent = "↻";
+    sb.setAttribute("aria-label", "Scan this page for reply spots");
+    sb.disabled = paused;
+    sb.title = paused ? "Paused — resume to scan" : "Scan the posts on this page for worthwhile replies";
+    sb.onclick = (e) => { e.stopPropagation(); rescan(); };
+    ctl.append(pb, sb); l.append(ctl);
     root.appendChild(l);
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(mood);
     return;
   }
-  const d = document.createElement("div"); d.className = "d" + (dockView === "comments" || dockView === "ideas" || dockView === "targets" || dockView === "dms" || dockView === "growth" ? " wide" : "");
+  const d = document.createElement("div"); d.className = "d" + (dockView === "comments" || dockView === "ideas" || dockView === "targets" ? " wide" : "");
   const gstat = goobiStatus();
   const gh = document.createElement("div"); gh.className = "dhgoobi"; gh.title = `${gstat.line} — tap Goobi to play`; gh.setAttribute("role", "button"); gh.tabIndex = 0; gh.setAttribute("aria-label", `${gstat.line}. Open Goobi's playground`); gh.onclick = () => togglePlay();
   gh.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePlay(); } };
@@ -6789,13 +5432,13 @@ function renderDock() {
   const startToday = new Date(now); startToday.setHours(0, 0, 0, 0);
   const verifiedToday = replyVerificationSummary(replyLog.sent, startToday.getTime(), now);
   const title = document.createElement("div"); title.className = "dtitle";
-  title.textContent = dockView === "replies" ? `${n} reply ${n === 1 ? "spot" : "spots"}` : dockView === "comments" ? "Comments to reply to" : dockView === "ideas" ? "Post ideas" : dockView === "targets" ? "Target accounts" : dockView === "dms" ? "DM workspace" : "Growth loop";
+  title.textContent = dockView === "replies" ? `${n} reply ${n === 1 ? "spot" : "spots"}` : dockView === "comments" ? "People who showed up for you" : dockView === "ideas" ? "Post ideas" : "Target accounts";
   const sub = document.createElement("div"); sub.className = "dsub";
   const cnt = document.createElement("span");
   cnt.textContent = today > 0
     ? `${verifiedToday.confirmed} verified${verifiedToday.pending ? ` · ${verifiedToday.pending} pending` : ""}`
     : "0 today";
-  cnt.title = `${verifiedToday.confirmed} actual ${verifiedToday.confirmed === 1 ? "reply" : "replies"} matched through RapidAPI or manually confirmed today.${verifiedToday.pending ? ` ${verifiedToday.pending} older unverified ${verifiedToday.pending === 1 ? "record is" : "records are"} still awaiting a match.` : ""} Copied drafts do not count until manually confirmed.`;
+  cnt.title = `${verifiedToday.confirmed} actual ${verifiedToday.confirmed === 1 ? "reply" : "replies"} matched through RapidAPI or manually confirmed today.${verifiedToday.pending ? ` ${verifiedToday.pending} older unverified ${verifiedToday.pending === 1 ? "record is" : "records are"} still awaiting a match.` : ""} Typing challenges do not count as replies until you confirm posting.`;
   // Live pace chip — surfaces the account-safety status in the moment you're replying.
   const stt = currentReplyPace(now);
   const rhh = stt.repliesThisHour;
@@ -6806,14 +5449,6 @@ function renderDock() {
     chip.style.color = PACE_COLOR[stt.level]; chip.textContent = stt.label;
     chip.title = `${rhh} ${rhh === 1 ? "reply" : "replies"} recorded this hour · ${stt.pressure.toFixed(1)}/${REPLY_PACE_EASEOFF} adaptive pressure. Warm inbound/ongoing conversations count less, and activity fades after 15 minutes. This is Goobi's local heuristic—not an X limit.${stt.resetAt ? " The local baseline was manually reset; X activity and limits were not." : ""}`;
   }
-  if (dockView === "dms") {
-    const dmPace = dmPacingStatus(dmStore, now);
-    chip.style.color = dmPace.level === "pause" ? "#d6604a" : dmPace.level === "caution" ? "#e89a3c" : "#6fcf7f";
-    chip.textContent = dmPace.level === "pause" ? "DM pause" : dmPace.level === "caution" ? "DM caution" : "Thoughtful pace";
-    chip.title = `${dmPace.firstHour} first DMs marked this hour; ${dmPace.firstDay} first and ${dmPace.totalDay} total marked today.`;
-    cnt.textContent = `${dueFollowUps(dmStore, now).length} due · ${dmStore.candidates.filter((c) => !c.removedAt).length} people`;
-    cnt.title = "DM state is based on actions you mark manually; Goobi cannot verify delivery, reads, or replies.";
-  }
   if (dockView === "comments") {
     chip.style.color = commentQueue.untended ? "#6fcf7f" : "#8c7d68";
     chip.textContent = commentQueue.untended ? "Warm first" : "Caught up";
@@ -6821,18 +5456,12 @@ function renderDock() {
     cnt.textContent = `${commentQueue.untended} open · ${commentQueue.total} recent`;
     cnt.title = "Open excludes rows Goobi can exactly match to a reply or softly identifies as likely tended. Notifications are a recent sample, not a complete inbox.";
   }
-  if (dockView === "growth") {
-    const gx = activeGrowthExperiment(growthStore);
-    chip.style.color = gx ? "#e89a3c" : "#8c7d68"; chip.textContent = gx ? "Experiment live" : "Ready to test";
-    chip.title = gx ? `${growthStrategy(gx.strategyId).label}, day ${Math.max(1, Math.ceil((now - gx.startedAt) / DAY_MS))} of ${GROWTH_WINDOW_DAYS}.` : "Choose one reason to follow and hold it long enough to compare with the prior window.";
-    const recent = summarizeGrowthWindow(growthStore, now - GROWTH_WINDOW_DAYS * DAY_MS, now);
-    cnt.textContent = recent.followerDelta == null ? "collecting baseline" : `${recent.followerDelta >= 0 ? "+" : ""}${recent.followerDelta} followers · 14d`;
-    cnt.title = "Follower change between the first and latest observed snapshots in the last 14 days. Profile clicks are unavailable, so this is not attributed to Goobi.";
-  }
   sub.append(chip, document.createTextNode(" · "), cnt);
   if (dockView === "replies") {
     sub.setAttribute("role", "button"); sub.tabIndex = 0; sub.setAttribute("aria-expanded", String(todayOpen));
-    sub.title += todayOpen ? " Hide pace details." : " Show pace details.";
+    sub.title += todayOpen ? " Hide today's goals and pace details." : " Show today's goals and pace details.";
+    sub.setAttribute("aria-label", `${chip.textContent}. ${cnt.textContent}. ${todayOpen ? "Hide" : "Show"} today's goals and pace details`);
+    sub.append(document.createTextNode(todayOpen ? " · Today ▴" : " · Today ▾"));
     const toggleHealth = () => { todayOpen = !todayOpen; renderDock(); };
     sub.onclick = toggleHealth; sub.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleHealth(); } };
   }
@@ -6840,8 +5469,8 @@ function renderDock() {
   const dhl = document.createElement("div"); dhl.className = "dhl"; dhl.append(gh, t); // Goobi sits left of the title
 
   const acts = document.createElement("div"); acts.className = "da";
-  const kb = document.createElement("button"); kb.className = "iconb"; kb.textContent = "⋮"; kb.title = "More — pause, rescan, reset local pace, clear"; kb.setAttribute("aria-label", "More actions");
-  kb.onclick = () => { kebabOpen = !kebabOpen; renderDock(); };
+  const kb = document.createElement("button"); kb.className = "iconb more"; kb.dataset.focusKey = "more-tools"; kb.textContent = "More tools"; kb.title = "More tools and settings"; kb.setAttribute("aria-label", "More tools and actions"); kb.setAttribute("aria-expanded", String(kebabOpen)); kb.setAttribute("aria-controls", "goobi-more-tools");
+  kb.onclick = () => { kebabOpen = !kebabOpen; renderDock(); if (kebabOpen) queueMicrotask(() => root.querySelector<HTMLButtonElement>(".kitem:not(:disabled)")?.focus()); };
   acts.append(kb);
   const x = document.createElement("button"); x.className = "iconb"; x.textContent = "–"; x.title = "Minimize"; x.setAttribute("aria-label", "Minimize the dock"); // collapses to the launcher pill — it minimizes, it doesn't close
   x.onclick = () => { kebabOpen = false; if (dockPlayOpen) resetPlay(); dockOpen = false; renderDock(); };
@@ -6850,19 +5479,18 @@ function renderDock() {
   d.append(h);
 
   if (!paused && !dockPlayOpen && dockView === "replies") {
-    const discovery = document.createElement("div"); discovery.className = "discovery"; discovery.setAttribute("aria-label", "Find reply opportunities");
-    const find = document.createElement("button"); find.className = "findb secondary"; find.textContent = findingSpots ? "Searching…" : "✦ Find spots";
-    find.title = xNiche.trim() ? "Search X for fresh posts in your niche" : "Set your niche in the Goobi panel first";
-    find.disabled = findingSpots || !xNiche.trim();
-    find.onclick = () => void findSpots();
-    const reach = document.createElement("button"); reach.className = "findb"; reach.textContent = findingSpots ? "Searching…" : "⚡ Fresh reach";
-    reach.title = !myFollowers ? "Set your X handle first so Goobi can compare account size" : "Use focused and broad Top results to find proven distribution, then scan practical and massive accounts for breakout or unusually early openings";
-    reach.disabled = findingSpots || !xNiche.trim() || !myFollowers;
-    reach.onclick = () => void findSpots("fresh-reach");
-    discovery.append(find, reach);
+    const discovery = document.createElement("div"); discovery.className = "discovery";
+    const quickActions = document.createElement("div"); quickActions.className = "quick-actions"; quickActions.setAttribute("role", "group"); quickActions.setAttribute("aria-label", "Reply queue actions");
+    const find = document.createElement("button"); find.className = "quick-action rescan"; find.textContent = "↻ Rescan"; find.dataset.focusKey = "rescan-page";
+    find.title = "Find worthwhile replies among the posts on this page. No X-data API key needed.";
+    find.setAttribute("aria-label", "Rescan this page for reply spots");
+    find.onclick = () => rescan();
+    const clear = document.createElement("button"); clear.className = "quick-action clear"; clear.textContent = "Clear queue"; clear.dataset.focusKey = "clear-reply-queue";
+    clear.title = "Remove the current reply spots from your queue"; clear.disabled = n === 0; clear.onclick = clearReplyQueue;
+    quickActions.append(find, clear); discovery.append(quickActions);
     if (lastFreshReachRun) {
-      const receipt = document.createElement("div"); receipt.className = "fresh-receipt";
-      const lead = document.createElement("strong"); lead.textContent = lastFreshReachRun.state === "searching" ? "⚡ Hunting now" : lastFreshReachRun.state === "failed" ? "⚡ Hunt paused" : "⚡ Last hunt";
+      const receipt = document.createElement("details"); receipt.className = "fresh-receipt";
+      const lead = document.createElement("summary"); lead.textContent = lastFreshReachRun.state === "searching" ? "Fresh reach search in progress" : lastFreshReachRun.state === "failed" ? "Fresh reach search paused · details" : `Fresh reach · ${lastFreshReachRun.added} recommended · details`;
       const detail = document.createElement("span");
       detail.textContent = lastFreshReachRun.state === "searching"
         ? " · building the account pool and checking fresh originals"
@@ -6878,7 +5506,7 @@ function renderDock() {
   // else is contextual to the selected workspace.
   const modes = document.createElement("div"); modes.className = "modes"; modes.setAttribute("role", "tablist"); modes.setAttribute("aria-label", "Goobi workspace");
   const mkMode = (id: DockView, label: string, count?: number) => {
-    const selected = dockView === id || (id === "replies" && dockView === "targets");
+    const selected = dockView === id;
     const b = document.createElement("button"); b.className = "mode" + (selected ? " on" : "");
     const l = document.createElement("span"); l.textContent = label; b.append(l);
     if (count != null && count > 0) { const badge = document.createElement("span"); badge.className = "mode-count"; badge.textContent = String(count); b.append(badge); }
@@ -6886,10 +5514,13 @@ function renderDock() {
     b.onclick = () => { if (dockView !== id) { dockView = id; relationshipsOpen = false; replyToolsOpen = false; renderDock(); } };
     return b;
   };
-  modes.append(mkMode("replies", "Replies", n), mkMode("comments", "Comments", commentQueue.untended), mkMode("ideas", "Post ideas"), mkMode("dms", "DMs", dueFollowUps(dmStore, Date.now()).length), mkMode("growth", "Growth"));
+  const secondaryView = dockView !== "replies" && dockView !== "comments";
+  modes.append(mkMode("replies", secondaryView ? "← Replies" : "Replies", n), mkMode("comments", "Showed up", commentQueue.untended));
+  if (secondaryView) {
+    const labels: Partial<Record<DockView, string>> = { ideas: "Post ideas", targets: "Target accounts" };
+    modes.append(mkMode(dockView, labels[dockView] || "More tools"));
+  }
   d.append(modes);
-  const postProgress = Math.max(postedToday(), ownStats !== undefined ? ownViewsToday().posts : 0);
-  d.append(dailyGoalTracker({ replies: verifiedToday.confirmed + verifiedToday.pending, posts: postProgress, dms: dmPeopleToday() }));
 
   // Today strip — the same data the old six-line stack showed, TIERED so it stops burying the work
   // queue: one compact summary row (momentum bar + state + today's facts), ONE "next best move"
@@ -6898,6 +5529,8 @@ function renderDock() {
   // caution the safety message owns the line, so the honesty keystone is front and center even
   // collapsed (the pace chip + red state label agree with it, same stt).
   if (dockView === "replies" && todayOpen) {
+    const postProgress = Math.max(postedToday(), ownStats !== undefined ? ownViewsToday().posts : 0);
+    d.append(dailyGoalTracker({ replies: verifiedToday.confirmed + verifiedToday.pending, posts: postProgress }));
     const lastReply = replyLog.times.length ? Math.max(...replyLog.times) : 0;
     const lastPost = ideaQueue.reduce((mx, i) => (i.postedAt && i.postedAt > mx ? i.postedAt : mx), 0);
     const lastAt = Math.max(lastReply, lastPost);
@@ -6998,16 +5631,27 @@ function renderDock() {
   // ⋮ overflow menu + click-away backdrop.
   if (kebabOpen) {
     const back = document.createElement("div"); back.className = "kback"; back.onclick = () => { kebabOpen = false; renderDock(); };
-    const menu = document.createElement("div"); menu.className = "kmenu";
+    const menu = document.createElement("div"); menu.className = "kmenu"; menu.id = "goobi-more-tools"; menu.setAttribute("role", "region"); menu.setAttribute("aria-label", "More tools");
+    menu.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); kebabOpen = false; renderDock(); root.querySelector<HTMLButtonElement>(".iconb.more")?.focus(); } };
     const item = (label: string, fn: () => void, disabled = false) => {
-      const b = document.createElement("button"); b.className = "kitem"; b.textContent = label; b.disabled = disabled;
+      const b = document.createElement("button"); b.className = "kitem"; b.dataset.focusKey = `tool-${label}`; b.textContent = label; b.disabled = disabled;
       b.onclick = () => { kebabOpen = false; renderDock(); fn(); };
       menu.append(b);
     };
+    const section = (label: string) => { const el = document.createElement("div"); el.className = "klabel"; el.textContent = label; menu.append(el); };
+    const openView = (view: DockView) => { dockView = view; relationshipsOpen = false; replyToolsOpen = false; renderDock(); };
+    section("Workspaces");
+    item("Post ideas", () => openView("ideas"));
+    item("Target accounts", () => openView("targets"));
+    section("Optional search · X-data API");
+    item(findingSpots ? "Searching…" : "Search my niche", () => void findSpots(), paused || findingSpots || !xNiche.trim());
+    item("Fresh reach", () => void findSpots("fresh-reach"), paused || findingSpots || !xNiche.trim() || !myFollowers);
+    section("Controls");
     item(paused ? "▶ Resume" : "⏸ Pause", () => setPaused(!paused));
-    if (!paused && dockView === "replies") item("↻ Rescan this page", () => rescan());
+    item("Reset panel layout", resetOverlayLayout);
+    item("Settings", () => { void send({ type: "OPEN_SIDE_PANEL" }); });
     if (dockView === "replies" && (stt.repliesThisHour > 0 || stt.resetAt)) item("↺ Reset local pace meter", resetReplyPace);
-    if (n) item("🗑 Clear all", () => { opps.clear(); toast("Cleared all reply spots."); renderDock(); });
+    if (n) item("Clear reply queue", clearReplyQueue);
     d.append(back, menu);
   }
 
@@ -7018,7 +5662,7 @@ function renderDock() {
     const rb = document.createElement("button"); rb.className = "draftb"; rb.style.width = "auto"; rb.style.padding = "9px 22px"; rb.textContent = "Resume"; rb.onclick = () => setPaused(false);
     p.append(pt, pp, rb);
     d.append(p);
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood("sleeping"); // resting while paused
     return;
   }
@@ -7027,7 +5671,7 @@ function renderDock() {
   if (dockPlayOpen) {
     const play = buildPlay();
     d.append(play);
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     const stage = play.querySelector<HTMLElement>(".dpg-stage");
     if (stage) { goobiPlayHandle?.destroy(); goobiPlayHandle = mountGoobi(stage, { cell: 4, playful: true }); goobiPlayHandle.setMood(playReady() ? "cheer" : "idle"); }
@@ -7035,44 +5679,30 @@ function renderDock() {
     return;
   }
 
-  if (dockView === "growth") {
-    d.append(buildGrowth());
-    root.appendChild(d);
-    goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
-    return;
-  }
-
   if (dockView === "comments") {
     d.append(buildComments());
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
   }
 
   if (dockView === "ideas") {
     d.append(buildIdeas());
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     mountIdeasGoobi(); // dance while ideas generate (after the dock is in the DOM)
     return;
   }
   if (dockView === "targets") {
     d.append(buildTargets());
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
   }
-  if (dockView === "dms") {
-    d.append(buildDms());
-    root.appendChild(d);
-    goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
-    return;
-  }
-
   // Relationship drill-in replaces the queue and its tools instead of competing with them.
   if (relationshipsOpen) {
     renderRelationshipTabs(d);
-    root.appendChild(d);
+    root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
   }
@@ -7085,11 +5715,7 @@ function renderDock() {
   toolButton.textContent = `${sortNames[dockSort]}${dockFilter ? " · filtered" : ""} ${replyToolsOpen ? "▴" : "▾"}`;
   toolButton.setAttribute("aria-expanded", String(replyToolsOpen));
   toolButton.onclick = () => { replyToolsOpen = !replyToolsOpen; renderDock(); };
-  const secondary = document.createElement("div"); secondary.style.cssText = "display:flex;gap:6px;align-items:center";
-  const targets = document.createElement("button"); targets.className = "reply-tools-btn"; targets.textContent = "Find people";
-  targets.title = "Secondary discovery: track larger relevant accounts after warm comments and strong reply spots are handled.";
-  targets.onclick = () => { dockView = "targets"; renderDock(); };
-  secondary.append(targets, toolButton); toolrow.append(toolLabel, secondary); d.append(toolrow);
+  toolrow.append(toolLabel, toolButton); d.append(toolrow);
 
   const tabs = document.createElement("div"); tabs.className = "tabs"; tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "Sort reply spots");
   const TABS: { id: DockSort; label: string; title: string }[] = [
@@ -7115,19 +5741,12 @@ function renderDock() {
   const f1 = document.createElement("div"); f1.className = "foot1";
   const f2 = document.createElement("div"); f2.className = "foot2";
   if (!n) { // no spots surfaced — the genuine "nothing to do" / watching state
-    f1.textContent = "✦ You're all caught up";
-    f2.textContent = "New reply spots appear as you scroll. Search your niche, or hunt fresh posts from larger reachable accounts.";
-    const find = document.createElement("button"); find.className = "findb"; find.textContent = findingSpots ? "Searching X…" : "Find spots in my niche";
-    find.disabled = findingSpots || !xNiche.trim(); find.title = xNiche.trim() ? "Search X for fresh, high-fit reply spots" : "Set your niche in the Goobi panel first";
-    find.onclick = () => void findSpots();
-    const reach = document.createElement("button"); reach.className = "findb"; reach.textContent = "⚡ Fresh reach";
-    reach.disabled = findingSpots || !xNiche.trim() || !myFollowers;
-    reach.title = !myFollowers ? "Set your X handle first" : "Measure proven breakout distribution and scan practical plus massive accounts for unusually early openings";
-    reach.onclick = () => void findSpots("fresh-reach");
-    foot.append(f1, f2, find, reach); d.append(foot);
+    f1.textContent = "No reply spots yet";
+    f2.textContent = "Scroll your feed or scan this page. Goobi collects worthwhile conversations here; you choose what to draft.";
+    foot.append(f1, f2); d.append(foot);
   }
 
-  root.appendChild(d);
+  root.appendChild(overlayFrame(d, "dock"));
   renderList(list);
   goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood); // Goobi lives at the top, mood-driven
 }
@@ -7141,7 +5760,7 @@ function buildLearnExport(): unknown {
   const sent = replyLog.sent || [];
   const measuredN = sent.filter((r) => r.outcome && (r.outcome.likes != null || r.outcome.replies != null)).length;
   const settledN = sent.filter((r) => r.outcome?.frozen).length;
-  return { replyLog, learn, growth: growthStore, meta: { exportedAt: Date.now(), handle: learn?.handle || selfHandle || "", n: sent.length, measuredN, settledN } };
+  return { replyLog, learn, meta: { exportedAt: Date.now(), handle: learn?.handle || selfHandle || "", n: sent.length, measuredN, settledN } };
 }
 
 /** Expose window.__goobiExport() when the debug flag is on (dev only). Returns the
@@ -7164,9 +5783,10 @@ function installDebugHook(): void {
 /* ---------- boot + SPA route handling ---------- */
 
 async function boot() {
-  const xDataConsent = (await getLocal(CONFIG.X_DATA_CONSENT_KEY)) === "v1";
-  const hasAnthropicKey = Boolean(await getLocal(CONFIG.ANTHROPIC_KEY_KEY));
-  const requestedOn = (await getLocal(CONFIG.X_COPILOT_KEY)) !== false;
+  await loadOverlaySizes();
+  let xDataConsent = (await getLocal(CONFIG.X_DATA_CONSENT_KEY)) === "v1";
+  let hasAnthropicKey = Boolean(await getLocal(CONFIG.ANTHROPIC_KEY_KEY));
+  let requestedOn = (await getLocal(CONFIG.X_COPILOT_KEY)) !== false;
   if (!requestedOn) return;
   if (!xDataConsent || !hasAnthropicKey) {
     renderSetupGate(!xDataConsent ? "Review data use in the side panel" : "Add your Anthropic key in the side panel");
@@ -7242,7 +5862,7 @@ async function boot() {
     const storedR = (await getLocal(CONFIG.X_AUTHOR_REACH_KEY)) as Record<string, { followers?: number; following?: number; bio?: string; at: number }> | undefined;
     for (const [k, v] of Object.entries(storedR ?? {})) if (v?.at && now - v.at < AUTHOR_REACH_TTL_MS && !authorReach.has(k)) authorReach.set(k, v);
     const storedH = (await getLocal(CONFIG.X_HEAVY_HITTERS_KEY)) as HeavyHitterStore | undefined;
-    const reachOwner = (ownHandle || getSelf()).replace(/^@+/, "").trim().toLowerCase();
+    const reachOwner = normalizeWatchHandle(ownHandle || getSelf());
     if (reachOwner && storedH?.ownerHandle === reachOwner && storedH.niche === xNiche.trim()) {
       for (const [k, v] of Object.entries(storedH.entries ?? {})) if (v?.at && now - v.at < HEAVY_HITTER_TTL_MS && !heavyHitters.has(k)) heavyHitters.set(k, v);
     }
@@ -7252,11 +5872,31 @@ async function boot() {
   const storedTargets = await getLocal(CONFIG.X_TARGETS_KEY) as TargetStore | undefined; // big-account target list
   if (storedTargets && Array.isArray(storedTargets.targets) && (!storedTargets.handle || !ownHandle || storedTargets.handle === ownHandle)) targetStore = { ...storedTargets, handle: ownHandle || storedTargets.handle };
   else if (ownHandle) targetStore = freshStore(ownHandle); // a different account's list — don't bleed it across users
-  dmStore = pruneDmStore(ownHandle ? await getLocal(dmStorageKey(ownHandle)) as DmStore | undefined : undefined, ownHandle, Date.now());
-  await ensureGrowthOwner();
   void loadFavicons();
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
+    if (changes[CONFIG.X_DATA_CONSENT_KEY]) xDataConsent = changes[CONFIG.X_DATA_CONSENT_KEY].newValue === "v1";
+    if (changes[CONFIG.ANTHROPIC_KEY_KEY]) hasAnthropicKey = typeof changes[CONFIG.ANTHROPIC_KEY_KEY].newValue === "string" && !!changes[CONFIG.ANTHROPIC_KEY_KEY].newValue.trim();
+    if (changes[CONFIG.X_COPILOT_KEY]) requestedOn = changes[CONFIG.X_COPILOT_KEY].newValue === undefined || changes[CONFIG.X_COPILOT_KEY].newValue === true;
+    if (pendingManualReply && (changes[CONFIG.X_MY_HANDLE_KEY]
+      || (changes[CONFIG.X_PAUSED_KEY] && changes[CONFIG.X_PAUSED_KEY].newValue === true)
+      || (changes[CONFIG.X_DATA_CONSENT_KEY] && !xDataConsent)
+      || (changes[CONFIG.ANTHROPIC_KEY_KEY] && !hasAnthropicKey)
+      || (changes[CONFIG.X_COPILOT_KEY] && !requestedOn))) cancelPendingManualReply();
+    if (changes[CONFIG.X_DATA_CONSENT_KEY] || changes[CONFIG.ANTHROPIC_KEY_KEY] || changes[CONFIG.X_COPILOT_KEY]) {
+      enabled = canUseXBroker(xDataConsent ? "v1" : undefined, requestedOn, hasAnthropicKey ? "configured" : "");
+      resetFeedScores(); dismissPanel(); targetDrafts.clear();
+      noKeyNotified = false;
+      renderDock(); if (enabled) requestScan();
+    }
+    if ([CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_MY_POSTS_KEY].some((key) => changes[key])) {
+      scoreGeneration++; dismissPanel(); targetDrafts.clear();
+    }
+
+    if ([CONFIG.ANALYSIS_PROVIDER_KEY, CONFIG.JEV_ANALYSIS_CONSENT_KEY, CONFIG.TYPESAFE_KEY_KEY].some(key => changes[key])) {
+      resetFeedScores(); opps.clear(); dismissPanel(); targetDrafts.clear(); scoreCalls = 0; scanCapNotified = false;
+      renderDock(); if (enabled && !paused) requestScan();
+    }
     if (changes[CONFIG.X_PRODUCTS_KEY]) { xProducts = (changes[CONFIG.X_PRODUCTS_KEY].newValue as ProductItem[]) || []; void loadFavicons(); renderDock(); }
     if (changes[CONFIG.X_PRODUCT_KEY]) legacyProduct = (changes[CONFIG.X_PRODUCT_KEY].newValue as string) || "";
     if (changes[CONFIG.X_DEFAULT_ANGLE_KEY]) xDefaultAngle = (changes[CONFIG.X_DEFAULT_ANGLE_KEY].newValue as string) || "";
@@ -7272,15 +5912,19 @@ async function boot() {
     }
     if (changes[CONFIG.X_NICHE_KEY]) {
       xNiche = (changes[CONFIG.X_NICHE_KEY].newValue as string) || "";
-      heavyHitters = new Map(); heavyTried = false; showAllFreshRadar = false; // the radar is tied to the active scoring context; re-discover when that context changes
+      resetFreshReachRadar(); // the radar is tied to the active scoring context; re-discover when that context changes
       syncFreshReachShortlistIntoRadar(); // measured winners survive a niche change; every new post is still content-gated against the new niche
+    }
+    if (changes[CONFIG.X_NICHE_KEY] || changes[CONFIG.X_PRODUCTS_KEY]) {
+      resetFeedScores();
+      requestScan();
     }
     if (changes[CONFIG.X_HEAVY_HITTERS_KEY]) {
       const incoming = changes[CONFIG.X_HEAVY_HITTERS_KEY].newValue as HeavyHitterStore | undefined;
       // Repair overlapping writes from multiple x.com tabs. Each tab adopts the monotonic union,
       // then the debounced read-merge-write persistence makes that union durable.
       void myHandle().then((handle) => {
-        const owner = (handle || getSelf()).replace(/^@+/, "").trim().toLowerCase();
+        const owner = normalizeWatchHandle(handle || getSelf());
         if (!owner || incoming?.ownerHandle !== owner || incoming.niche !== xNiche.trim()) return;
         let changed = false, storageNeedsRepair = false;
         const incomingEntries = incoming.entries ?? {};
@@ -7299,14 +5943,15 @@ async function boot() {
         if (changed) renderDock();
       });
     }
-    if (changes[CONFIG.X_PAUSED_KEY]) { const p = changes[CONFIG.X_PAUSED_KEY].newValue === true; if (p !== paused) { paused = p; if (p && dockPlayOpen) resetPlay(); renderDock(); if (!p) rescan(); } } // synced from the popup / another tab
-    if (changes[CONFIG.X_MY_FOLLOWERS_KEY]) { myFollowers = Number(changes[CONFIG.X_MY_FOLLOWERS_KEY].newValue) || 0; syncFreshReachShortlistIntoRadar(); captureGrowthData(); renderDock(); }
+    if (changes[CONFIG.X_PAUSED_KEY]) { const p = changes[CONFIG.X_PAUSED_KEY].newValue === true; if (p !== paused) { paused = p; if (p) { scoreGeneration++; dismissPanel(); targetDrafts.clear(); if (dockPlayOpen) resetPlay(); } renderDock(); if (!p) rescan(); } } // synced from the popup / another tab
+    if (changes[CONFIG.X_MY_FOLLOWERS_KEY]) { myFollowers = Number(changes[CONFIG.X_MY_FOLLOWERS_KEY].newValue) || 0; syncFreshReachShortlistIntoRadar(); renderDock(); }
     if (changes[CONFIG.X_MY_HANDLE_KEY]) {
-      selfHandle = ""; ownStats = undefined; growthOwnerProblem = "";
-      heavyHitters = new Map(); heavyTried = false; showAllFreshRadar = false;
+      resetFeedScores(); opps.clear();
+      selfHandle = ""; ownStats = undefined;
+      resetFreshReachRadar();
       replyLog = freshReplyLog(normalizeWatchHandle(String(changes[CONFIG.X_MY_HANDLE_KEY].newValue || getSelf())));
       commentedIds.clear(); invalidateLearnedMults();
-      void ensureTargetOwner(); void ensureFreshReachWatchOwner(); void ensureDmOwner(); void ensureGrowthOwner().then(() => renderDock());
+      void ensureTargetOwner(); void ensureFreshReachWatchOwner().then(() => renderDock());
     }
     if (changes[CONFIG.X_LEARN_STATS_KEY]) { const nv = changes[CONFIG.X_LEARN_STATS_KEY].newValue as LearnStore | undefined; if (nv?.handle) { learn = nv; foldRelationshipMemory(); renderDock(); } } // synced from another tab's daily scan
     if (changes[CONFIG.X_IDEAS_KEY]) {
@@ -7342,24 +5987,10 @@ async function boot() {
       opportunityMetrics = mergeOpportunityMetricStores(opportunityMetrics, changes[CONFIG.X_OPPORTUNITY_METRICS_KEY].newValue as OpportunityMetricStore | undefined, Date.now());
       if (!dockInputFocused()) renderDock();
     }
-    if (changes[CONFIG.X_TARGETS_KEY]) { const nv = changes[CONFIG.X_TARGETS_KEY].newValue as TargetStore | undefined; if (nv && Array.isArray(nv.targets) && (!dmStore.ownerHandle || !nv.handle || nv.handle.toLowerCase() === dmStore.ownerHandle)) { targetStore = nv; renderDock(); } } // synced only for the active owner
+    if (changes[CONFIG.X_TARGETS_KEY]) { const nv = changes[CONFIG.X_TARGETS_KEY].newValue as TargetStore | undefined; if (nv && Array.isArray(nv.targets) && (!freshReachWatchStore.ownerHandle || !nv.handle || nv.handle.toLowerCase() === freshReachWatchStore.ownerHandle || nv.handle.toLowerCase() === targetStore.handle.toLowerCase())) { targetStore = nv; renderDock(); } } // synced only for the active owner
     if (changes[CONFIG.X_FRESH_REACH_WATCHLIST_KEY]) {
-      const owner = freshReachWatchStore.ownerHandle || dmStore.ownerHandle || learn.handle || selfHandle;
+      const owner = freshReachWatchStore.ownerHandle || learn.handle || selfHandle;
       freshReachWatchStore = normalizeFreshReachWatchStore(changes[CONFIG.X_FRESH_REACH_WATCHLIST_KEY].newValue, owner);
-      if (!dockInputFocused()) renderDock();
-    }
-    const liveDmKey = dmStore.ownerHandle ? dmStorageKey(dmStore.ownerHandle) : "";
-    if (liveDmKey && changes[liveDmKey]) {
-      const incoming = pruneDmStore(changes[liveDmKey].newValue as DmStore | undefined, dmStore.ownerHandle, Date.now());
-      const merged = mergeDmStores(dmStore, incoming, dmStore.ownerHandle, Date.now());
-      const needsRepair = JSON.stringify(merged) !== JSON.stringify(incoming);
-      dmStore = merged;
-      if (needsRepair) persistDms(merged); // converge a last-writer-wins storage race back to the union
-      if (!dockInputFocused()) renderDock();
-    }
-    const liveGrowthKey = growthStore.ownerHandle ? growthStorageKey(growthStore.ownerHandle) : "";
-    if (liveGrowthKey && changes[liveGrowthKey]) {
-      growthStore = mergeGrowthStores(growthStore, changes[liveGrowthKey].newValue as GrowthStore | undefined, growthStore.ownerHandle, Date.now());
       if (!dockInputFocused()) renderDock();
     }
     if (changes[CONFIG.TWTTR_KEY_KEY]) {
@@ -7379,11 +6010,13 @@ async function boot() {
     if (location.href === lastUrl) return;
     lastUrl = location.href;
     dismissPanel();
-    if (seen.size > 600) { seen.clear(); opps.clear(); authorReach.clear(); } // bound memory across long sessions
+    if (seen.size > 600 || scoreFailures.size > 600) { resetFeedScores(); opps.clear(); authorReach.clear(); } // bound memory across long sessions
     selfHandle = "";
     requestScan();
     renderDock();
   }, 700);
+
+  await restoreReplyTypingSession();
 
   checkDueReminders(); // anything already due on load toasts once now (the SW badge is separate)
   remindPoll = setInterval(checkDueReminders, 30_000);

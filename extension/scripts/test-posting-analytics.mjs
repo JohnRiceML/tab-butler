@@ -62,13 +62,16 @@ ok(!ideas.includes("private-marker"), "ideas guidance contains no source-row tex
 eq(mod.postingModelIdeasGuidance(model, "wrongowner"), "", "ideas ignore another owner's model");
 const community = mod.postingModelCommunityGuidance(model, "testowner");
 ok(/101-180 characters/.test(community), "Community Spark receives the learned reply band");
-ok(/never pad/.test(community) && /correlation only/i.test(community), "reply guidance prevents causal or length-padding misuse");
+ok(/never pad/i.test(community) && /correlation only/i.test(community), "reply guidance prevents causal or length-padding misuse");
+ok(/keep the super short reply default/.test(community), "historical reply bands cannot override the short default");
 
 assertions++; assert.throws(() => mod.buildPersonalPostingModel("Date,Post text\n2026-01-01,hello", "testowner"), /Missing:/, "wrong exports fail with missing-header detail");
 assertions++; assert.throws(() => mod.buildPersonalPostingModel(csv, ""), /Set and save/, "imports require an owner handle");
 assertions++; assert.throws(() => mod.buildPersonalPostingModel(`${headers.join(",")}\n`, "testowner"), /no analytics rows/i, "header-only exports fail clearly");
 
-const popup = await fs.readFile(new URL("../src/popup/popup.ts", import.meta.url), "utf8");
+// popup.ts is split into sibling modules; assert over all of them so moved code stays covered.
+const popupDir = new URL("../src/popup/", import.meta.url);
+const popup = (await Promise.all((await fs.readdir(popupDir)).filter((f) => f.endsWith(".ts")).sort().map((f) => fs.readFile(new URL(f, popupDir), "utf8")))).join("\n");
 const worker = await fs.readFile(new URL("../src/background/service-worker.ts", import.meta.url), "utf8");
 const client = await fs.readFile(new URL("../src/lib/claude-client.ts", import.meta.url), "utf8");
 ok(/type="file"[^>]+accept="\.csv,text\/csv"/.test(popup), "popup exposes an accessible CSV file input");

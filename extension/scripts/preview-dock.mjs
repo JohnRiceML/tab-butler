@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const sourcePath = resolve(here, "../src/content/x-copilot.ts");
+const sourcePath = resolve(here, "../src/content/x-dock-styles.ts");
 const port = Number(process.env.GOOBI_PREVIEW_PORT || 4177);
 
 function page(css, legacy) {
@@ -129,8 +129,8 @@ function page(css, legacy) {
 createServer(async (request, response) => {
   try {
     const source = await readFile(sourcePath, "utf8");
-    const match = source.match(/const DOCK_CSS = \`([\s\S]*?)\`;\n/);
-    if (!match) throw new Error("Could not find DOCK_CSS");
+    const match = source.match(/return \`([\s\S]*?)\`;\n/);
+    if (!match) throw new Error("Could not find dockStyles template");
     const css = match[1]
       .replaceAll("${ACCENT}", "#d69a5c")
       .replaceAll("${INK}", "#1a1206");

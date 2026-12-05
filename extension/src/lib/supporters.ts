@@ -124,3 +124,24 @@ export function reciprocalConcentration(inbound: EngagedRecord[], outboundHandle
   const pct = loop / recent.length;
   return pct >= RING_PCT ? { pct, count: loop } : null;
 }
+
+/** Daily backfill: turn a `(to:me OR @me) -from:me` search into inbound records, so the
+ *  Showed up queue fills without visiting /notifications. Replies count as "reply", other
+ *  posts that name you as "mention". Your own posts, ids already harvested and anything past
+ *  the 60-day window are dropped. Keyed by status id, the same key the DOM harvest uses. */
+export interface SearchTweetLite { id: string; author: string; name?: string; text: string; postedAt?: number; followers?: number; avatar?: string; isReply: boolean }
+export function inboundFromSearch(tweets: SearchTweetLite[], owner: string, known: Set<string>, now: number, maxAgeDays = 60): EngagedRecord[] {
+  const me = owner.replace(/^@+/, "").toLowerCase();
+  const cut = now - maxAgeDays * DAY_MS;
+  const out: EngagedRecord[] = [];
+  const seen = new Set<string>();
+  for (const t of tweets) {
+    if (!t?.id || !t.author || seen.has(t.id) || known.has(t.id)) continue;
+    if (t.author.replace(/^@+/, "").toLowerCase() === me) continue;
+    const at = t.postedAt ?? now;
+    if (at < cut) continue;
+    seen.add(t.id);
+    out.push({ at, handle: t.author.replace(/^@+/, ""), kind: t.isReply ? "reply" : "mention", postId: t.id, key: t.id, name: t.name, avatar: t.avatar, followers: t.followers, text: t.text ? t.text.slice(0, 240) : undefined });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}

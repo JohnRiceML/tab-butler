@@ -89,5 +89,25 @@ const ev = (handle, kind, at, extra = {}) => ({ at, handle, kind, key: `${kind}:
   ok(m.reciprocalConcentration(inb, ["a", "b", "c", "d", "e", "f", "g", "h"], NOW) === null, "well-spread replies → no ring");
 }
 
+// Daily backfill: search results become inbound records for the Showed up queue.
+{
+  const NOW = 1_700_000_000_000, D = 86_400_000;
+  const tweets = [
+    { id: "1", author: "Alice", text: "great point", postedAt: NOW - D, isReply: true },
+    { id: "2", author: "bob", text: "cc @me worth a read", postedAt: NOW - 2 * D, isReply: false },
+    { id: "3", author: "Me", text: "my own reply", postedAt: NOW - D, isReply: true },
+    { id: "4", author: "carol", text: "old", postedAt: NOW - 61 * D, isReply: true },
+    { id: "5", author: "dave", text: "already harvested", postedAt: NOW - D, isReply: true },
+    { id: "1", author: "Alice", text: "duplicate id", postedAt: NOW - D, isReply: true },
+  ];
+  const recs = m.inboundFromSearch(tweets, "@me", new Set(["5"]), NOW);
+  const ids = recs.map((r) => r.postId).join(",");
+  const check = (c, l) => { if (c) pass++; else { fail++; console.error("  FAIL:", l); } };
+  check(ids === "2,1", `backfill keeps new inbound only, oldest first (got ${ids})`);
+  check(recs.find((r) => r.postId === "1")?.kind === "reply" && recs.find((r) => r.postId === "2")?.kind === "mention", "replies and mentions are labelled");
+  check(recs.every((r) => r.key === r.postId), "records are keyed by status id like the DOM harvest");
+  check(m.inboundFromSearch([], "me", new Set(), NOW).length === 0, "an empty search adds nothing");
+}
+
 console.log(fail === 0 ? `\n✓ supporters: ${pass} assertions passed` : `\n✗ supporters: ${fail} failed, ${pass} passed`);
 process.exit(fail === 0 ? 0 : 1);

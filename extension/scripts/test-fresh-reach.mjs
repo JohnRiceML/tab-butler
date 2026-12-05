@@ -217,12 +217,12 @@ const keep = m.freshReachShortlist([
   settled({ author: "provisional", outcome: { views: 10_000, frozen: false, tweetId: "reply-5" } }),
   settled({ author: "manual_only", confirmation: "manual", outcome: { views: 10_000, frozen: true } }),
   settled({ author: "wrong_source", source: "target", outcome: { views: 10_000, frozen: true, tweetId: "reply-6" } }),
-], MY);
+], MY, 10, NOW);
 ok(keep.some((x) => x.handle === "winner" && x.outcomes === 2 && x.averageReplyViews === 1_000 && x.confidence === "repeat signal"), "repeat settled reply views create a measured massive-account keep-list row");
 ok(keep[0]?.handle === "one_spike" && keep[0].bestReplyViews === 5_000, "the keep-list orders accounts by shrunk reply-view performance");
 ok(!keep.some((x) => ["flat", "provisional", "manual_only", "wrong_source"].includes(x.handle)), "flat, provisional, unverified, and non-Fresh records cannot become winners");
-ok(m.freshReachShortlist([settled({ author: "practical", followers: 8_000, freshReach: { kind: "early-fit", sizeMultiple: 8 } })], MY).length === 0, "the massive keep-list does not absorb practical accounts");
-ok(m.freshReachShortlist(Array.from({ length: 12 }, (_, i) => settled({ author: `winner_${i}`, outcome: { views: 1_000, frozen: true, tweetId: `reply-${i}` } })), MY).length === 10, "the measured keep-list is capped at ten accounts");
+ok(m.freshReachShortlist([settled({ author: "practical", followers: 8_000, freshReach: { kind: "early-fit", sizeMultiple: 8 } })], MY, 10, NOW).length === 0, "the massive keep-list does not absorb practical accounts");
+ok(m.freshReachShortlist(Array.from({ length: 12 }, (_, i) => settled({ author: `winner_${i}`, outcome: { views: 1_000, frozen: true, tweetId: `reply-${i}` } })), MY, 10, NOW).length === 10, "the measured keep-list is capped at ten accounts");
 ok(m.freshReachShortlist([settled({ at: NOW - m.FRESH_REACH_SHORTLIST_RETENTION_MS - 1 })], MY, 10, NOW).length === 0, "the keep-list forgets outcomes older than thirty days");
 ok(m.isMassiveFreshReachAccount(2_000_000, MY) && !m.isMassiveFreshReachAccount(8_000, MY), "massive-account classification is shared by post selection and the keep-list");
 ok((m.decayFreshReachEvidence(0.8, NOW - m.FRESH_REACH_EVIDENCE_HALF_LIFE_MS, NOW) - 0.4) < 0.0001, "public distribution evidence halves after fourteen days instead of becoming permanent");
@@ -252,7 +252,9 @@ ok(midBand.opportunity > edgeBand.opportunity, "mid-band reach beats the largest
 const massivePost = m.freshReachCandidate(post({ followers: 2_000_000 }), MY, NOW);
 ok(massivePost && massivePost.opportunity < midBand.opportunity, "massive-account eligibility carries a visibility-gap penalty instead of an automatic size reward");
 
-const copilot = readFileSync(join(here, "../src/content/x-copilot.ts"), "utf8");
+// The X copilot spans the main content script and its split-out Fresh Reach radar module.
+const copilot = ["x-copilot.ts", "x-fresh-reach.ts"].map((f) => readFileSync(join(here, "../src/content/" + f), "utf8")).join("\n");
+const dockCss = readFileSync(join(here, "../src/content/x-dock-styles.ts"), "utf8");
 ok(copilot.includes("findHeavyHitters(true, [nicheSearchQuery(q), ...explorationQueries])"), "manual hunt pairs the focused lens with rotating Top discovery lenses");
 ok(copilot.includes("filter((query) => query !== focused)"), "the first rotating Top lens cannot duplicate the always-on focused query");
 ok(copilot.includes("viewsObserved: candidate.post.views") && copilot.includes("distributionScore: candidate.signals.distributionScore"), "selection evidence persists the public distribution snapshot");
@@ -273,8 +275,8 @@ ok(copilot.includes("checking your saved Fresh Reach accounts directly instead")
 ok(copilot.includes("Provider-wide auth") && copilot.includes("if (results.some((result) => result.providerBlocked)) break"), "provider-wide failures stop later direct batches without poisoning saved accounts");
 ok(copilot.includes("reviewed ${lastFreshReachRun.originals} unique originals") && copilot.includes("passed live gate") && copilot.includes("content-scored"), "the receipt separates raw review depth from live-gate and content-scoring results");
 ok(copilot.includes("Fresh measurement ·") && copilot.includes("API matched") && copilot.includes("accounts kept"), "Find people exposes the Fresh Reach measurement funnel instead of hiding attribution gaps");
-ok(copilot.includes("function replyReviewNeedsPage") && copilot.includes('avatarState.className = "reply-avatar-state" + (opensPostPage ? " offpage" : "")') && copilot.includes(".reply-avatar-state.offpage::after"), "only reply cards whose review action currently needs a separate X page receive the avatar arrow");
-ok(copilot.includes('"Copy & open exact post ↗"') && copilot.includes('"Copy & scroll to post"') && !copilot.includes("profile-avatar-link"), "the draft action names off-page versus in-feed copy behavior without making every avatar look like a link");
+ok(copilot.includes("function replyReviewNeedsPage") && copilot.includes('avatarState.className = "reply-avatar-state" + (opensPostPage ? " offpage" : "")') && dockCss.includes(".reply-avatar-state.offpage::after"), "only reply cards whose review action currently needs a separate X page receive the avatar arrow");
+ok(copilot.includes('"Open post & start typing ↗"') && copilot.includes('"Start typing challenge"') && !copilot.includes("profile-avatar-link"), "the draft action names off-page versus in-feed typing behavior without making every avatar look like a link");
 ok(copilot.includes('postEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" })'), "the safe in-feed action scrolls the exact matched post into view");
 ok(copilot.includes("function highlightReplyTarget") && copilot.includes("highlightReplyTarget(postEl)") && copilot.includes('outline", `3px solid ${ACCENT}`') && copilot.includes("prefers-reduced-motion: reduce"), "the exact scrolled post gets a temporary motion-safe accent outline");
 ok(!copilot.includes("insertReplyIntoX") && !copilot.includes('document.execCommand("insertText"') && !copilot.includes('new InputEvent("beforeinput"') && !copilot.includes('data-testid="reply"'), "no reply surface can programmatically click or fill X's composer");

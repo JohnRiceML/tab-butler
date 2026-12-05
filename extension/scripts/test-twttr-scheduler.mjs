@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as esbuild from "esbuild";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(join(here, "../src/lib/twttr-scheduler.ts"), "utf8");
+const src = readFileSync(join(here, "../src/lib/twttr-policy.ts"), "utf8");
 const js = esbuild.transformSync(src, { loader: "ts", format: "esm" }).code;
 const m = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
 const governor = readFileSync(join(here, "../src/lib/twttr-governor.ts"), "utf8");

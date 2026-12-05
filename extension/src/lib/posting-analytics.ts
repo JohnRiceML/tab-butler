@@ -356,5 +356,5 @@ export function postingModelCommunityGuidance(model: PersonalPostingModel | null
   if (!model || !postingModelIsActive(model, ownerHandle) || !model.recommendations.replyLength) return "";
   const winner = model.replyLengths.find((stat) => stat.id === `reply-length:${model.recommendations.replyLength}`);
   if (!winner) return "";
-  return `Historical personal reply signal: ${winner.label} was the strongest sample-gated response band across ${winner.posts} replies (${fmtRate(winner.followsPer1k)} follows per 1K impressions; ${winner.confidence}). Treat this as correlation only. Directionally stay in that range when the thought fits, but never pad, compress away the useful point, or claim the range causes reach.`;
+  return `Historical personal reply signal: ${winner.label} was the strongest sample-gated response band across ${winner.posts} replies (${fmtRate(winner.followsPer1k)} follows per 1K impressions; ${winner.confidence}). Treat this as correlation only. This is background evidence, not a length instruction: keep the super short reply default unless the current user explicitly requests a longer rewrite. Never pad, compress away the useful point, or claim the range causes reach.`;
 }
