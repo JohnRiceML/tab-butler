@@ -1,60 +1,57 @@
-# Reciprocity — "Who shows up for you"
+# Who shows up for you
 
-> A device-local relationship map of the accounts that reply to or mention you, ranked by support, labeled mutual/fan, and guarded against becoming a like-for-like pod.
+Open **Supporters** to see who replied to or mentioned you. **Your circle** shows where you spent time. [Showed up](tend-threads.md) lists recent conversations you can answer now. A two-way activity label says nothing about who follows whom.
 
-> **Now feeds ranking (Dec 2026).** `supporterSignals` in `x-copilot.ts` passes each author's
-> recency-weighted replies/mentions (and mutual status) into `recommendReply` as `supporter`.
-> A recent or regular supporter lifts relationship evidence (0.5–0.78, mutual 0.9), adds a small
-> boost when they showed up in the last 72h, and reads "They keep showing up for you". The
-> boost is switched off while `reciprocalConcentration` (the pod guard) fires, and a cold Fresh
-> Reach opening is no longer pinned above a supporter or a reply to your post.
+## What counts
 
-**Surface:** Ambient on x.com — a collapsible "Who shows up for you" section inside the content-script dock (`renderSupportersPanel`, rendered right after the sibling "Who you show up with" panel in `renderDock`). The underlying data is harvested only while you browse `x.com/notifications` (and `/notifications/mentions`). No popup surface.
+- Goobi groups handles without regard to case or a leading @. A status counts once per owner. A confirmed direct reply takes precedence over a mention.
+- The local sample covers up to 60 days and 5,000 events across accounts. Updates merge across tabs by account and status ID. Earlier records lack an owner. Migration uses the saved learning account, then the reply ledger owner, then the active account. Mixed history from older versions cannot be separated reliably.
+- Each UTC date contributes at most one unit of support, using the most recent reply or mention on that date. Its weight halves every 30 days. The display still reports raw counts. Reach, likes and reposts add no weight.
+- Supporters waits for 12 observed events. It ranks up to five people with at least three weighted days each. The two-way badge uses fixed reference values for support and reply investment, minimum samples on both sides, and direct replies on at least two dates.
+- The Best sort favors people who returned on different days. A single mention cannot earn that label. It still requires a useful, grounded contribution. The same-author cooldown remains in force.
+- If at least four of the last eight confirmed replies went to accounts seen engaging in the preceding 30 days, Goobi pauses the general visitor bonus. Best fit still gives a smaller advantage to people who commented on different originals on separate days and have at least one weighted day on originals. Additional recent dates matter more than extra comments on one day. This is a local reminder to meet new people. X has not supplied this threshold.
 
-## What it does for the user
-It answers "who actually engages back with me?" by quietly reading your notifications page and tallying who replies to or mentions you. It ranks those accounts by a recency-weighted "support" score, tags each as mutual (you both show up) or a fan (they show up but you don't reply much), and shows how often and how recently they engaged. Crucially, it refuses to turn this into a reciprocity-pod: if too many of your recent replies go to accounts who engage you back, it warns you that X reads closed loops as coordination and throttles everyone in them.
+## Best bets
 
-## How the user uses it
-1. Browse your X notifications normally (`x.com/notifications`, and/or the Mentions tab). Goobi silently harvests reply/mention events from the DOM as you scroll.
-2. Open the Goobi dock on any x.com page and click the "Who shows up for you" header to expand it. The collapsed header shows either "learning" or an account count (e.g. "7 accts").
-3. Until enough events are seen, you get a "Still learning who shows up for you — N/12 replies & mentions seen…" message prompting you to open notifications a few more times.
-4. Once warmed up, you see ranked rows: avatar (tap → opens their profile in a new tab), @handle (link), a cadence arrow (↑/→/↓), a relationship badge ("↔ mutual" or "shows up for you"), an optional "thin" tag, a meta line ("replied 3× · mentioned 1× · last 2d · 4.2K followers"), and confidence pips (●●○).
-5. If your replies cluster onto accounts who reply back, a nudge appears warning about the pod/closed-loop pattern. A footer reminds you it's a sample (not a ledger), likes aren't counted, and liking back to repay is exactly what X penalizes.
+Open **X measured outcomes → Best bets**. The conversation view uses the same recent reply weights as the feed and thread queue. A day with only a recognized bare reaction counts half. Other reply days count once. Weight halves every 14 days. Mentions never refresh a reply date. The separate 30-day activity count above still controls eligibility and badges. The feed also considers the post, freshness and your recent replies to that person.
 
-## How it works
-**Trigger / harvest.** `scan()` (x-copilot.ts) route-guards on `location.pathname.startsWith("/notifications")` → delegates to `scanNotifications()` instead of the normal reply-scoring path. `scanNotifications` picks `kind = "mention"` on `/notifications/mentions` else `"reply"`, walks every `article[data-testid="tweet"]`, skips your own posts (via `selfHandle`), and dedups on the globally-unique status id (`key = info.id`) against `inboundKeys` — so a reply that also @-mentions you, rendering on both tabs, is counted once. Each new event is `pushInbound({ at: postedAtMs(el) ?? Date.now(), handle, kind, postId, avatar, name, key })`. Zero API/Claude calls — it only reads DOM the content script already sees.
+Choose **Latest posts from repeat commenters** to open a focused feed in X. Goobi picks up to 12 people by weighted days on your originals. Each must have commented on two different originals on separate days and visited an original within 14 days. Goobi leaves out anyone you confirmed replying to in the past 24 hours. Opening the link sends X a search for posts by those handles with replies and reposts filtered out. Goobi applies the normal feed checks to visible results. The link stays hidden when nobody qualifies.
 
-**State / persistence.** Events live in the module-level `inbound: EngagedRecord[]` (+ `inboundKeys` index), capped at `SUPPORTERS_MAX = 1000`. `persistInbound()` drops anything older than ~60 days and writes the array to `chrome.storage.local` under `CONFIG.X_SUPPORTERS_KEY` (`"xSupporters"`, config.ts:39). Writes are debounced via `schedulePersistInbound()` (1.5s coalesce, so scrolling notifications doesn't thrash storage). On boot, `hydrateInbound(await getLocal(X_SUPPORTERS_KEY))` validates shape, drops >60d, caps to last 1000, rebuilds the key set. A `chrome.storage.onChanged` listener re-hydrates + re-renders when another tab's harvest updates the key (cross-tab sync, validated not trusted raw).
+The 30-day strip shows UTC dates. Use the latest reply link to check context. “You answered” requires an exact status match. “Back” counts distinct later UTC dates on which the person replied within seven days of one of those answers. Overlapping windows count a date once.
 
-**Compute (pure, in supporters.ts).** When the panel is open, `renderSupportersPanel` calls:
-- `aggregateSupporters(inbound, now)` — groups by handle; scores **reply + mention only** (`SCORED`/`SUPPORT_W`: reply 2.0, mention 2.0; **like/repost = 0, never scored**). Per account: recency-weighted (30-day half-life) intensity, count-anchored shrinkage toward the global mean (`K=5`), and a `reachBoost` clamped to [0.85, 1.4] so "a whale can't crown." Like/repost-only accounts can't be scored and don't rank.
-- `rankSupporters(sup)` — splits into `ranked` (nSup ≥ `N_MIN`=3, sorted by support) capped at 5, and `learning` (below the gate); attaches confidence (0–3) and a `thin` flag (nSup < 3).
-- `fuseMutual(aggregateAccounts(replyLog.sent, now), sup)` — fuses "who you show up with" (your outbound reply-investment from `replyLog.sent`) with "who shows up for you" (support). Both axes squashed with a **fixed** reference (the global mean), so a pair's label can't shift when an unrelated account joins. Labels: **mutual** (both high + both ≥ N_MIN), **fan** (they high, you low), **one-way-you** (you high, they low), else **acquaintance**. Only mutual/fan get a visible badge (`relBadge`).
-- `supCadence(inbound, handle, now, truncated)` — this-week-vs-last reply cadence per account, suppressed (`null`) when the log is truncated.
-- `reciprocalConcentration(inbound, replyLog.sent…author, now)` — the anti-pod guard: of your last `RING_WINDOW`=8 outbound reply targets, what fraction are accounts who engaged you in the last 30 days; fires a nudge at ≥ `RING_PCT`=0.4.
+The original-post comparison ranks people who had already commented on an original. It checks how many of the top ten commented again on a different original during the later window. The two rankings use the same candidates and outcomes. One uses weighted days on originals and the other counts all replies.
 
-The collapsed header count uses a cheap inline pass (`scored` / distinct `seenHandles`) without running the full aggregation; the gate is `SUP_GLOBAL_THIN` (= supporters.ts `GLOBAL_THIN` = 12 total scored events).
+The comparison holds out the last half of the observed date range, up to 14 dates. When more than ten people replied earlier, it compares how many of the top ten by weighted days and by total messages returned. Ties use the latest reply. Missing notification days and older, unverified records can skew both counts. This comparison describes one sample and does not establish a causal effect.
 
-## What is honest about it / limits
-- **Measured:** replies and mentions — both render as full tweet articles with a clean status id, so they're captured reliably and are the only thing scored.
-- **Not counted / can't know:** likes and reposts are lossy ("X and N others") and locale-fragile, so they're deliberately **not harvested and never scored** (the code comments call this out; v1 doesn't even capture the "also liked" chip in this path). Follows aren't detected at all. The footer states it plainly: "A sample from your notifications, not a complete list — likes aren't counted."
-- **Proxy, not causation:** support is a recency-weighted intensity, shrunk for small samples; `reachBoost` deliberately caps high-follower accounts so a whale can't dominate the ranking. Follower counts are "their follower count when seen — not a reach estimate."
-- **Honesty guards:** min-N gating (`N_MIN`=3) before any account is ranked/labeled; a global "still learning" floor (12 events); per-row `thin` tags and confidence pips described as "how much they've shown up — not a prediction"; cadence suppressed when the log is truncated; fixed-reference squash so labels are cohort-invariant.
-- **Draft-only / pace keystone:** the panel takes **no engagement action** — every interaction is a link that opens the account's profile in a new tab; you decide whether to engage. The footer's keystone line: "Not a favor to repay: liking back to earn a like is exactly what X penalizes." The `reciprocalConcentration` nudge is the pace/anti-pod enforcement — it actively discourages the closed reciprocal loop X throttles.
-- **Privacy:** "Your notifications stay on your device." All state is `chrome.storage.local`, never leaves the browser, capped to ~60 days / 1000 events.
+## Checking results
 
-## Key files
-- `extension/src/lib/supporters.ts` — the pure reciprocity engine: `aggregateSupporters`, `rankSupporters`, `fuseMutual`, `cadence`, `reciprocalConcentration`, plus all constants (`K`, `N_MIN`, `GLOBAL_THIN`, ring thresholds, `SCORED`/`SUPPORT_W`). No DOM/chrome/fetch.
-- `extension/src/content/x-copilot.ts` — the I/O half: `scan()` route guard + `scanNotifications()` (DOM harvest), the `inbound` store with `hydrateInbound`/`pushInbound`/`persistInbound`/`schedulePersistInbound`, `renderSupportersPanel()` + `relBadge()`, and boot/`onChanged` wiring.
-- `extension/src/lib/config.ts` — `X_SUPPORTERS_KEY: "xSupporters"` (line 39), the storage key.
-- `extension/scripts/test-supporters.mjs` — unit tests for the pure engine.
+In **Your circle**, Goobi looks at a two-week period ending seven days ago. It takes the first confirmed reply to each person during that period, then counts distinct people observed replying to you in the next seven days. It also counts how many did so on multiple UTC dates. This appears once five people qualify. RapidAPI and manual confirmations count. Drafts and pending attempts do not.
 
-## Before you change it
-- **The pure/I-O split is load-bearing.** `supporters.ts` is pure and **unit-tested** (`extension/scripts/test-supporters.mjs`); x-copilot.ts owns all DOM/storage I/O and is **not** unit-tested. Keep scoring/labeling logic in the pure module so tests cover it.
-- **Dedup key = status id.** `scanNotifications` dedups on `info.id` precisely so a reply-that-also-mentions you (which appears on both `/notifications` and `/notifications/mentions`) is counted once. Don't switch to a `${kind}:${id}` key here or you'll double-count cross-tab.
-- **Likes/reposts are intentionally unscored** (`SCORED.repost = SCORED.like = false`, weights 0). This is an honesty decision, not an oversight — `EngagedKind` includes them for forward-compat, but scoring/ranking ignores them. Re-enabling scoring would break the "we don't guess" honesty contract and the footer copy.
-- **Fixed-reference squash is deliberate.** `fuseMutual` uses `inv.muInvest`/`sup.muSup` as fixed refs so labels don't churn when the cohort changes. Don't make `ref` cohort-relative.
-- **Storage caps & TTL.** `SUPPORTERS_MAX = 1000` is enforced in three places (`hydrateInbound`, `pushInbound`, `persistInbound`); the ~60-day cut appears in both hydrate and persist. Keep them in sync. Note `inbound.length >= SUPPORTERS_MAX` is what sets `truncated`, which suppresses cadence — silently raising the cap changes cadence behavior.
-- **Cross-tab sync re-hydrates, never trusts raw** — the `onChanged` handler runs foreign writes back through `hydrateInbound` (shape-validate, TTL, cap). Preserve that on any storage-write change.
-- **`fuseMutual` depends on `aggregateAccounts(replyLog.sent, …)`** from the learn-stats/insight side. Changes to the outbound reply log shape ripple into the mutual/fan labels and the anti-pod ring.
-- **The anti-pod nudge is a feature, not a warning to suppress** — `reciprocalConcentration` (window 8, 40% threshold) exists to refuse the like-for-like pod pattern. Don't weaken it to make the panel "look more reciprocal."
+A later reply could be on another thread. A person absent from the sample may still have answered. The count describes observed activity and cannot establish that a comment caused a return. The optional paid history check may miss older posts.
+
+Separately, the approximate reply-back calculation uses the most recent preceding reply to that person within 72 hours. Reopening the dock cannot spread one event over several comments. The ranking recomputes these matches from recent confirmed records, so inflated legacy flags cannot drive new choices. Diagnostics using older saved flags may still contain earlier overcounts.
+
+Implementation lives in `supporters.ts`, `learn-stats.ts`, `reply-recommendation.ts`, and `x-copilot.ts`. Tests cover repeated events, different-day returns, mixed-case handles, owner switches, small samples and the concentration guard.
+
+
+## Comments on your original posts
+
+**Best bets → On my originals** uses parent IDs from the X data provider or from a visible thread. With Goobi on, visiting your own English-language Posts tab saves up to 100 public status IDs. Opening a direct reply from Notifications can match its visible parent against that list if the two posts appear in adjacent cells and the author, text, status ID and times agree. This visible match depends on X’s page layout. An exact parent matching one of your own originals qualifies, as does a direct reply to you whose parent is the conversation root. Ambiguous replies stay in conversation history. Each visitor gets one date per distinct original. Two originals on separate dates qualify for added priority when the post is a good fit.
+
+**After my outreach** counts the first observed comment on each original if it came on a later UTC date within seven days of your confirmed reply to that person. Answers to known inbound posts are excluded. This measures timing and cannot prove influence. Coverage depends on the history available. The daily check runs on dock open with the X data connection enabled. **Showed up → Check recent comments** requests up to 50 search results. On plans without search access, it can check the five most recent originals via the timeline and comments endpoints instead.
+
+When outreach repeatedly goes to one person with no direct conversation observed, Goobi gradually reduces priority by up to 25%. A stronger existing repeat-author limit takes precedence. Fresh inbound replies remain eligible.
+
+## Learning from public replies and edits
+
+Choose **Best bets → Learn from my X replies** to measure up to 200 public replies from the last 60 days. A refresh uses up to 17 RapidAPI requests. Once enabled, Goobi checks for a weekly refresh when you open the X dock. Community Spark uses this summary for drafts without custom instructions. It defaults to a statement unless you choose Ask. You can still request a question in a rewrite.
+
+Edit a draft in Goobi or type changes in the linked X reply box, then mark the posted reply in Goobi. The latest 30 eligible style changes across distinct posts in 60 days inform suggestions. A pattern needs at least four examples and two thirds agreement. Canceled drafts, bare manual tallies, unconfirmed typing and edits from a different account cannot teach a preference. **Best bets → Use my X reply style and learn from edits** shows current suggestions and lets you pause both collection and use.
+
+## Backfilling comment history
+
+In **Best bets**, open **Find replies on X** or **Find older replies**. Leave Latest selected and scroll. Goobi checks visible replies addressed to the signed-in account, including older ones, without sending the archive for feed scoring. Search terms alone never establish a reply. The dedicated search uses the English “Replying to” label and only counts the first recipient. A gap in the search results or a missing date does not imply that nobody replied.
+
+Open your own Posts tab, then open individual replies from **Review unmatched replies on X**. Goobi checks for an adjacent parent on that specific reply page. A previously unverified notification also needs an exact timestamp match and a known original. Reload Best bets to see the new matches.
+
+**Backfill up to 60 days** uses the saved RapidAPI key under Goobi’s normal data budget. Goobi verifies the public profile or a recent authored post, then reads your posts and their conversations, up to 350 pages total. Only matching direct parent IDs qualify. When search is unavailable on your plan, the daily check can use your five latest originals. Each successful page merges into the local history. Stopping the check, a later provider error or a repeated page leaves earlier matches available. The provider can limit coverage. **Check or replace RapidAPI key** only saves a replacement after verifying it. A 401 means authentication failed. Check the application key in the account subscribed to Twttr.

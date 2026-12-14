@@ -1,3 +1,4 @@
+import { sanitizeDraftFeatures, type DraftFeatures } from "./edit-learning";
 import type { ReplyStyleId } from "./prompts";
 import { isSupportedXUrl } from "./x-policy";
 
@@ -28,6 +29,7 @@ export interface ReplyTypingHandoff {
   text: string;
   target: ReplyPostTarget;
   ownerHandle: string;
+  before?: DraftFeatures;
   angle?: string;
   style?: ReplyStyleId;
   opportunity?: Record<string, unknown>;
@@ -79,6 +81,7 @@ export function sanitizeReplyTypingHandoff(value: unknown, expectedTarget?: Repl
   }
   return {
     text: value.text, target: destination, ownerHandle,
+    ...(value.before === undefined ? {} : { before: sanitizeDraftFeatures(value.before) }),
     ...(value.angle === undefined ? {} : { angle: value.angle as string }),
     ...(value.style === undefined ? {} : { style: value.style as ReplyStyleId }),
     ...(opportunity === undefined ? {} : { opportunity }),

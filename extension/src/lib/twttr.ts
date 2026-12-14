@@ -44,6 +44,10 @@ export interface TwttrTweet {
   authorId?: string;     // author rest_id
   isReply: boolean;      // a reply to someone (vs an original post)
   replyToId?: string;    // direct parent tweet id when the provider returns it (exact thread completion join)
+  conversationId?: string; // root status; distinct from the direct parent for nested replies
+  replyToHandle?: string; // direct recipient, when supplied (isReply alone doesn't identify who)
+  replyToUserId?: string;
+  isRepost?: boolean;
   lang?: string;         // tweet language code (e.g. "en"), when the shape carries it
 }
 
@@ -52,6 +56,12 @@ export interface TwttrTweet {
 function num(x: any): number | undefined {
   const n = typeof x === "string" ? parseInt(x.replace(/[,\s]/g, ""), 10) : x;
   return typeof n === "number" && Number.isFinite(n) ? n : undefined;
+}
+
+/** Do not round a snowflake received as an unsafe JSON number into somebody else's ID. */
+function exactId(raw: unknown): string | undefined {
+  if (typeof raw === "string" && raw.trim()) return raw.trim();
+  return typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw) : undefined;
 }
 
 function viewCount(views: any): number | undefined {
@@ -98,14 +108,14 @@ function findUserNode(json: any, depth = 0): any {
  *  user node (e.g. user.result vs result.data.user.result). */
 export function parseUser(json: any): TwttrUser | null {
   // Known direct paths first (precise), then a recursive fallback for any wrapping.
-  const candidates = [json?.user?.result, json?.result?.data?.user?.result, json?.data?.user?.result, json?.result?.user?.result, json?.result];
+  const candidates = [json?.result?.data?.user_result?.result, json?.data?.user_result?.result, json?.user?.result, json?.result?.data?.user?.result, json?.data?.user?.result, json?.result?.user?.result, json?.result];
   let r = candidates.find(isUserNode) ?? findUserNode(json);
   if (!r || typeof r !== "object") return null;
   const lg = r.legacy ?? {};
   const core = r.core ?? {};
   const rc = r.relationship_counts ?? {};
   const handle = lg.screen_name ?? core.screen_name ?? "";
-  const id = r.rest_id ?? "";
+  const id = exactId(r.rest_id) ?? "";
   if (!handle && !id) return null;
   return {
     id: String(id || ""),
@@ -122,7 +132,7 @@ function flattenTweet(result: any): TwttrTweet | null {
   result = unwrapTweetResult(result);
   if (!result || typeof result !== "object") return null;
   if (result.__typename && result.__typename !== "Tweet") return null;
-  const id = result.rest_id ?? result.legacy?.id_str;
+  const id = exactId(result.rest_id) ?? exactId(result.legacy?.id_str);
   if (!id) return null;
 
   const ur = result.core?.user_results?.result ?? {};
@@ -132,7 +142,7 @@ function flattenTweet(result: any): TwttrTweet | null {
   const name = uLeg.name ?? uCore.name ?? undefined;
   const avatar = uLeg.profile_image_url_https ?? ur.avatar?.image_url ?? undefined;
   const followers = num(uLeg.followers_count) ?? num(ur.relationship_counts?.followers);
-  const authorId = ur.rest_id ? String(ur.rest_id) : undefined;
+  const authorId = exactId(ur.rest_id);
 
   const text = tweetText(result);
   if (!text) return null;
@@ -155,11 +165,21 @@ function flattenTweet(result: any): TwttrTweet | null {
     if (!Number.isNaN(t)) postedAt = t;
   }
 
-  const replyToIdRaw = lg.in_reply_to_status_id_str ?? result.reply_to_results?.rest_id ?? result.reply_to_results?.result?.rest_id;
-  const replyToId = replyToIdRaw != null && String(replyToIdRaw) ? String(replyToIdRaw) : undefined;
+  const parent = unwrapTweetResult(result.reply_to_results);
+  const replyToIdRaw = lg.in_reply_to_status_id_str ?? result.details?.in_reply_to_status_id_str
+    ?? parent?.rest_id ?? parent?.legacy?.id_str ?? lg.in_reply_to_status_id;
+  const replyToId = exactId(replyToIdRaw);
+  const conversationId = exactId(lg.conversation_id_str) ?? exactId(result.details?.conversation_id_str)
+    ?? exactId(result.details?.conversation_id) ?? exactId(result.conversation_id_str) ?? exactId(result.conversation_id);
+  const recipient = result.reply_to_user_results?.result ?? result.reply_to_user_results;
+  const parentAuthor = parent?.core?.user_results?.result;
+  const replyToHandle = lg.in_reply_to_screen_name ?? result.details?.in_reply_to_screen_name ?? recipient?.core?.screen_name
+    ?? recipient?.legacy?.screen_name ?? parentAuthor?.core?.screen_name ?? parentAuthor?.legacy?.screen_name;
+  const replyToUserId = exactId(lg.in_reply_to_user_id_str) ?? exactId(result.details?.in_reply_to_user_id_str)
+    ?? exactId(recipient?.rest_id) ?? exactId(parentAuthor?.rest_id);
   const isReply = Boolean(
-    replyToId ||
-      lg.in_reply_to_user_id_str ||
+    replyToIdRaw || replyToHandle || replyToUserId ||
+      (conversationId && conversationId !== id) ||
       result.reply_to_results ||
       result.reply_to_user_results ||
       /^@\w/.test(text.trim()),
@@ -184,6 +204,10 @@ function flattenTweet(result: any): TwttrTweet | null {
     authorId,
     isReply,
     replyToId,
+    conversationId,
+    replyToHandle: typeof replyToHandle === "string" ? replyToHandle : undefined,
+    replyToUserId,
+    isRepost: !!(lg.retweeted_status_result || result.retweeted_status_result || /^RT @/i.test(text)),
     lang,
   };
 }
@@ -299,18 +323,18 @@ export function pickVoiceSamples(json: unknown, userId: string, max = 12): strin
 }
 
 /** One of the user's own recent original posts, with the real engagement X reports. */
-export interface OwnPost { id: string; text: string; postedAt?: number; views?: number; likes?: number; reposts?: number; replies?: number; }
+export interface OwnPost { id: string; authorId?: string; text: string; postedAt?: number; views?: number; likes?: number; reposts?: number; replies?: number; }
 
 /** The user's own recent ORIGINAL posts WITH X's reported engagement (views/likes/...),
  *  newest first — powers the momentum "real views today" stat. `views` is whatever X
- *  reported (may be undefined on some tweets / API shapes). Text cleaned like pickOwnPosts. */
+ *  reported (may be undefined on some tweets / API shapes). Short originals still anchor
+ *  exact parent lookups, even when they would be too brief for the idea de-duplication list. */
 export function pickOwnPostsWithStats(json: unknown, handle: string, max = 15): OwnPost[] {
   const h = handle.toLowerCase();
   return parseTimelineTweets(json)
-    .filter((t) => t.author?.toLowerCase() === h && !t.isReply && t.text)
+    .filter((t) => t.author?.toLowerCase() === h && !t.isReply && !t.isRepost && t.text)
     .sort((a, b) => (b.postedAt ?? 0) - (a.postedAt ?? 0))
-    .map((t) => ({ id: t.id, text: t.text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim(), postedAt: t.postedAt, views: t.views, likes: t.likes, reposts: t.reposts, replies: t.replies }))
-    .filter((p) => p.text.length >= 20)
+    .map((t) => ({ id: t.id, authorId: t.authorId, text: t.text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim(), postedAt: t.postedAt, views: t.views, likes: t.likes, reposts: t.reposts, replies: t.replies }))
     .slice(0, max);
 }
 
@@ -319,7 +343,7 @@ export function pickOwnPostsWithStats(json: unknown, handle: string, max = 15): 
 export function pickOwnPosts(json: unknown, handle: string, max = 15): string[] {
   const h = handle.toLowerCase();
   return parseTimelineTweets(json)
-    .filter((t) => t.author?.toLowerCase() === h && !t.isReply && t.text)
+    .filter((t) => t.author?.toLowerCase() === h && !t.isReply && !t.isRepost && t.text)
     .sort((a, b) => (b.postedAt ?? 0) - (a.postedAt ?? 0))
     .map((t) => t.text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim())
     .filter((s) => s.length >= 20)

@@ -24,7 +24,7 @@ The pipeline is content-script consumer → SW router → governor → one HTTP 
 
 **Trigger / send path.** The content script never calls `fetch` directly. It posts `{ type: "TWTTR_GET", path, query, intent }` via `send()` (`x-copilot.ts:132`, a thin `chrome.runtime.sendMessage` wrapper that swallows context-invalidation). The SW's `onMessage` handler routes `TWTTR_GET` → `twttrFetch()` (`service-worker.ts:218`), which reads the BYO key from `chrome.storage.local` (`CONFIG.TWTTR_KEY_KEY`), returns `{ ok:false, error:"no-twttr-config" }` if absent, and otherwise calls `governedFetch(CONFIG.TWTTR_HOST, key, path, query, intent)`. Host is fixed: `twitter241.p.rapidapi.com`.
 
-Before reading the key or making a request, `allowedTwttrPath()` rejects anything except the three repository-proven endpoints: `user`, `search-v3`, and `user-replies-v2`. Expanding the provider surface requires a captured fixture, parser, cost-policy test, and live verification; the service worker is not an arbitrary RapidAPI endpoint proxy.
+Before reading the key or making a request, `allowedTwttrPath()` rejects anything except the five verified endpoints `user`, `search-v3`, `user-replies-v2`, `user-tweets` and `comments`. Expanding the provider surface requires a captured fixture, parser, cost-policy test, and live verification; the service worker is not an arbitrary RapidAPI endpoint proxy.
 
 **Governor (`twttr-governor.ts:governedFetch`).** Per call:
 1. `classForPath(path)` (`twttr-policy.ts:46`) maps the path to a cost class (`user`/`tweet`/`comments`/`search`/`timeline`/`followers`/`other`); class → `tier` (cheap/med/expensive) via the `TWTTR_CLASS` table.

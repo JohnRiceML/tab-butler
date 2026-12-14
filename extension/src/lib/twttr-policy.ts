@@ -55,7 +55,7 @@ export const HEAVY_HITTER_TTL_MS = 30 * 24 * 3_600_000; // persistent Fresh Reac
 /** The content script may request only endpoints whose response shape is fixture-tested in this
  * repository. This keeps a compromised page/content-script path from turning the fixed RapidAPI
  * host into an arbitrary endpoint broker. Expand only with a parser, policy test, and live spike. */
-export const TWTTR_ALLOWED_PATHS = new Set(["user", "search-v3", "user-replies-v2"]);
+export const TWTTR_ALLOWED_PATHS = new Set(["user", "search-v3", "user-replies-v2", "user-tweets", "comments"]);
 export function allowedTwttrPath(path: string): boolean { return TWTTR_ALLOWED_PATHS.has(path.replace(/^\/+/, "").toLowerCase()); }
 
 export function classForPath(path: string): TwttrClass {

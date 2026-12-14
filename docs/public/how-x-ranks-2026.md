@@ -1,5 +1,7 @@
 # How X's "For You" Feed Actually Ranks Posts — the May 2026 Open-Source Picture
 
+> Historical snapshot. For changes through December 11, including newly published scoring defaults, see the [December review](../INTEL.md).
+
 X open-sourced its production For You pipeline on **January 20, 2026** at
 [github.com/xai-org/x-algorithm](https://github.com/xai-org/x-algorithm) (Apache-2.0), and has
 shipped one major update since — the **May 15, 2026** release, which is the state this document

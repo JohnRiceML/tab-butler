@@ -4,11 +4,17 @@ Notable changes + the phase-transition record. The day-to-day lives in git histo
 
 ## Unreleased
 
+- **Reply in your own style.** Goobi can learn length, capitalization, punctuation and question habits from up to 200 recent public X replies. Community Spark favors one short answer or reaction and reserves questions for Ask or a custom instruction.
+- **Prioritize people who return.** Best fit keeps some credit for comments on different originals even when general visitor bonuses pause. Best bets can open a focused X feed of recent posts by up to 12 repeat commenters.
+
+- **Choose a few people first.** Showed up starts with up to three distinct people and favors direct replies across different days. Best keeps qualifying authors varied. Reach has its own sort. Your circle reports observed seven-day returns once five people qualify.
+- **Cleaner relationship history.** Notifications need evidence of a reply or mention. Activity and completion checks respect account identity. Opening the dock again cannot credit the same inbound event to older comments.
+- **Jev selection.** Concrete questions, blockers and decisions get a separate fit category. Exact empty reactions and obvious engagement requests skip the provider call.
+
 - **Show up for the people who show up for you is now the core X loop:** the dock opens on
   the **Showed up** queue (replies to your posts and mentions) whenever anything is waiting,
   the collapsed pill shows how many people are waiting, and each row has **Draft reply**.
-  People who reply to or mention you rank higher when their own posts appear (mutuals most),
-  unless the pod guard fires. A cold Fresh Reach pick is no longer pinned above them, and
+  Best fit considers return visits when someone’s own post appears. A cold Fresh Reach pick is no longer pinned above them, and
   replies to your posts seen in the feed now join the queue.
 - **Daily Showed up backfill:** once a day, one RapidAPI search for replies to and mentions of
   your handle fills the Showed up queue without visiting notifications. It is ambient, so the
@@ -59,10 +65,7 @@ Notable changes + the phase-transition record. The day-to-day lives in git histo
   polishing. Late rewrites cannot overwrite edits or shipped/removed drafts. Post
   rewrites default to one natural tweet under 280 characters using supplied details.
 
-- **Super short X replies by default:** one natural sentence or fragment, usually
-  3–12 words and 40–90 characters. Draft instructions avoid quotation marks and
-  apostrophes, prefer no commas, and keep longer historical voice samples from
-  overriding the default. An explicit longer rewrite request still works.
+- **Shorter X drafts.** Simple answers can be one to four words. Community Spark uses the learned median when available. Fragments, contractions, light punctuation and the user’s own casing are welcome. The editor flags generic reactions and copies without penalizing length. Explicit longer rewrites still work.
 
 - **X interface polish:** warm inset reply cards, quieter navigation, clearer composer
   actions, and panel-sized menus. Keyboard focus and scroll positions survive dock
@@ -209,8 +212,7 @@ Notable changes + the phase-transition record. The day-to-day lives in git histo
 
 - **Community Spark reply component:** added a distinct delivery-style control beside reply angles.
   It uses the existing exact post anchor, useful-move brief, author relationship, thread context,
-  voice, and SOUL.md to produce a 55–170 character reply with one compressed insight or natural
-  bit of wit and an optional narrow invitation to continue. The mode forbids summary, flattery,
+  voice, and SOUL.md to produce a short observation, direct answer or joke. The mode forbids summary, flattery,
   forced jokes, engagement bait, and invented experience; it works with any substantive angle,
   uses a smaller Sonnet output budget, renders as a responsive accessible toggle, ignores stale
   overlapping draft responses, and logs the optional style on confirmed replies for later honest

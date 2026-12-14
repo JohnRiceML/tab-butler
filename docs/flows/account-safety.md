@@ -33,7 +33,7 @@ Record-time hygiene logic lives in `reply-hygiene.ts`:
 - `replyPaceLaneWeight` → inbound 0.7, continue 0.85, community 0.95, discovery/unknown 1.0. Warm conversation is lower-pressure because X's published policy specifically emphasizes aggressive high-volume **unsolicited** replies; it is never zero-pressure.
 - `replyPaceRecencyWeight` → full weight through 15 minutes, then smooth decay to zero at 60 minutes. A 30-second local timer refreshes the dock and resumes scanning when ease-off clears.
 - `normalizeReply` → `jaccard` → `isDuplicateReply` (exact match or ≥0.7 token overlap).
-- `replyQualityWarning` — empty-praise / too-short / emoji-only gate (returns a reason, never blocks).
+- `replyQualityWarning` — advisory feedback on empty praise, generic questions, emoji-only replies and copied posts. Brief specific answers pass. It never blocks posting.
 - `pickReplyNudge` — picks ONE nudge by priority: duplicate > adaptive pace > repeat-author.
 
 `recordReplyAndNudge` computes `duplicate`/`repeat` against the log, updates `authors`+`drafts`, then returns `pickReplyNudge(...)`, which explicit posted confirmation surfaces as a toast.

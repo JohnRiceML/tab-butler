@@ -29,11 +29,83 @@ for (const platform of ["x", "linkedin"]) {
   assert.throws(() => analysis.mapJevAnalysis([post], platform, "", request, invalid), /jev-invalid-response/);
 }
 const li = analysis.buildJevAnalysis([post], "engineering", "linkedin");
+assert.equal(li.questions.p0_fit.criteria.exchange, undefined);
+assert.equal(li.questions.p0_move.criteria.answer, undefined);
+assert.equal(li.questions.p0_risk.criteria.context_mismatch, undefined);
 assert.equal(analysis.mapJevAnalysis([post], "linkedin", "Targeting mode: explicit audience", li, raw(li, { person: "unknown" }))[0].decision, "skip");
 assert.equal(analysis.mapJevAnalysis([post], "linkedin", "Targeting mode: topic discovery", li, raw(li, { person: "unknown" }))[0].decision, "comment");
 assert.equal(analysis.mapJevAnalysis([post], "linkedin", "", li, raw(li, { move: "supplied_example" }))[0].decision, "needs_detail");
 assert.throws(() => analysis.buildJevAnalysis([post, post], "", "x"), /jev-invalid-input/);
 assert.throws(() => analysis.buildJevAnalysis([{ ...post, text: " " }], "", "x"), /jev-invalid-input/);
+
+// Exercise Jev decisions through the same final eligibility check as the feed.
+// Synthetic answers test mapping and fail-closed behavior, not model accuracy.
+const { assessXContribution, withPeerQuestion } = load(await bundle("x-contribution"));
+function evaluateX(input, overrides = {}, adjust = () => {}) {
+  const candidate = { ...post, ...input };
+  const request = analysis.buildJevAnalysis([candidate], "engineering", "x");
+  assert.equal(Object.keys(request.questions).length, 4);
+  const response = raw(request, overrides);
+  adjust(response.answers);
+  const [score] = analysis.mapJevAnalysis([candidate], "x", "", request, response);
+  const gate = assessXContribution({ ...candidate, ...score, isReplyToOwnPost: request.state.posts[0].inbound });
+  return { ...score, eligible: gate.eligible, ready: gate.ready };
+}
+const question = { text: "Retrying failed charges doubled invoices. Where should we check idempotency?" };
+const exchange = evaluateX(question, { fit: "exchange", move: "answer", anchor: "a1" });
+assert(exchange.eligible && exchange.score > evaluateX(post).score);
+assert.equal(exchange.anchor, "Where should we check idempotency?");
+assert.equal(exchange.replyMove, "add_detail");
+assert.equal(exchange.reason, "Jev: Answer their question");
+assert.match(exchange.replyBrief, /Answer the author's actual question/);
+const inbound = { meta: "DIRECT COMMENT ON THE USER'S OWN POST" };
+const milestone = evaluateX({ ...inbound, text: "Your rollback checklist helped me ship my first migration today." },
+  { fit: "relevant", move: "acknowledgement" });
+assert(milestone.eligible);
+assert.equal(milestone.category, "support");
+assert.match(milestone.replyBrief, /specific effort/);
+const quote = { text: "We still need a rollback owner for each change.", context: post.text };
+assert(evaluateX(quote, { anchor: "a1" }).eligible, "outer author discusses the quoted decision");
+assert(!evaluateX(quote, { anchor: "a1", risk: "context_mismatch" }).eligible);
+for (const overrides of [{ risk: "generic" }, { risk: "hostile" }, { risk: "promotional" },
+  { anchor: "none" }, { move: "none" }, { move: "supplied_example" }]) {
+  const result = evaluateX({ ...question, ...inbound }, { fit: "exchange", ...overrides });
+  assert(!result.eligible && !result.ready, JSON.stringify(overrides));
+}
+const ambiguous = evaluateX(question, { fit: "exchange" }, answers => {
+  answers.p0_fit.probabilities = { exchange: .4, strong: .1, relevant: .1, weak: .3, excluded: .1 };
+});
+assert(!ambiguous.eligible, "new fit band cannot bypass uncertainty");
+const disputed = evaluateX(question, { fit: "exchange" }, answers => {
+  answers.p0_risk.probabilities.none = .69;
+  answers.p0_risk.probabilities.generic = .31;
+});
+assert(!disputed.eligible, "conversation fit never overrides risk");
+// Conditional questions use the local account history only. A weak topic on
+// its own, a risky move or a quote-only detail cannot open this lane.
+{
+  const nearMiss = { text: "I nearly scrapped this project before launch." };
+  const row = evaluateX(nearMiss, { fit: "weak", move: "evidence_question" });
+  assert(!row.eligible && row.peerQuestion);
+  const peer = { replyDays: 3, weight: 2.5 };
+  const resolved = withPeerQuestion(row, nearMiss.text, peer);
+  assert(assessXContribution({ ...resolved, ...nearMiss }).eligible);
+  const paused = withPeerQuestion(row, nearMiss.text, { ...peer, paused: true });
+  assert(paused.score < resolved.score && assessXContribution({ ...paused, ...nearMiss }).eligible);
+  for (const history of [undefined, { ...peer, replyDays: 1 }, { ...peer, weight: 0.2 }])
+    assert.equal(withPeerQuestion(row, nearMiss.text, history), row);
+  for (const risk of ["generic", "promotional", "hostile", "context_mismatch"]) {
+    assert(!evaluateX(nearMiss, { fit: "weak", risk, move: "evidence_question" }).peerQuestion);
+  }
+  assert.equal(withPeerQuestion(row, "A different post entirely", peer), row);
+  assert(!evaluateX({ text: "wow", context: nearMiss.text }, { fit:"weak", anchor:"a1", move:"evidence_question" }).peerQuestion);
+  assert(!evaluateX(nearMiss, { fit:"excluded", move:"evidence_question" }).peerQuestion);
+}
+const xRequest = analysis.buildJevAnalysis([post], "engineering", "x");
+for (const move of Object.keys(xRequest.questions.p0_move.criteria)) {
+  const { reason } = evaluateX(post, { move });
+  assert(reason.split(/\s+/).length <= 6 && !reason.includes("undefined"), reason);
+}
 
 function setup(settings = {}, error = false) {
   const requests = [], store = { anthropicKey: "claude-key", typesafeKey: "jev-key", analysisProvider: "jev", jevAnalysisConsent: "v1", ...settings };
@@ -50,6 +122,31 @@ function setup(settings = {}, error = false) {
     },
   });
   return { api, requests };
+}
+{
+  const f = setup();
+  const posts = [
+    "Drop your SaaS below 👇", "Comment 'GUIDE' and I’ll DM you the checklist.",
+    "Drop your retry budget and why you picked it.",
+    "Follow for follow", "@someone https://example.com", "THIS!!", "Thoughts?", "💯",
+    "This broke our migration. How should we handle retries?",
+  ].map((text, i) => ({ ...post, ...inbound, i, text, context: text === "💯" ? undefined : post.text }));
+  const results = await f.api.scorePosts(posts, "engineering");
+  assert.equal(results.length, posts.length);
+  assert.equal(f.requests.length, 2, "empty reactions and exact engagement requests cost no Jev calls");
+  for (const [i, candidate] of posts.entries()) {
+    const result = results[i];
+    const gate = assessXContribution({ ...candidate, ...result, isReplyToOwnPost: true });
+    assert.equal(result.i, i);
+    assert.equal(gate.eligible, i === 2 || i === 8, candidate.text);
+    if (!gate.eligible) {
+      assert(!gate.ready);
+      assert.equal(result.decision, "skip");
+      assert.notEqual(result.risk, "none");
+    }
+  }
+  await f.api.scorePosts([posts[0]], "engineering", [], "linkedin");
+  assert.equal(f.requests.length, 3, "local exclusions only apply to X");
 }
 for (const platform of ["x", "linkedin"]) {
   const f = setup();

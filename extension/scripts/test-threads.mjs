@@ -51,14 +51,14 @@ ok(m.ageLabel(2 * DAY) === "2d ago", "days label");
   ok(m.rankThreads(inbound, [], NOW).total === 0, "events older than the tend window are cold — dropped");
 }
 
-// ---- reach lift: a bigger replier's thread is a bigger opportunity, all else equal ----
+// ---- equal treatment regardless of account size or missing audience data ----
 {
   const inbound = [
     { at: NOW - 20 * MIN, handle: "small", kind: "reply", postId: "1", followers: 200 },
     { at: NOW - 20 * MIN, handle: "big", kind: "reply", postId: "2", followers: 500000 },
   ];
   const { rows } = m.rankThreads(inbound, [], NOW);
-  ok(rows[0].handle === "big", "same freshness → the bigger replier's thread ranks first");
+  ok(rows[0].priority === rows[1].priority && rows[0].priority === m.tendPriority({ ...inbound[0], followers: undefined }, NOW), "audience size cannot change inbound priority");
 }
 
 // ---- tended sinks below untended (lossy handle+time inference) ----
@@ -130,6 +130,25 @@ ok(m.ageLabel(2 * DAY) === "2d ago", "days label");
   const exactPlusManual = new Set(["answered-parent", "manual-done"]);
   const r = m.rankThreads(inbound, [], NOW, 8, exactPlusManual);
   ok(r.total === 1 && r.rows[0].postId === "still-open", "exact + manual done IDs union without clearing another thread from the same handle");
+}
+
+
+{
+  const incoming = ["Sam", "@sam", "bea", "max", "later"].map((handle, i) => ({
+    at: NOW - (i + 1) * MIN, handle, kind: i === 3 ? "mention" : "reply", postId: String(i),
+  }));
+  const queue = m.rankThreads(incoming, [{ author: "@Later", at: NOW }], NOW, 8, undefined, { bea: { replyDays: 3 } });
+  ok(queue.rows[0].handle === "bea" && queue.rows[0].replyDays === 3, "returning replier beats a marginally fresher first-time reply");
+  ok(queue.people === 3 && queue.untended === 4 && queue.firstCount === 3, "count people separately from open posts, excluding likely tended");
+  ok(queue.rows.map(r => r.handle).join() === "bea,Sam,max,@sam,later", "three distinct authors first, repeat and likely tended still accessible");
+  const paused = m.rankThreads(incoming, [], NOW, 3, undefined, { bea: { replyDays: 3, paused: true } });
+  ok(paused.rows[0].handle === "Sam" && paused.rows[1].replyDays === 3, "paused boost preserves observed facts");
+}
+
+{
+  const incoming = [{ at: NOW, handle: "nice", kind: "reply", text: "wow", postId: "100" }];
+  const queue = m.rankThreads(incoming, [], NOW, 8, undefined, {}, () => "generic");
+  ok(queue.firstCount === 0 && queue.people === 0 && queue.rows[0].reaction, "a simple reaction stays visible but does not demand attention");
 }
 
 console.log(fail === 0 ? `\n✓ threads: ${pass} assertions passed` : `\n✗ threads: ${fail} failed, ${pass} passed`);

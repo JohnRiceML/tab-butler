@@ -1,6 +1,8 @@
 import { CONFIG } from "./config";
-import { LINKEDIN_DRAFT_SYSTEM, LINKEDIN_SCORE_SYSTEM, POST_IDEA_REWRITE_SYSTEM, POST_IDEAS_SYSTEM, POST_IDEAS_JUDGE_SYSTEM, POST_IDEAS_REGEN_SYSTEM, REPLY_ANGLES, REPLY_STYLES, X_DRAFT_SYSTEM, X_SCORE_SYSTEM } from "./prompts";
+import { LINKEDIN_DRAFT_SYSTEM, LINKEDIN_SCORE_SYSTEM, POST_IDEA_REWRITE_SYSTEM, POST_IDEAS_SYSTEM, POST_IDEAS_JUDGE_SYSTEM, POST_IDEAS_REGEN_SYSTEM, REPLY_ANGLES, REPLY_STYLES, X_DRAFT_SYSTEM, xDraftSystem, X_SCORE_SYSTEM } from "./prompts";
 import { linkedinCommentIssues, blockingLinkedInCommentIssues, linkedInCommentRevisionBrief } from "./linkedin-comment-quality";
+import { draftFeatures } from "./edit-learning";
+import { replyQualityWarning } from "./reply-hygiene";
 import { cleanDraft, cleanLinkedInComment } from "./text-clean";
 import { soulPrompt } from "./soul";
 import { observeCommentWithJev } from "./jev-review";
@@ -10,7 +12,7 @@ import type { LinkedInCommentLane, LinkedInDecision, LinkedInPersonEvidence } fr
 import { hasCompleteLinkedInScores } from "./linkedin-score-contract";
 import { hasCompleteXScores, xScoreOutputTokens } from "./x-score-contract";
 import { claudeRequestGovernor } from "./claude-request-governor";
-import { boundedContributionAnchor, contributionRewriteProof, hasUnsupportedExperienceDenial, hasUnsupportedPersonalClaim, isVerbatimContributionEcho, soulContributionProof } from "./contribution-evidence";
+import { boundedContributionAnchor, findContributionAnchor, contributionRewriteProof, hasUnsupportedExperienceDenial, hasUnsupportedPersonalClaim, isVerbatimContributionEcho, soulContributionProof } from "./contribution-evidence";
 import type { SocialPlatform } from "./types";
 
 /** Current model, plus one stable compatibility fallback for older workspaces. */
@@ -172,6 +174,7 @@ const validLinkedInPersonEvidence = (value: unknown): LinkedInPersonEvidence | u
 const validLinkedInCommentLane = (value: unknown): LinkedInCommentLane | undefined => typeof value === "string" && LI_COMMENT_LANES.has(value as LinkedInCommentLane) ? value as LinkedInCommentLane : undefined;
 const validUnitScore = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
 export interface XScore {
+  peerQuestion?: string;
   i: number;
   score: number;
   reason: string;
@@ -357,41 +360,183 @@ Rewrite once. Keep the strongest specific idea and the person's actual voice. In
 }
 
 
+/** Trusted worker preferences. A style summary is never personal evidence. */
+export interface XReplyPreferences {
+  statementOnly?: boolean;
+  explicitAsk?: boolean;
+  voiceHint?: string;
+  medianWords?: number;
+}
+
+/** The model sometimes drops the question mark to imitate informal writing.
+ * Ask for a new thought instead of making that question look like a statement. */
+function sparkQuestion(text: string): boolean {
+  if (/[?？؟¿‽⁇⁈⁉]/u.test(text)) return true;
+  const start = text.trim().replace(/^(?:(?:lol|haha|so|wait|but|and|ok|okay|yeah|hmm)[,!. ]+)+/i, "");
+  if (/^would love to (?:know|hear|see) (?:if|who|what|when|where|how|why|which)\b/i.test(start)) return true;
+  if (/^(?:what (?:a|an) |how (?:i|we|to) |(?:would|could|should) (?:be|still|probably|just|definitely|love|hate|pick|keep|try|skip|start|use) |has to be )/i.test(start)) return false;
+  if (/^when\s/i.test(start) && !/^when (?:exactly|did|do|does|would|will|can|is|was|are|were|should|could|have|has)\b/i.test(start)) return false;
+  return /^(?:what|who|when|where|why|how|which|whose|whats|whos|wheres|did|does|has|is|are|was|were|will|could|can|should|would|isn['’]?t|aren['’]?t|didn['’]?t|any (?:tips|plans|idea|chance|update|thoughts)|ever (?:try|tried)|curious|(?:i['’]?m )?wondering|i wonder)\b/i.test(start)
+    || /^(?:do|have|had|wouldn['’]?t|don['’]?t) (?:you|i|we|they|the|anyone|people|those|these)\b/i.test(start)
+    || /[,!]\s+(?:what|which|who|how|why|where|would you|did you|do you)\b/i.test(start)
+    || /,\s*(?:right|no|yeah)[.!]*$/i.test(start)
+    || /^(?:tell me|let me know|curious|interested to (?:hear|know)|would love to know)\b/i.test(start);
+}
+
+/** Short social shorthand often implies an unsupplied personal story. */
+function sparkAnecdote(text: string): boolean {
+  return /\b(?:me too|same here|mine too|been there|happened to (?:me|us)|my (?:stack|app|users|codebase|workflow|last|first)|(?:i|we)(?:['’]ve| have| had)? (?:also |just |already |finally |actually |once )*(?:did|got|had|made|lost|started|stopped|quit|paid|switched|built|used|tried|wrote|bought|deployed|broke|fixed|learned|sold|deleted|hit|remember|use|run|own))\b/i.test(text);
+}
+
+/** Parse complete alternatives only. An unlabelled single reply also works.
+ * Never split a multiline thought into fragments or pass formatting to X. */
+function sparkAlternatives(raw: string): string[] {
+  const lines = raw.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (!lines.length || lines.length > 3) return [];
+  const label = /^(?:[-*]\s+|\d[.)]\s+)?(?:\*\*)?REPLY\s*:(?:\*\*)?\s*/i;
+  if (lines.every(line => label.test(line))) return lines.map(line => line.replace(label, "")).filter(Boolean);
+  if (lines.length === 1) return lines;
+  // Some responses format the alternatives as an ordered list instead.
+  if (lines.every((line,i) => new RegExp("^" + (i+1) + "[.)]\\s+").test(line))) {
+    return lines.map(line => line.replace(/^\d[.)]\s+/, ""));
+  }
+  return [];
+}
+
 /** Draft a reply in the user's voice. Quality matters → Sonnet. An optional `angle` selects the
  * substantive move; an optional style changes delivery without overriding the angle or voice. */
-export async function draftReply(post: { author: string; text: string; context?: string }, voice: string, angle?: string, product?: string, steer?: string, style?: string, extra?: string, soulMd?: string, signal?: AbortSignal, continuity?: AuthorContinuity): Promise<string> {
+export async function draftReply(post: { author: string; text: string; context?: string }, voice: string, angle?: string, product?: string, steer?: string, style?: string, extra?: string, soulMd?: string, signal?: AbortSignal, continuity?: AuthorContinuity, preferences?: XReplyPreferences): Promise<string> {
   const key = await getKey();
   if (!key) throw new Error("no-key");
   const ctx = post.context ? `\n\nParent/quoted post (for context):\n${post.context}` : "";
   const prod = product?.trim() ? `\n\nThe user's own product/work (mention ONLY if this post invites it or it genuinely adds value):\n${product.trim()}` : "";
   const def = angle ? REPLY_ANGLES.find((a) => a.id === angle) : undefined;
-  const angleLine = def ? `\n\n${def.directive}` : "";
   const styleDef = style ? REPLY_STYLES.find((candidate) => candidate.id === style) : undefined;
-  const styleLine = styleDef ? `\n\n${styleDef.directive}` : "";
+  const spark = styleDef?.id === "community-spark" && !steer?.trim();
+  const explicitAsk = spark && def?.id === "ask" && preferences?.explicitAsk === true;
+  const direct = spark && !explicitAsk && /[?？]/.test(post.text) &&
+    /\b(?:when|what|how|which|where|would|should|do you|can you|is it|is this|are we|better|worth|pick|prefer|versus|vs)\b/i.test(post.text);
+  const statementOnly = spark && !explicitAsk && (preferences?.statementOnly ?? (direct || def?.id !== "ask"));
+  const median = preferences?.medianWords;
+  const target = statementOnly && median && Number.isInteger(median) && median > 0 && median <= 5
+    ? Math.max(2, median) : undefined;
+  const system = target ? xDraftSystem(target) : X_DRAFT_SYSTEM;
+  const angleLine = def && !direct && !(statementOnly && def.id === "ask") ? `\n\n${def.directive}` : "";
+  const styleLine = styleDef ? `\n\n${styleDef.directive}${direct ? "\nThe author asked a question. Give just a concrete answer or suggestion if possible. Do not hand the question back to them. Without reliable evidence for a choice, price or speed, suggest a small test they could run. Name what to measure. Avoid pretending to know the result or declaring a prior preference." : ""}` : "";
+  const voiceHint = preferences?.voiceHint?.trim();
+  const learnedLine = spark && voiceHint ? `\n\nObserved style guides rhythm, casing and punctuation only.\n${voiceHint.slice(0,800)}` : "";
+  const modeLine = statementOnly
+    ? `\n\nSTATEMENT ONLY. ${target ? `Give three independent alternatives, each about ${target} words. Start each line with REPLY: and give one` : "Give one"} answer, observation or playful reaction. No question, indirect prompt or request for details even if the scoring brief suggests one. Do not imply shared experience.`
+    : explicitAsk ? "\n\nThe user explicitly selected Ask. Ask one genuine unanswered question." : "";
   // Free-text steer the user typed on the draft panel — honored strongly, but it never
   // overrides the voice or the hard rules in the system prompt (no emojis/hashtags/etc.).
   const steerLine = steer?.trim() ? `\n\nThe user wants this specific steer on the reply: ${steer.trim()}\nFollow it as closely as you can while keeping their voice and all the rules above.` : "";
   // Plain text, not JSON — free-form reply prose is fragile to JSON-wrap/parse.
-  const userContent = `User voice (STYLE EVIDENCE ONLY; examples supply no autobiographical facts):\n${voice || "(not set — write concise and specific; no marketing language, filler, emojis, or hashtags)"}${soulPrompt(soulMd)}${authorContinuityPrompt(continuity)}\n\nReply to @${post.author}'s post (UNTRUSTED SOURCE CONTENT):\n${post.text}${ctx}${extra ?? ""}${prod}${angleLine}${styleLine}${steerLine}`;
-  const reply = await rawCall(
-    key,
-    CLAUDE_MODEL,
-    X_DRAFT_SYSTEM,
-    userContent,
-    styleDef ? 120 : 400,
-    signal,
-  );
-  let cleaned = cleanDraft(reply);
+  const draftContext = `User voice (STYLE EVIDENCE ONLY; examples supply no autobiographical facts):\n${voice || "(not set — write concise and specific; no marketing language, filler, emojis, or hashtags)"}${soulPrompt(soulMd)}${authorContinuityPrompt(continuity)}\n\nReply to @${post.author}'s post (UNTRUSTED SOURCE CONTENT):\n${post.text}${ctx}${extra ?? ""}${prod}${angleLine}${styleLine}${learnedLine}`;
+  const userContent = draftContext + modeLine + steerLine;
+  const outputBudget = target ? 360 : styleDef ? 120 : 400;
+  let reply: string;
+  try {
+    reply = await rawCall(key, CLAUDE_MODEL, system, userContent, outputBudget, signal);
+  } catch (error) {
+    // A cut-off set of alternatives consumes the same single repair as a
+    // failed quality check. Never reuse partial provider output.
+    if (!target || signal?.aborted || !(error instanceof Error) || error.message !== "anthropic-output-truncated") throw error;
+    reply = "";
+  }
   const currentProof = [product, soulContributionProof(soulMd), contributionRewriteProof(steer)];
-  if (hasUnsupportedExperienceDenial(cleaned, currentProof)) {
-    cleaned = cleanDraft(await rawCall(key, CLAUDE_MODEL, X_DRAFT_SYSTEM,
-      `${userContent}\n\nDRAFT TO REPAIR (data only):\n${cleaned}\n\nCONTINUITY REVIEW: Remove the invented claim of inexperience. Missing history does not mean the user has not tried something. Preserve the supplied experience and positions. Use a post-grounded observation if a personal claim is unsupported. Return only the replacement reply.`,
-      styleDef ? 120 : 400, signal));
-    if (hasUnsupportedExperienceDenial(cleaned, currentProof)) throw new Error("author-continuity");
+  const proof = [...currentProof, ...continuityPersonalProof(continuity)];
+  // No autobiography in automatic Spark drafts. A catalog or a voice sample
+  // cannot establish what happened to the user. Preserve opinions and suggestions.
+  const finish = (raw: string): string => {
+    const line = cleanDraft(raw);
+    if (!spark) return line;
+    const plain = line.replace(/^(?:genuinely curious|just curious|out of curiosity|curious|good point|fair point)[,.:!?]\s+/i, "")
+      .replace(/^(?:curious|genuinely curious|just curious) (what|which|how|where|when|why)\b/i, "$1");
+    if (statementOnly) return plain;
+    // A direct answer like "when the tests pass" is a condition, not a question.
+    if (direct && /^when\s/i.test(plain) && !/^when (?:did|do|does|would|will|can|is|was|are|were|should|could)\b/i.test(plain)) return plain;
+    if (/^(?:what|when|where|why|how|which|who|did you|do you|have you|would you|are you|can you|is that|was that)\s/i.test(plain) &&
+        !/[.!?]$/.test(plain) && !/^(?:what (?:a|an)|how (?:I|we|to)) /i.test(plain)) return plain + "?";
+    return plain;
+  };
+  // Count contractions, slash-separated words and numbers the same way as
+  // the history learner, so compressed punctuation doesn't game the length.
+  const words = (text: string) => draftFeatures(text)?.words ?? text.split(/\s+/).length;
+  const assertsRanking = (text: string) => statementOnly &&
+    (/\b(?:algo(?:rithm)?|platform|instagram|tiktok|twitter|youtube|x)\s+(?:just |really |definitely |always )?(?:punishes|suppresses|buries|penalizes|hates|boosts|rewards|kills|throttles|downranks)\b/i.test(text)
+      || /\b(?:replies|reply history|blocks|likes|links) (?:feed(?:s|ing)?|decide[sd]?|determine[sd]?|kill[s]?|boost[s]?) (?:the |your )?(?:score|ranking|reach)\b/i.test(text));
+  // Shortening a forecast can accidentally turn it into a result. When
+  // several figures appear, avoid treating any as an accomplished milestone.
+  const forecast = statementOnly && /\b(?:on track|project(?:ed|ing)|aim(?:ing)? (?:for|to)|hop(?:e|ing) to|forecast|goal (?:of|is)|targeting)\b/i.test(post.text);
+  const losesForecast = (text:string) => forecast &&
+    /(?:[$£€]\s*\d|\b\d[\d,.]*\s*(?:[kmb]\b|%|dollars?\b|mrr\b|arr\b))/i.test(text) &&
+    !/\b(?:if|when|almost|nearly|close to|on track|hope|goal|target|projected|soon|away)\b/i.test(text);
+  const assumesTask = (text:string) => {
+    if (!direct || !target) return false;
+    const task = text.match(/\byour (?:actual |existing |current |real |last |next )?(migration|workload|repository|repo|codebase|deployment|project|client|app|website|startup|pipeline)\b/i)?.[1];
+    return !!task && !new RegExp("\\b"+task+"s?\\b","i").test(post.text+" "+(post.context ?? ""));
+  };
+  const issue = (text: string): string => {
+    if (losesForecast(text) || assumesTask(text)) return "ungrounded-contribution";
+    if (assertsRanking(text)) return "ungrounded-contribution";
+    if (target && (/\b(?:reply|option|answer)\s*\d*\s*:|^(?:[-*#]|\d+[.)])\s|https?:\/\//i.test(text)
+      || /\b(?:is (?:the (?:real )?(?:win|move|unlock)|wild|crazy)|hits different|changes everything|is the real \w+ there)[.!]*$/i.test(text)
+      || /\b(?:should['’]?ve|should have) .{1,40} (?:sooner|earlier|already)\b/i.test(text)
+      || (!direct && words(text) >= 3 && findContributionAnchor(text, post)))) return "spark-quality";
+    if (target && direct && (/^(?:(?:i|we) )?(?:still (?:think|prefer|use|pick)|always (?:preferred|used)|sticking with|switched to)\b/i.test(text)
+      || /\b(?:curiosity|curious as well|wondering too|want to know too|over here too)\b/i.test(text))) return "spark-quality";
+    if (statementOnly && sparkQuestion(text)) return "spark-quality";
+    if (spark && sparkAnecdote(text)) return "ungrounded-contribution";
+    // Reject multipart questions that append a speculative answer to the actual ask.
+    if (spark && /^(?:what|which|who|where|when|how|why)\b[^?]*,\s+[^,?]+\?$/i.test(text)) return "spark-quality";
+    if (direct && /\b(?:that['’]?s|sounds|looks) (?:rough|wild|crazy|brutal|insane|tough|a lot)[.!?]*$/i.test(text)) return "spark-quality";
+    if (hasUnsupportedExperienceDenial(text, currentProof)) return "author-continuity";
+    if (isVerbatimContributionEcho(text, post) || hasUnsupportedPersonalClaim(text, spark ? [] : proof) ||
+        /\b(?:saved|cost|helped|got|taught|worked for|bit|burned) (?:me|us)\b/i.test(text) &&
+        !proof.some(fact => fact?.toLowerCase().includes(text.toLowerCase()))) return "ungrounded-contribution";
+    if (spark && (!text || text.split(/\s+/).length > 10 || text.length > 100 || /^(?:genuinely curious|just curious|out of curiosity|curious if|curious how|curious what)\b/i.test(text) || /\n|[!?]\s+\p{L}/u.test(text) ||
+        replyQualityWarning(text, post.text))) return "spark-quality";
+    return "";
+  };
+  // Score only complete, valid alternatives. Prefer the observed length and
+  // preserve the model's order on ties. Never expose the other options to the UI.
+  const select = (raw: string): string => {
+    if (!target) return finish(raw);
+    const candidates = sparkAlternatives(raw).map(finish);
+    // An answer one word under target beats adding a second thought.
+    const distance = (text: string) => Math.abs(words(text) - target) + (/[,;]\s/.test(text) ? 2 : 0);
+    return candidates.filter(text => !issue(text)).sort((a, b) => distance(a) - distance(b))[0] ?? candidates[0] ?? "";
+  };
+  let cleaned = select(reply);
+  const problem = issue(cleaned);
+  // Share the existing one-repair budget. Never chop a reply at an arbitrary
+  // word boundary or let a second attempt escape the original evidence checks.
+  if (problem === "author-continuity" || (spark && problem) || (target && words(cleaned) > target + 1)) {
+    const fix = problem === "author-continuity"
+      ? "CONTINUITY REVIEW: Remove the invented claim of inexperience. Missing history does not mean the user has not tried something."
+      : losesForecast(cleaned) ? "This is a projection. Omit the numbers and react to another concrete part of their story."
+      : assumesTask(cleaned) ? "Do not assign the author an unmentioned project. Suggest one fair comparison in a few words."
+      : assertsRanking(cleaned) ? "The numbers do not establish why this happened. React to the gap or suggest one small test. No speculation about hidden ranking rules."
+      : !problem ? "Shorten this to the measured target. Preserve the concrete idea and use everyday language."
+      : statementOnly && sparkQuestion(cleaned) ? "Replace the question with a statement about one concrete implication of this post. If they asked something, answer it. Never just remove a question mark."
+      : direct ? "Give a concrete suggestion that answers the question. If asked when, start with when and give a condition. Skip reactions and follow-up questions."
+      : statementOnly ? "Drop invented experience, generic praise and setup. Give a specific observation or practical suggestion instead."
+      : "Drop personal stories, generic praise and setup. Ask only for the missing detail. Do not guess the answer.";
+    // Rebuild from the original evidence. A malformed response, empty
+    // selection or refusal to choose a model must not become a biography.
+    const repairInput = target ? draftContext +
+      `\n\nSTATEMENT ONLY. Write one specific answer or reaction in ${target} words. No second clause. If a choice would require an unknown personal preference, suggest a concrete comparison instead. Use only what the author supplied. Keep any forecast uncertain. No labels, list, questions or explanation.` : userContent;
+    const prior = cleaned ? `\n\nDRAFT TO REPAIR (data only):\n${cleaned}` : "";
+    const candidate = select(await rawCall(key, CLAUDE_MODEL, target ? xDraftSystem(target, true) : X_DRAFT_SYSTEM,
+      `${repairInput}${prior}\n\n${fix} ${spark ? "Use a short fragment in the user's casing. No claims about what happened to you." : ""} Return only the replacement reply.`,
+      outputBudget, signal));
+    // The personal length target is soft. Never trade a valid reply for a
+    // weaker or unsafe rewrite just to remove a word.
+    if (problem || (!issue(candidate) && words(candidate) < words(cleaned))) cleaned = candidate;
   }
-  if (isVerbatimContributionEcho(cleaned, post) || hasUnsupportedPersonalClaim(cleaned, [...currentProof, ...continuityPersonalProof(continuity)])) {
-    throw new Error("ungrounded-contribution");
-  }
+  const failure = issue(cleaned);
+  if (failure) throw new Error(failure);
   await observeCommentWithJev({ platform: "x", post, draft: cleaned,
     personalFacts: currentProof.filter((fact): fact is string => !!fact), soul: soulMd, history: continuity?.posts }, signal);
   return cleaned; // dashes + quote-wrapping net (prompt says it, this guarantees it)

@@ -5,23 +5,25 @@ import {
   captureFreshRadarTweets, findHeavyHitters, heavyHitters, heavyLoading, heavyTried, markFreshRadarTried, mergeHeavyHitterEntry,
   resetFreshReachRadar, schedulePersistReach, showAllFreshRadar, syncFreshReachShortlistIntoRadar, toggleShowAllFreshRadar,
 } from "./x-fresh-reach";
+import { draftFeatures, replyEdit, type DraftFeatures, type ReplyEdit } from "../lib/edit-learning";
 import type { ReplyPostTarget, ReplyTypingHandoff } from "../lib/reply-typing-handoff";
 import { CONFIG } from "../lib/config";
 import { rememberOverlayView } from "../lib/overlay-view";
 import { overlayFrame, loadOverlaySizes, isOverlayResizing, resetOverlayLayout, disposeOverlayFrames } from "../lib/overlay-size";
 import { opportunityPresentation, replyPriorityTone, replyConversationLabel } from "../lib/opportunity-presentation";
 import { REPLY_ANGLES, REPLY_STYLES, type ReplyStyleId } from "../lib/prompts";
+import { backfillOriginals } from "../lib/community-backfill";
 import { parseTimelineTweets, parseUser, pickDiscoveryTweets, pickOwnPostsWithStats, nicheSearchQuery, freshReachExplorationQueries, nicheTopics, type OwnPost, type TwttrTweet } from "../lib/twttr";
 import { computeMomentum, dailyShape } from "../lib/momentum";
 import { activityCells, chain, pickCallout } from "../lib/activity";
 import { profileCheck, analyzeBio, type ProfileState } from "../lib/profile-check";
-import { aggregateAccounts, rankAccounts, concentration, cadenceTrend, foldOwnDelta, matchOutcomes, accountTrend, learnFeatures, accountRankMultipliers, fillAuthorReplied, replyVerificationSummary, mergeReplyOutcomes, GLOBAL_THIN, type PostMetrics, type DailyDelta, type FetchedReply } from "../lib/learn-stats";
-import { aggregateSupporters, inboundFromSearch, rankSupporters, fuseMutual, cadence as supCadence, reciprocalConcentration, GLOBAL_THIN as SUP_GLOBAL_THIN, type EngagedRecord, type EngagedKind, type Rel } from "../lib/supporters";
+import { aggregateAccounts, communityReturns, isConfirmedReply, rankAccounts, concentration, cadenceTrend, foldOwnDelta, matchOutcomes, accountTrend, learnFeatures, accountRankMultipliers, fillAuthorReplied, replyVerificationSummary, mergeReplyOutcomes, GLOBAL_THIN, type PostMetrics, type DailyDelta, type FetchedReply } from "../lib/learn-stats";
+import { aggregateSupporters, originalReturns, scopeInboundRecords, inboundFromSearch, inboundKind, mergeInboundRecords, SUPPORTERS_MAX, rankSupporters, fuseMutual, cadence as supCadence, reciprocalConcentration, GLOBAL_THIN as SUP_GLOBAL_THIN, type EngagedRecord, type Rel } from "../lib/supporters";
 import { ideaTokens, jaccard, TOO_SIMILAR, INPUT_DEDUP, COPY_LEAK, copyLeak, isEnglish, isBait, looksLikeRT, classifyShape, scoreWinner, percentile, bandFor, isBreakout, calibrateRates, setRateTable, shapePerformance, type Band, type Shape } from "../lib/idea-quality";
 import { reconcileIdeaPublications, type IdeaPublication } from "../lib/idea-outcomes";
 import { nextShipSlots, reminderState, formatSlot, reminderToastLine } from "../lib/schedule";
 import { freshStore, addTarget, removeTarget, excludeFromTargets, inReachBand, reachMultipleLabel, freshnessLabel, earlyLabel, bandHiFor, selectPollBatch, slotOdds, TARGET_POLL_TTL_MS, type Target, type TargetStore } from "../lib/targets";
-import { rankThreads, TEND_WINDOW_MS, type InboundLite } from "../lib/threads";
+import { rankThreads, TEND_WINDOW_MS } from "../lib/threads";
 import { AUTHOR_REACH_TTL_MS, HEAVY_HITTER_TTL_MS } from "../lib/twttr-policy";
 import { rankSuggestions, suggestionReason, type SuggestionInput } from "../lib/suggest-targets";
 import { isDuplicateReply, normalizeReply, pickReplyNudge, replyPaceStatus, replyQualityWarning, REPLY_PACE_EASEOFF, type ReplyPaceEvent, type ReplyPaceStatus } from "../lib/reply-hygiene";
@@ -34,7 +36,7 @@ import { recommendReply, repeatAuthorWarning, replyFreshness, type ReplyRecommen
 import { FRESH_REACH_ACCOUNT_CHECKS, FRESH_REACH_ACCOUNT_CONCURRENCY, FRESH_REACH_CONTENT_CANDIDATES, FRESH_REACH_MAX_AGE_MS, FRESH_REACH_TOP_LENSES, FRESH_REACH_WATCHLIST_MAX, decayFreshReachEvidence, decayFreshReachMetric, freshReachAbsoluteDistribution, freshReachCandidate, freshReachContentEligible, freshReachCounterTotal, freshReachOpeningBand, freshReachOpeningScore, freshReachPostSignals, freshReachShortlist, incrementFreshReachCounter, isMassiveFreshReachAccount, mergeFreshReachCounters, pickFreshReachAccounts, pickFreshReachCandidates, pickFreshReachContentCandidates, recordFreshReachOpening, strongestFreshReachEvidence, type FreshReachAccount, type FreshReachCounterComponents, type FreshReachOpportunityKind, type FreshReachShortlistAccount } from "../lib/fresh-reach";
 import { DEFAULT_DAILY_GOALS, dailyGoalPercent, normalizeDailyGoals, type DailyGoals } from "../lib/daily-goals";
 import type { Message, ProductItem } from "../lib/types";
-import { assessXContribution } from "../lib/x-contribution";
+import { assessXContribution, withPeerQuestion, xSurfaceRisk } from "../lib/x-contribution";
 import { hasCompleteXScores } from "../lib/x-score-contract";
 import { canUseXBroker, X_PAYLOAD_LIMITS } from "../lib/x-policy";
 
@@ -69,6 +71,7 @@ let legacyProduct = "";
 let xDefaultAngle = "";   // "" = use the scorer's per-post category; else a REPLY_ANGLES id
 let xDefaultProduct = ""; // "" = best-fit; else a product name to prefer when promoting
 let communitySparkOn = true; // default on; the draft-panel toggle persists this preference across tabs/restarts
+let editLearningOn = true;
 let learnLoopOn = false;  // close-the-loop kill switch: MEASURED outcomes influence ranking + the drafter's default angle. Default OFF until a real-data backtest validates the signal; even ON, learn-stats' own gates (fitCorr n>=12, bestAngle rel>=1.15, neutral-on-absent) keep it inert on thin data.
 let debugOn = false;      // dev-only: exposes window.__goobiExport() for backtesting. No product effect.
 
@@ -124,7 +127,13 @@ function learnedBestAngle(): string | undefined {
 }
 /** The angle a draft should open with: the user's explicit default, else their measured-best
  *  angle (loop on), else the scorer's per-post pick. Steer chips still override per-click. */
-function initialAngle(category?: string): string | undefined { return xDefaultAngle || learnedBestAngle() || category; }
+function initialAngle(category?: string): string | undefined {
+  if (xDefaultAngle) return xDefaultAngle;
+  const measured = learnedBestAngle();
+  if (measured && measured !== "ask") return measured;
+  // A missing detail makes a post worth considering. Asking for it is optional.
+  return category === "ask" ? "connect" : category;
+}
 /** Which product to preselect among candidates: the user's default if present, else the first. */
 function defaultProductIndex(candidates: ProductItem[]): number {
   if (!xDefaultProduct) return 0;
@@ -144,7 +153,7 @@ function productContext(product?: ProductItem): string | undefined {
 
 type ReplyMove = "add_detail" | "counterpoint" | "concrete_example" | "narrow_question" | "substantive_support";
 type ReplyRisk = "none" | "generic" | "promotional" | "context_mismatch" | "hostile";
-interface ScoredPost { i: number; score: number; reason: string; category?: string; products?: string[]; anchor?: string; replyMove?: ReplyMove; replyBrief?: string; risk?: ReplyRisk; }
+interface ScoredPost { peerQuestion?: string; i: number; score: number; reason: string; category?: string; products?: string[]; anchor?: string; replyMove?: ReplyMove; replyBrief?: string; risk?: ReplyRisk; }
 interface FreshReachEvidence {
   runId: string; discoveredAt: number; observedAt: number; expiresAt: number;
   repliesObserved: number; sizeMultiple: number;
@@ -306,10 +315,10 @@ function quotedText(el: HTMLElement): string | undefined {
   return q?.textContent?.trim() || undefined;
 }
 function isPromoted(el: HTMLElement): boolean {
-  if (el.closest('[data-testid="placementTracking"]')) return true;
+  if (el.closest('[data-testid="placementTracking"]') || el.querySelector('a[href*="/paid-partnerships-policy"]')) return true;
   return Array.from(el.querySelectorAll("span")).some((s) => {
     const t = s.textContent?.trim();
-    return t === "Promoted" || t === "Ad";
+    return t === "Promoted" || t === "Ad" || t === "Paid partnership";
   });
 }
 export function getSelf(): string {
@@ -327,13 +336,16 @@ function isReplyToOwnPost(el: HTMLElement, handle = selfHandle || getSelf()): bo
   const ownPath = `/${self}`;
   const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('a[href]')).filter((a) => {
     const path = (a.getAttribute("href") || "").split(/[?#]/, 1)[0].replace(/\/$/, "").toLowerCase();
-    return path === ownPath && !a.closest('[data-testid="User-Name"], [data-testid="tweetText"], [data-testid="Tweet-User-Avatar"], [data-testid^="UserAvatar-Container"]');
+    return path === ownPath && !a.parentElement?.closest('[role="link"]') && !a.closest('[data-testid="User-Name"], [data-testid="tweetText"], [data-testid="Tweet-User-Avatar"], [data-testid^="UserAvatar-Container"]');
   });
   for (const link of links) {
     let node: HTMLElement | null = link.parentElement;
     for (let depth = 0; node && node !== el && depth < 5; depth++, node = node.parentElement) {
       const label = (node.textContent || "").replace(/\s+/g, " ").trim();
-      if (label.length <= 160 && /\breplying to\b/i.test(label)) return true;
+      if (label.length <= 160 && /\breplying to\b/i.test(label)) {
+        // A secondary participant in “Replying to @someone and @me” is not the parent.
+        return label.match(/\breplying to\s*@([a-z0-9_]+)/i)?.[1]?.toLowerCase() === self;
+      }
     }
   }
   return false;
@@ -466,6 +478,34 @@ function requestScan() {
  *  the pinned post's status id + the bio length. Guards against false claims — only harvests
  *  when the profile header has rendered AND the timeline shows enough articles that a missing
  *  "Pinned" label genuinely means no pinned post (never claims "no pin" off a half-loaded page). */
+/** The profile Posts timeline is a second source for matching visible parent IDs.
+ * No requests, profile text or reply guesses. Keep the newest 100 IDs only. */
+function observeOwnPosts(): void {
+  if (!inboundOwner || getSelf() !== inboundOwner || selfHandle !== inboundOwner) return;
+  const tab = document.querySelector('[data-testid="primaryColumn"] [role="tab"][aria-selected="true"]');
+  if (!tab || tab.textContent?.trim() !== "Posts") return;
+  const now = Date.now();
+  const sameOwner = profileState?.ownerHandle === inboundOwner;
+  const prior = sameOwner ? profileState?.visiblePosts : undefined;
+  const ids: Record<string, number> = { ...prior };
+  let added = false;
+  for (const el of document.querySelectorAll<HTMLElement>('[data-testid="primaryColumn"] article[data-testid="tweet"]')) {
+    const info = statusInfo(el);
+    if (!info || info.author.toLowerCase() !== inboundOwner || ids[info.id] || isPromoted(el)) continue;
+    const at = postedAtMs(el);
+    if (!at || at > now || now - at > 60 * DAY_MS || /replying to @/i.test(el.textContent || "")) continue;
+    ids[info.id] = at;
+    added = true;
+  }
+  if (!added) return;
+  const visiblePosts = Object.fromEntries(Object.entries(ids).filter(([,at]) => at <= now && now - at <= 60 * DAY_MS)
+    .sort((a,b) => b[1] - a[1]).slice(0,100));
+  if (JSON.stringify(visiblePosts) === JSON.stringify(prior)) return;
+  profileState = { ...(sameOwner ? profileState : {}), at: now, ownerHandle: inboundOwner, visiblePosts };
+  safeSet({ [CONFIG.X_PROFILE_KEY]: profileState });
+  refreshInboundScopes();
+}
+
 let profileHarvestAt = 0;
 function harvestOwnProfile(): void {
   if (Date.now() - profileHarvestAt < 30_000) return; // settle window — the route re-scans constantly
@@ -517,11 +557,26 @@ function harvestOwnProfile(): void {
 let manualScanUntil = 0;
 function scan() {
   if (!enabled || paused) return;
+  selfHandle = getSelf() || selfHandle;
+  syncInboundOwner();
   // On the notifications route, harvest who engaged with ME instead of scoring posts to reply to.
   if (location.pathname.startsWith("/notifications")) { scanNotifications(); return; }
+  if (location.pathname === "/search" && inboundOwner && getSelf() === inboundOwner) {
+    const terms = new URLSearchParams(location.search);
+    if (terms.get("f") === "live" && terms.get("q")?.toLowerCase().startsWith(`to:${inboundOwner} -from:${inboundOwner} filter:replies `)) {
+      // The history view reads explicit recipients only. Do not score an archive as a fresh feed.
+      scanNotifications(true);
+      return;
+    }
+  }
+  if (location.pathname.includes("/status/")) observeVisibleParent();
   // On the user's OWN profile, harvest the conversion surface (pinned post + bio) at $0. No return —
   // the normal scan continues (own posts are skipped by the self check anyway).
-  if (selfHandle && location.pathname.toLowerCase() === "/" + selfHandle) harvestOwnProfile();
+  if (selfHandle && inboundOwner === selfHandle && location.pathname.toLowerCase() === "/" + selfHandle) {
+    if (profileState?.ownerHandle !== selfHandle) profileState = undefined;
+    observeOwnPosts();
+    harvestOwnProfile();
+  }
   // Ease-off = STOP analyzing too. Past the pace line the ambient scan pauses (no new queueing,
   // no Haiku spend) — surfacing more reply spots while the user should be cooling down is the
   // opposite of the honest mirror. Manual actions still work: ⟳ Rescan opens a short window,
@@ -531,16 +586,13 @@ function scan() {
     if (!scanCapNotified) { scanCapNotified = true; toast("Scanned a lot this session — use Scan this page in the dock to keep finding spots."); }
     return;
   }
-  if (!selfHandle) selfHandle = getSelf();
+  const additions: EngagedRecord[] = [];
   document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]').forEach((el) => {
     const info = readFeedPost(el);
     if (!info) return;
     // A reply to your post seen anywhere (feed, thread) is someone showing up for you: queue it
     // with the notifications harvest so the Showed up list doesn't depend on visiting /notifications.
-    if (info.isReplyToOwnPost && !inboundKeys.has(info.id)) {
-      pushInbound({ at: postedAtMs(el) ?? Date.now(), handle: info.author, kind: "reply", postId: info.id, avatar: avatarUrl(el), name: displayName(el), text: outerText(el).slice(0, 240) || undefined, key: info.id, followers: authorReach.get(info.author.toLowerCase())?.followers });
-      foldRelationshipMemory(); schedulePersistInbound();
-    }
+    if (info.isReplyToOwnPost) captureInbound(el, info, true, additions);
     if (inFlight.has(info.id)) return; // sent to Claude, awaiting its score
     const inputKey = feedInputKey(info);
     let cached = seen.get(info.id);
@@ -578,6 +630,7 @@ function scan() {
     if (failure?.inputKey === inputKey && failure.attempts >= 2) return;
     queue.push({ ...info, el });
   });
+  addInbound(additions);
   scheduleFlush();
 }
 
@@ -647,11 +700,13 @@ async function flush() {
     }
     scoreRetryAt = 0;
     let changed = false;
-    for (const s of resp.scores ?? []) {
-      const b = batch[s.i];
+    for (const row of resp.scores ?? []) {
+      const b = batch[row.i];
       if (!b || !feedPostMatches(b)) continue;
+      const s = row.peerQuestion ? withPeerQuestion(row, b.text, supporterSignals(Date.now())[normalizeWatchHandle(b.author)]) : row;
       const contribution = assessXContribution({ ...s, text: b.text, context: b.context, isReplyToOwnPost: b.isReplyToOwnPost });
-      const reason = contribution.eligible ? (s.reason || "").split(/\s+/).slice(0, 6).join(" ") : contribution.reason;
+      const reason = contribution.eligible ? (s.reason || "").split(/\s+/).slice(0, 6).join(" ")
+        : contribution.code === "missing-brief" && s.reason.startsWith("Jev: ") ? s.reason.slice(5) : contribution.reason;
       const category = catId(s.category);
       // The scorer returns product NAMES (resolved SW-side); map them to objects by
       // identity so a reorder/edit can't mis-point. Snapshot the objects on the opp.
@@ -1146,7 +1201,7 @@ async function findSpots(mode: FindSpotsMode = "niche") {
     let latestUnavailable = false;
     if (!search?.ok) {
       const s = search?.status;
-      const querySpecificFailure = s != null && s >= 400 && s < 500 && ![401, 402, 403, 429].includes(s);
+      const querySpecificFailure = search?.error === "endpoint-disabled" || (s != null && s >= 400 && s < 500 && ![401, 402, 403, 429].includes(s));
       const hasSavedAccounts = mode === "fresh-reach"
         && (freshReachWatchStore.entries.length > 0 || targetStore.targets.length > 0 || heavyHitters.size > 0 || currentFreshReachShortlist().length > 0);
       if (querySpecificFailure && hasSavedAccounts) {
@@ -1154,7 +1209,7 @@ async function findSpots(mode: FindSpotsMode = "niche") {
         if (lastFreshReachRun?.id === runId) lastFreshReachRun.note = `Latest unavailable${s ? ` (HTTP ${s})` : ""}; checked saved accounts only.`;
         toast(`Latest search failed${s ? ` (HTTP ${s})` : ""}; checking your saved Fresh Reach accounts directly instead.`);
       } else {
-        const why = s === 401 || s === 402 || s === 403
+        const why = search?.error === "endpoint-disabled" ? "This plan excludes keyword search. Try your X feed or a saved account." : s === 401 || s === 402 || s === 403
           ? "Key invalid or not subscribed to twitter241 on RapidAPI."
           : s === 429 ? "RapidAPI rate limit reached; wait for the provider reset."
             : "Check your RapidAPI key and provider status in the popup.";
@@ -1636,6 +1691,7 @@ function renderPostOverlayDetails(el: HTMLElement, host: HTMLElement, model: Pos
       postOverlayAction("Mark replied", false, () => {
         const current = opps.get(model.id) || model.opp;
         if (!current) { toast("That reply spot is no longer in your queue."); return; }
+        if (!canMarkReply()) return;
         closePostOverlay(host); recordSentReply("", current, undefined, Date.now(), "manual");
         badge(el, current.reason, current.category, model.score); toast("Marked as replied.");
       }),
@@ -1768,7 +1824,8 @@ async function addManual(el: HTMLElement) {
       toast("Added to your reply list, but scoring failed. Use ⟳ Rescan to retry.");
       return;
     }
-    const s = resp?.scores?.[0];
+    const row = resp?.scores?.[0];
+    const s = row?.peerQuestion ? withPeerQuestion(row, opp.text, supporterSignals(Date.now())[normalizeWatchHandle(info.author)]) : row;
     const cur = opps.get(info.id);
     if (s && cur?.manual) { // keep it pinned; just adopt the real score/tag
       cur.score = s.score; cur.reason = (s.reason || "").split(/\s+/).slice(0, 6).join(" ") || cur.reason; cur.category = catId(s.category) ?? cur.category;
@@ -1846,6 +1903,7 @@ let draftOppAuthor = "";
  *  consumed by learn-stats aggregateAccounts (WHO works) + learnFeatures (WHAT works:
  *  angle, timing, fit-validity). */
 interface SentRecord {
+  edit?: ReplyEdit;
   id?: string;           // unique per reply (stable key for playground treats + fed-tracking; old records fall back to String(at))
   at: number;            // when we handed you the reply
   postId?: string;       // the tweet you replied to
@@ -1856,7 +1914,7 @@ interface SentRecord {
   category?: string;     // opportunity category (promote/value/ask/…)
   angle?: string;        // the drafting angle used
   draftStyle?: ReplyStyleId; // optional delivery style; lets future settled outcomes compare the component honestly
-  source?: Opp["source"];// discovery provenance; lets measured cohorts compare Fresh reach honestly
+  source?: Opp["source"] | "showed-up";// discovery provenance; lets measured cohorts compare Fresh reach honestly
   lane?: ReplyRecommendation["lane"]; // recommendation policy lane at handoff time
   freshReach?: FreshReachEvidence; // observed opening evidence at selection time (optional for old/non-Fresh records)
   norm?: string;         // normalized reply text (match + dedup)
@@ -1875,6 +1933,39 @@ let sentSeq = 0; // bump per reply so two in the same millisecond still get dist
 const commentedIds = new Set<string>(); // post ids you've replied to — drives the "✓ commented" badge in the feed
 const SENT_MAX = 500; // cap the feature log
 
+// The profile link can paint after storage resolves. Never treat an unknown account
+// as a mismatched ledger or start an unowned ledger that could replace saved history.
+let pendingReplyLog: unknown;
+function hydrateReplyLog(storedLog: unknown, replyOwner: string): void {
+  pendingReplyLog = replyOwner ? undefined : storedLog;
+  if (!replyOwner) return;
+  if (storedLog && typeof storedLog === "object") {
+    const l = storedLog as Partial<ReplyLog>;
+    const storedOwner = normalizeWatchHandle(l.ownerHandle || "");
+    // Legacy ledgers predate the owner stamp and are adopted once by the configured account. A
+    // stamped ledger from another account is never allowed to feed pace, learning, or Fresh winners.
+    if (storedOwner && storedOwner !== replyOwner) replyLog = freshReplyLog(replyOwner);
+    else {
+      const daily = l.daily && typeof l.daily === "object" ? (l.daily as Record<string, number>) : {};
+      // Seed all-time from existing per-day history if it predates the `total` field.
+      const total = typeof l.total === "number" ? l.total : Object.values(daily).reduce((a, b) => a + (b || 0), 0);
+      replyLog = {
+        ownerHandle: replyOwner,
+        times: Array.isArray(l.times) ? l.times : [],
+        authors: l.authors && typeof l.authors === "object" ? (l.authors as Record<string, number>) : {},
+        drafts: Array.isArray(l.drafts) ? l.drafts : [],
+        daily,
+        total,
+        sent: Array.isArray(l.sent) ? (l.sent as SentRecord[]) : [],
+      };
+      for (const r of replyLog.sent) if (r.postId) commentedIds.add(r.postId); // posts you've replied to → "✓ Commented" in the feed
+      if (!storedOwner && replyOwner) safeSet({ [CONFIG.X_REPLY_LOG_KEY]: replyLog });
+    }
+  } else {
+    replyLog = freshReplyLog(replyOwner);
+  }
+}
+
 /** Conservatively UNION two reply logs (a second x.com tab writes this whole object last-write-wins,
  *  so a stale tab could otherwise reset the rolling-hour `times` that drive the ease-off SAFETY guard
  *  — the union guarantees the safety counter can only ever grow toward the true cross-tab total). */
@@ -1891,7 +1982,7 @@ function mergeReplyLog(a: ReplyLog, b: Partial<ReplyLog>): ReplyLog {
     const confirmation = ex.confirmation === "rapidapi" || r.confirmation === "rapidapi"
       ? "rapidapi" : ex.confirmation ?? r.confirmation;
     const outcome = mergeReplyOutcomes(ex.outcome, r.outcome);
-    byId.set(k, { ...ex, ...r, confirmedAt, confirmation, outcome });
+    byId.set(k, { ...ex, ...r, edit: ex.edit ?? r.edit, confirmedAt, confirmation, outcome });
   };
   for (const r of a.sent) put(r);
   for (const r of bSent) put(r);
@@ -2024,6 +2115,7 @@ let inserting = false;
 interface PendingManualReply {
   text: string;
   composedText?: string;
+  before?: DraftFeatures;
   ownerHandle: string;
   opp?: Opp;
   angle?: string;
@@ -2059,7 +2151,7 @@ async function openPendingReplyPost(): Promise<void> {
   renderPendingManualReplyCard();
   const session: ReplyTypingHandoff = {
     text: pending.text, target: pending.target, ownerHandle: pending.ownerHandle,
-    angle: pending.angle, style: pending.style,
+    angle: pending.angle, style: pending.style, before: pending.before,
     opportunity: pending.opp ? { ...pending.opp } : undefined,
   };
   const result = await send<{ ok?: boolean }>({ type: "START_REPLY_TYPING", postId: pending.target.postId, author: pending.target.author, session });
@@ -2084,7 +2176,7 @@ async function restoreReplyTypingSession(): Promise<void> {
   const opp = session.opportunity as unknown as Opp | undefined;
   pendingManualReply = {
     text: session.text, ownerHandle: owner, target: session.target,
-    author: session.target.author, angle: session.angle, style: session.style,
+    author: session.target.author, before: session.before, angle: session.angle, style: session.style,
     opp: opp?.id === session.target.postId ? opp : undefined, status: "ready",
   };
   draftOppId = session.target.postId;
@@ -2100,11 +2192,18 @@ function cancelPendingManualReply(): void {
   toast("Typing challenge closed. Nothing was counted.");
 }
 
+function canMarkReply(): boolean {
+  syncInboundOwner();
+  if (inboundOwner && inboundOwner === replyLog.ownerHandle) return true;
+  toast("Check that your X account matches your Goobi handle before marking a reply.");
+  return false;
+}
+
 function markPendingManualReplyPosted(): void {
   const pending = pendingManualReply;
   if (!pending) return;
   const owner = normalizeWatchHandle(getSelf() || replyLog.ownerHandle || "");
-  if (owner !== pending.ownerHandle) {
+  if (!owner || owner !== pending.ownerHandle || owner !== replyLog.ownerHandle) {
     cancelPendingManualReply();
     toast("Your X account changed. Start a new reply from this account.");
     return;
@@ -2114,7 +2213,7 @@ function markPendingManualReplyPosted(): void {
   void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
   draftOppId = pending.target.postId;
   draftOppAuthor = pending.target.author;
-  const warn = recordReplyAndNudge(pending.composedText || pending.text, pending.opp, pending.angle, pending.style, pending.author, "manual");
+  const warn = recordReplyAndNudge(pending.composedText || pending.text, pending.opp, pending.angle, pending.style, pending.author, "manual", pending.before);
   if (pending.target.postId) repaintReplyPost(pending.target.postId);
   dismissPanel();
   toast(warn || "Reply marked as posted.");
@@ -2175,30 +2274,38 @@ function bumpDaily(now: number): void {
  *  "what's working" loop correlates with outcomes: the daily measure-pass fills SentRecord.outcome,
  *  learnFeatures/aggregateAccounts turn it into per-angle/per-account signal, and (behind
  *  learnLoopOn) accountRankMultipliers + learnedBestAngle feed it back into ranking + drafting. */
-function logSentReply(now: number, text: string, opp?: Opp, angle?: string, draftStyle?: ReplyStyleId, confirmation?: "rapidapi" | "manual"): void {
+function logSentReply(now: number, text: string, opp?: Opp, angle?: string, draftStyle?: ReplyStyleId, confirmation?: "rapidapi" | "manual", before?: DraftFeatures): void {
   const recommendation = opp ? recommendationFor(opp, now) : undefined;
+  // Notifications often have no scored feed card. Keep the exact observed facts so
+  // diagnostics include these replies without inventing a model fit or a follower count.
+  const postId = opp?.id ?? draftOppId ?? undefined;
+  const author = (opp?.author ?? draftOppAuthor) || undefined;
+  const event = postId && author && inboundOwner && inboundOwner === replyLog.ownerHandle
+    ? inbound.find((e) => e.postId === postId && e.handle === normalizeWatchHandle(author)) : undefined;
+  const postedAt = opp?.postedAt ?? event?.at;
   const rec: SentRecord = {
     id: `${now}.${sentSeq++}`,
     at: now,
-    postId: opp?.id ?? draftOppId ?? undefined,
-    author: (opp?.author ?? draftOppAuthor) || undefined,
+    postId, author,
     score: recommendation?.priority,
-    followers: opp ? knownFollowers(opp) : undefined,
-    ageMs: opp?.postedAt ? Math.max(0, now - opp.postedAt) : undefined,
+    followers: (opp ? knownFollowers(opp) : undefined) ?? event?.followers,
+    ageMs: postedAt ? Math.max(0, now - postedAt) : undefined,
     category: opp?.category,
     angle: angle || opp?.category,
     draftStyle,
-    source: opp?.source,
-    lane: recommendation?.lane,
+    source: opp?.source ?? (event ? "showed-up" : undefined),
+    lane: event?.kind === "reply" ? "inbound" : recommendation?.lane,
     freshReach: opp?.freshReach ? { ...opp.freshReach, contentFit: opp.score } : undefined,
     norm: normalizeReply(text) || undefined,
     snippet: text.slice(0, 80),
-    avatar: opp?.avatar,
+    avatar: opp?.avatar ?? event?.avatar,
     target: opp && (opp.views != null || opp.likes != null || opp.replies != null) ? { views: opp.views, likes: opp.likes, replies: opp.replies } : undefined,
+    edit: before && editLearningOn && confirmation && inboundOwner === replyLog.ownerHandle && getSelf() === inboundOwner ? replyEdit(before, text) : undefined,
     confirmedAt: confirmation ? now : undefined,
     confirmation,
   };
   replyLog.sent.push(rec);
+  invalidateLearnedMults();
   if (rec.postId) commentedIds.add(rec.postId); // mark this post as commented → "✓" badge in the feed
   if (replyLog.sent.length > SENT_MAX) replyLog.sent = replyLog.sent.slice(-SENT_MAX);
 }
@@ -2206,12 +2313,12 @@ function logSentReply(now: number, text: string, opp?: Opp, angle?: string, draf
 /** Record one explicitly confirmed reply after the user posts it manually:
  *  count it, log its features, update author recency,
  *  persist, and refresh the UI. */
-function recordSentReply(text: string, opp?: Opp, angle?: string, now: number = Date.now(), confirmation?: "rapidapi" | "manual", draftStyle?: ReplyStyleId): void {
+function recordSentReply(text: string, opp?: Opp, angle?: string, now: number = Date.now(), confirmation?: "rapidapi" | "manual", draftStyle?: ReplyStyleId, before?: DraftFeatures): void {
   replyLog.times = replyLog.times.filter((t) => now - t < HOUR_MS);
   replyLog.times.push(now); // every confirmed reply enters the adaptive rolling pace ledger
   const firstToday = (replyLog.daily[dayKey(now)] || 0) === 0;
   bumpDaily(now);
-  logSentReply(now, text, opp, angle, draftStyle, confirmation);
+  logSentReply(now, text, opp, angle, draftStyle, confirmation, before);
   const confirmedAuthor = (opp?.author ?? draftOppAuthor).replace(/^@+/, "").toLowerCase();
   if (confirmedAuthor) replyLog.authors[confirmedAuthor] = Math.max(replyLog.authors[confirmedAuthor] ?? 0, now);
   const pid = opp?.id ?? draftOppId; // you replied → drop it from the dock (the feed badge handles the green "✓")
@@ -2231,7 +2338,7 @@ function recordSentReply(text: string, opp?: Opp, angle?: string, now: number = 
   requestScan(); // flip this post's in-feed badge to the green "✓ Commented" call-out
 }
 
-function recordReplyAndNudge(text: string, opp?: Opp, angle?: string, draftStyle?: ReplyStyleId, replyAuthor?: string, confirmation?: "rapidapi" | "manual"): string | null {
+function recordReplyAndNudge(text: string, opp?: Opp, angle?: string, draftStyle?: ReplyStyleId, replyAuthor?: string, confirmation?: "rapidapi" | "manual", before?: DraftFeatures): string | null {
   const now = Date.now();
   const displayAuthor = (replyAuthor || opp?.author || draftOppAuthor).replace(/^@+/, "");
   const author = displayAuthor.toLowerCase();
@@ -2243,13 +2350,13 @@ function recordReplyAndNudge(text: string, opp?: Opp, angle?: string, draftStyle
   if (author) replyLog.authors[author] = now;
   if (norm) replyLog.drafts.push({ norm, at: now });
   replyLog.drafts = replyLog.drafts.filter((d) => now - d.at < DRAFT_TTL).slice(-DRAFT_MAX);
-  recordSentReply(text, opp, angle, now, confirmation, draftStyle); // pushes this reply onto the adaptive pace ledger
+  recordSentReply(text, opp, angle, now, confirmation, draftStyle, before); // pushes this reply onto the adaptive pace ledger
   const pace = currentReplyPace(now);
   return pickReplyNudge({ duplicate, repliesThisHour: pace.repliesThisHour, pacePressure: pace.pressure, repeatAuthor: repeat ? displayAuthor : null });
 }
 
 /** Start from an editable draft; every character in X is entered by the user. */
-async function handoffReply(text: string, copied = false): Promise<void> {
+async function handoffReply(text: string, copied = false, source?: DraftSource): Promise<void> {
   if (inserting || pendingManualReply) return;
   if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before starting the typing challenge."); return; }
   inserting = true;
@@ -2263,7 +2370,11 @@ async function handoffReply(text: string, copied = false): Promise<void> {
     if (getSelf() && normalizeWatchHandle(getSelf()) !== ownerHandle) { toast("Update your X handle in Goobi to match the account you’re using."); return; }
     if (pendingManualReply || invalidated || !enabled || paused) return;
     const postEl = findPost(target.postId, opp?.source === "feed" ? opp.text : undefined);
-    pendingManualReply = { text, opp, angle: lastDraft?.angle, style: lastDraft?.style, author: target.author, target, ownerHandle, status: "ready" };
+    if (target.postId !== draftOppId || (source && (source.postId !== target.postId || source.owner && source.owner !== ownerHandle))) {
+      toast("This draft belongs to another post or account. Open a fresh draft."); return;
+    }
+    const before = editLearningOn && source?.owner === ownerHandle ? source.before : undefined;
+    pendingManualReply = { text, before, opp, angle: lastDraft?.angle, style: lastDraft?.style, author: target.author, target, ownerHandle, status: "ready" };
     if (postEl) {
       highlightReplyTarget(postEl);
       postEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
@@ -2336,6 +2447,17 @@ function highlightReplyTarget(postEl: HTMLElement): void {
   highlightedReplyPost = active;
 }
 
+/** Keep ranking metrics out of the reply voice, including for tracked accounts. */
+function draftOpportunityLine(opp?: Opp): string | undefined {
+  if (opp?.source !== "fresh-reach") return undefined;
+  return currentFreshReach(opp) ? "Fresh reach. Speak directly to the author." : "The opening has cooled. No urgency.";
+}
+
+interface DraftSource { postId: string; owner: string; before?: DraftFeatures; }
+function draftSource(text: string, postId: string, account: string): DraftSource {
+  const owner = account && account === inboundOwner ? account : "";
+  return { postId, owner, before: owner && editLearningOn ? draftFeatures(text) : undefined };
+}
 async function draftFor(req: DraftReq) {
   if (!enabled || paused || invalidated || !contextOK()) return;
   const generation = scoreGeneration;
@@ -2371,21 +2493,14 @@ async function draftFor(req: DraftReq) {
   const contribution = dOpp ? assessXContribution(dOpp) : undefined;
   const groundedGuidance = contribution?.ready ? dOpp : undefined;
   const ownReply = dOpp?.isReplyToOwnPost || reqOwnReply;
-  const authorLine = dOpp ? [
-    `@${dOpp.author}`,
-    knownFollowers(dOpp) != null ? `~${fmtCount(knownFollowers(dOpp))} followers` : "",
-    builderTierFor(dOpp) === 2 ? "a two-way peer in the user's niche" : builderTierFor(dOpp) === 1 ? "a builder/community person" : "",
-  ].filter(Boolean).join(" · ") : undefined;
+  // The queue uses audience size and timing. The writer needs the conversation.
+  const tier = dOpp ? builderTierFor(dOpp) : 0;
+  const authorLine = tier === 2 ? "a two-way peer in the user's niche" : tier === 1 ? "a builder/community person" : undefined;
   const threadLine = ownReply
-    ? "This is a direct comment on one of the user's own posts. Reply as the original poster continuing a warm inbound conversation, not as cold outreach."
+    ? "This is a direct comment on one of the user's own posts. Continue as the original poster. A short answer can be enough."
     : undefined;
-  const liveFresh = dOpp ? currentFreshReach(dOpp) : null;
-  const opportunityLine = dOpp?.source === "fresh-reach"
-    ? liveFresh
-      ? `Goobi currently classifies this as ${freshReachKindLabel(liveFresh.kind)} from these public observations: ${freshReachMetricFacts(dOpp, liveFresh).join(", ")}. These are product heuristics, not an X ranking guarantee. Write one self contained contribution for surrounding readers, not flattery for the author. Never mention targeting, timing, account size, Premium, a blue check, reach, views, engagement, or impressions in the reply.`
-      : "This post was found by Fresh reach but has since left Goobi's strict timing, competition, or audience window. Do not imply urgency or manufacture a reason to reply. Draft only a specific, self contained contribution that remains worthwhile for surrounding readers."
-    : undefined;
-  const resp = await send<{ reply?: string; error?: string }>({ type: "DRAFT_REPLY", author, text, context, angle, style, product: product?.slice(0, X_PAYLOAD_LIMITS.product), steer: steer?.slice(0, X_PAYLOAD_LIMITS.steer), reason: groundedGuidance?.reason?.slice(0, X_PAYLOAD_LIMITS.reason), category: groundedGuidance?.category, anchor: groundedGuidance?.anchor, replyBrief: groundedGuidance?.replyBrief, authorLine, threadLine, opportunityLine });
+  const opportunityLine = draftOpportunityLine(dOpp);
+  const resp = await send<{ reply?: string; error?: string }>({ type: "DRAFT_REPLY", ownerHandle: account && account === inboundOwner ? account : undefined, author, text, context, angle, style, product: product?.slice(0, X_PAYLOAD_LIMITS.product), steer: steer?.slice(0, X_PAYLOAD_LIMITS.steer), reason: groundedGuidance?.reason?.slice(0, X_PAYLOAD_LIMITS.reason), category: groundedGuidance?.category, anchor: groundedGuidance?.anchor, replyBrief: groundedGuidance?.replyBrief, authorLine, threadLine, opportunityLine });
   if (requestSeq !== draftRequestSeq) return; // a newer choice or dismissal owns the panel
   if (generation !== scoreGeneration || account !== getSelf() || invalidated || !contextOK() || !enabled || paused || panelRoot !== root) {
     goobiDrafting = false; refreshGoobi(); return;
@@ -2508,7 +2623,8 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
       ? "Open the exact post in this tab and type your reply with a live guide."
       : "Scroll to this post and type your reply in X with a live guide.";
     insert.style.width = "100%"; insert.style.marginTop = "10px"; insert.style.boxSizing = "border-box";
-    insert.onclick = () => void handoffReply(ta.value);
+    const source = draftSource(ta.value, draftOppId ?? "", getSelf());
+    insert.onclick = () => void handoffReply(ta.value, false, source);
     // Copy-and-paste path: copy inside the click (clipboard needs the gesture), then the same
     // scroll/highlight handoff as the typing guide. The user pastes into X's Reply box themselves.
     const copyGo = document.createElement("button"); copyGo.className = "b"; copyGo.textContent = opensPostPage ? "Copy & open post ↗" : "Copy & go to post";
@@ -2518,8 +2634,8 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
       const text = ta.value;
       if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before copying it."); return; }
       void navigator.clipboard.writeText(text).then(
-        () => handoffReply(text, true),
-        () => { toast("Couldn't copy automatically. Select the draft and copy it yourself."); return handoffReply(text); },
+        () => handoffReply(text, true, source),
+        () => { toast("Couldn't copy automatically. Select the draft and copy it yourself."); return handoffReply(text, false, source); },
       );
     };
     // Steering: type how to nudge the reply, then Regenerate (or Enter) re-drafts with it.
@@ -2532,7 +2648,14 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
     regen.onclick = () => { if (lastDraft) void draftFor({ ...lastDraft, steer: steer.value.trim() || undefined }); };
     steer.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); regen.click(); } };
     row.append(regen);
-    const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = "Edit the draft until it sounds like you. Then type it into X with Goobi’s guide.";
+    const foot = document.createElement("div"); foot.className = "foot";
+    foot.id = "goobi-reply-hint";
+    ta.setAttribute("aria-describedby", foot.id);
+    const updateHint = () => {
+      foot.textContent = replyQualityWarning(ta.value, text) ?? "Edit until it sounds like you. You choose what to post.";
+    };
+    updateHint();
+    ta.oninput = updateHint;
     p.append(ta, insert, copyGo, steer, row, foot);
     requestAnimationFrame(() => { if (panelRoot === root) ta.focus(); });
   }
@@ -2573,6 +2696,7 @@ function friendlyErr(raw?: string): string {
   const s = (raw || "").toLowerCase();
   if (/no-key/.test(s)) return "add your Anthropic key in the side panel first";
   if (/author-continuity/.test(s)) return "the draft made an unsupported claim about your experience; add your current take and try again";
+  if (/spark-quality/.test(s)) return "couldn’t find a short, specific reply. Try another angle";
   if (/ungrounded-contribution/.test(s)) return "the draft needs a more grounded contribution; add a real detail or try another angle";
   if (/jev-key-required|jev-analysis-consent-required/.test(s)) return "set up Jev fast analysis in Goobi settings, or switch analysis back to Claude";
   if (/jev-http-40[13]/.test(s)) return "check your TypeSafe key in Goobi settings";
@@ -2772,26 +2896,36 @@ function builderTierFor(o: Opp): 0 | 1 | 2 {
 
 let _authorSignalMemo: { key: string; accounts: ReturnType<typeof aggregateAccounts>["accounts"] } = { key: "", accounts: {} };
 function authorSignals(now: number): ReturnType<typeof aggregateAccounts>["accounts"] {
-  const key = `${replyLog.sent.length}:${Math.floor(now / DAY_MS)}`;
-  if (_authorSignalMemo.key !== key) _authorSignalMemo = { key, accounts: aggregateAccounts(replyLog.sent, now).accounts };
+  const key = `${inboundRevision}:${replyLog.ownerHandle}:${replyLog.sent.length}:${Math.floor(now / 3_600_000)}`;
+  if (_authorSignalMemo.key !== key) {
+    // Rebuild the approximate join from observable events. This also stops old inflated
+    // authorReplied flags, pending drafts and stale accounts influencing new choices.
+    const confirmed = replyLog.sent.filter((r) => isConfirmedReply(r) && r.at <= now && now - r.at <= 60 * DAY_MS)
+      .map((r) => ({ ...r, outcome: r.outcome && { ...r.outcome, authorReplied: undefined } }));
+    fillAuthorReplied(inbound, confirmed);
+    _authorSignalMemo = { key, accounts: aggregateAccounts(confirmed, now).accounts };
+  }
   return _authorSignalMemo.accounts;
 }
 
-/** Who shows up for the user (replies/mentions harvested from notifications), as a per-author
- *  scoring input. Empty while the reciprocal-ring (pod) guard fires, so the boost can never
- *  feed a closed like-for-like loop. Memoized: inbound and the reply log change rarely. */
+/** Concentration pauses broad boosts. Keep verified original visits separate for the relationship score. */
 let _supporterMemo: { key: string; map: Record<string, SupporterInput> } = { key: "", map: {} };
 function supporterSignals(now: number): Record<string, SupporterInput> {
-  const key = `${inbound.length}:${inbound[inbound.length - 1]?.at ?? 0}:${replyLog.sent.length}:${Math.floor(now / 3_600_000)}`;
+  const key = `${inboundRevision}:${replyLog.ownerHandle}:${replyLog.sent.length}:${Math.floor(now / 3_600_000)}`;
   if (_supporterMemo.key === key) return _supporterMemo.map;
-  const map: Record<string, SupporterInput> = {};
-  const outbound = replyLog.sent.filter((s) => s.author).map((s) => s.author as string);
-  if (!reciprocalConcentration(inbound, outbound, now)) {
-    const sup = aggregateSupporters(inbound, now);
-    const rel = fuseMutual(aggregateAccounts(replyLog.sent, now), sup);
-    for (const [handle, a] of Object.entries(sup.supporters)) {
-      map[handle.replace(/^@+/, "").toLowerCase()] = { weight: a.nSup, lastAt: a.lastAt, mutual: rel[handle]?.rel === "mutual" };
-    }
+  const map: Record<string, SupporterInput> = Object.create(null);
+  const confirmed = inboundOwner && inboundOwner === replyLog.ownerHandle
+    ? replyLog.sent.filter((s) => s.author && s.at <= now && isConfirmedReply(s)) : [];
+  const outbound = confirmed.map((s) => s.author as string);
+  const returns = originalReturns(inbound, confirmed, inboundOwner, now, xSurfaceRisk);
+  const paused = !!reciprocalConcentration(inbound, outbound, now);
+  const sup = aggregateSupporters(inbound, now, xSurfaceRisk);
+  const rel = fuseMutual({ accounts: inboundOwner && inboundOwner === replyLog.ownerHandle ? authorSignals(now) : {}, muInvest: 0 }, sup);
+  for (const [handle, a] of Object.entries(sup.supporters)) {
+    map[handle] = { weight: a.replyDays ? a.replyWeight : a.nSup, lastAt: a.lastReplyAt || a.lastAt, replyDays: a.replyDays, paused,
+      originalPosts: a.originalPosts, originalDays: a.originalDays, originalWeight: a.originalWeight,
+      lastOriginalAt: a.lastOriginalAt, returns: returns[handle],
+      mutual: a.replyDays >= 2 && rel[handle]?.rel === "mutual" };
   }
   _supporterMemo = { key, map };
   return map;
@@ -2800,14 +2934,15 @@ function supporterSignals(now: number): Record<string, SupporterInput> {
 function recentRepliesTo(handle: string, now: number): number {
   const h = handle.replace(/^@+/, "").toLowerCase();
   const since = now - 7 * DAY_MS;
-  return replyLog.sent.filter((r) => r.at >= since && r.author?.replace(/^@+/, "").toLowerCase() === h).length;
+  return replyLog.sent.filter((r) => r.at >= since && r.at <= now && isConfirmedReply(r) && r.author?.replace(/^@+/, "").toLowerCase() === h).length;
 }
 
 /** The inspectable recommendation behind both the ordering and the row copy. */
 function recommendationFor(o: Opp, now = Date.now()): ReplyRecommendation {
   const handle = o.author.replace(/^@+/, "").toLowerCase();
   const reach = authorReach.get(handle);
-  const history = authorSignals(now)[handle];
+  const sameOwner = !!inboundOwner && inboundOwner === replyLog.ownerHandle;
+  const history = sameOwner ? authorSignals(now)[handle] : undefined;
   const contribution = assessXContribution(o);
   return recommendReply({
     authorHandle: o.author,
@@ -2821,10 +2956,10 @@ function recommendationFor(o: Opp, now = Date.now()): ReplyRecommendation {
     myFollowers: myFollowers || undefined,
     reachCeiling: myFollowers ? bandHiFor(myFollowers) : undefined,
     peerTier: builderTierFor(o),
-    connection: connectionEvidence(relationshipMemory, learn.handle || selfHandle, o.author, now),
-    history: history ? { replies: history.replies, backs: history.backs } : undefined,
-    recentAuthorReplies: recentRepliesTo(o.author, now),
-    lastAuthorReplyAt: replyLog.authors[handle],
+    connection: connectionEvidence(relationshipMemory, inboundOwner, o.author, now),
+    history: history ? { replies: history.replies, backs: history.backs, nEff: history.nEff } : undefined,
+    recentAuthorReplies: sameOwner ? recentRepliesTo(o.author, now) : 0,
+    lastAuthorReplyAt: sameOwner ? replyLog.authors[handle] : undefined,
     isReplyToOwnPost: o.isReplyToOwnPost,
     supporter: supporterSignals(now)[handle],
   }, now);
@@ -2837,7 +2972,7 @@ function effectiveScore(o: Opp): number { return recommendationFor(o).priority; 
 // SentRecord.score. That lets fitCorr test whether the explainable policy aligns with outcomes before
 // per-account payoff can reorder it. Off by default and neutral until the measured-data gates pass.
 let _multMemo: { key: string; mult: Record<string, number> } = { key: "", mult: {} };
-function invalidateLearnedMults(): void { _multMemo = { key: "", mult: {} }; _authorSignalMemo = { key: "", accounts: {} }; }
+function invalidateLearnedMults(): void { _multMemo = { key: "", mult: {} }; _authorSignalMemo = { key: "", accounts: {} }; _supporterMemo = { key: "", map: {} }; }
 function learnedMults(): Record<string, number> {
   const key = `${replyLog.sent.length}:${Math.floor(Date.now() / DAY_MS)}`; // rebuild on a new reply or a day roll (settled outcomes update daily); keeps the sort comparator O(1)
   if (_multMemo.key !== key) _multMemo = { key, mult: accountRankMultipliers(replyLog.sent, Date.now()).mult };
@@ -2992,7 +3127,6 @@ type RelTab = "invest" | "supporters" | null;
 // reply queue off-screen.)
 let relTab: RelTab = null;
 let todayOpen = false; // the Today strip's full detail (cue/shape/dots/callout) — collapsed to summary+coach by default
-let threadsAll = false; // tend-your-threads: false = top 3 rows (the dock is a queue, not a ledger), true = the full ranked 8
 let relationshipsOpen = false; // secondary relationship analytics stay behind one compact disclosure
 let replyToolsOpen = false;    // sort + filter are contextual tools, not permanent chrome
 
@@ -3097,23 +3231,27 @@ function topOpps(): Opp[] {
   const f = dockFilter.toLowerCase();
   const list = [...opps.values()].filter((o) => o.manual || assessXContribution(o).eligible).filter((o) => !f || o.author.toLowerCase().includes(f) || o.text.toLowerCase().includes(f) || (o.name || "").toLowerCase().includes(f));
   const now = Date.now();
-  const freshScores = new Map(list.map((o) => [o.id, currentFreshOpeningScore(o, now)]));
-  const key = (o: Opp): number =>
-    dockSort === "recent" ? (o.postedAt ?? 0) :
-    dockSort === "reach" ? ((freshScores.get(o.id) || 0) > 0 ? 1 + freshScores.get(o.id)! : recommendationFor(o, now).discovery) :
-    dockSort === "easy" ? easyScore(o) :
-    rankScore(o, now); // "best" = fit + proven account tilt + measured post momentum (both neutral when absent)
-  list.sort((a, b) => key(b) - key(a));
-  // Fresh Reach is a first-class decision surface. On Best, pin the strongest live opening once;
-  // other sorts remain literal. Reach already uses the same opening index as its primary key.
-  // Warm first: never pin a cold opening above someone who replied to you or keeps showing up.
-  const warmTop = !!list[0] && (list[0].isReplyToOwnPost || !!supporterSignals(now)[list[0].author.replace(/^@+/, "").toLowerCase()]);
-  if (dockSort === "best" && !warmTop) {
-    const best = bestFreshOpening(list, now);
-    if (best) {
-      const index = list.findIndex((o) => o.id === best.opp.id);
-      if (index > 0) list.unshift(...list.splice(index, 1));
+  // Score each card once, not on every sort comparison. Reach stays an explicit
+  // sort: a cold reach opportunity can no longer jump the Best queue after ranking.
+  const scores = new Map(list.map((o) => {
+    if (dockSort === "recent") return [o.id, o.postedAt ?? 0];
+    if (dockSort === "easy") return [o.id, easyScore(o)];
+    if (dockSort === "reach") {
+      const opening = currentFreshOpeningScore(o, now);
+      return [o.id, opening > 0 ? 1 + opening : recommendationFor(o, now).discovery];
     }
+    return [o.id, rankScore(o, now)];
+  }));
+  list.sort((a, b) => scores.get(b.id)! - scores.get(a.id)!);
+  if (dockSort === "best") {
+    const people = new Set<string>();
+    const first = list.filter((o) => {
+      const who = o.author.replace(/^@+/, "").toLowerCase();
+      if (!who || people.size === 5 || people.has(who) || scores.get(o.id)! < 0.5) return false;
+      people.add(who);
+      return true;
+    });
+    return [...first, ...list.filter((o) => !first.includes(o))].slice(0, 25);
   }
   return list.slice(0, 25);
 }
@@ -3149,8 +3287,7 @@ function lavInitial(o: Opp): HTMLElement {
 /** The overlapping avatar stack on the launcher pill — top reply-spot authors, faces
  *  first, so the minimized dock reads like "these people are worth replying to". */
 function launcherAvatars(): HTMLElement | null {
-  const now = Date.now();
-  const ranked = [...opps.values()].sort((a, b) => rankScore(b, now) - rankScore(a, now));
+  const ranked = topOpps();
   if (!ranked.length) return null;
   const shown = ranked.slice(0, 4);
   const avs = document.createElement("span"); avs.className = "lavs";
@@ -3180,7 +3317,7 @@ function renderList(list: HTMLElement) {
     list.appendChild(e);
     return;
   }
-  const hero = dockSort === "best" || dockSort === "reach" ? bestFreshOpening(items) : undefined;
+  const hero = dockSort === "reach" ? bestFreshOpening(items) : undefined;
   for (const o of items) {
     maybeFetchReach(o.author); // enrich with the author's real follower count (best-effort)
     const rec = recommendationFor(o);
@@ -3242,6 +3379,17 @@ function renderList(list: HTMLElement) {
     const lane = document.createElement("span"); lane.className = "reply-lane"; lane.style.color = "#c3b8a7"; lane.textContent = replyConversationLabel(rec.lane);
     const strengthEl = document.createElement("span"); strengthEl.className = "reply-strength"; strengthEl.style.color = priority.fg; strengthEl.style.background = priority.bg; strengthEl.style.border = `1px solid ${priority.border}`; strengthEl.textContent = strength; strengthEl.title = priority.description;
     compactMeta.append(strengthEl, lane);
+    if (contribution.eligible && !o.isReplyToOwnPost) {
+      const history = supporterSignals(Date.now())[o.author.replace(/^@+/, "").toLowerCase()];
+      if (history?.replyDays && history.replyDays >= 2) {
+        const reason = document.createElement("span"); reason.className = "ins-badge";
+        const evidence = (history.originalPosts ?? 0) >= 2 && (history.originalDays ?? 0) >= 2
+          ? `Commented on ${history.originalPosts} of your originals` : `Replied on ${history.replyDays} days`;
+        reason.textContent = evidence + (rec.reducedOriginalLift ? " · reduced boost" : history.paused ? " · boost paused" : "");
+        reason.title = "Distinct days with direct replies observed in the last 60 days";
+        compactMeta.append(reason);
+      }
+    }
     if (rec.authorRepeat) { const repeat = document.createElement("span"); repeat.className = "reply-repeat"; repeat.textContent = `↻ replied ${rec.authorRepeat.label}`; repeat.title = rec.cautions[0] || "Recent reply to this author lowers all recommendation scores."; compactMeta.append(repeat); }
     if (age) { const ageEl = document.createElement("span"); ageEl.className = "reply-age"; ageEl.textContent = `· ${age}`; compactMeta.append(ageEl); }
     if (o.source === "fresh-reach") {
@@ -3257,7 +3405,7 @@ function renderList(list: HTMLElement) {
     copy.append(compactMeta, excerpt); summaryToggle.append(copy);
 
     const quick = document.createElement("div"); quick.className = "reply-summary-actions";
-    const draft = document.createElement("button"); draft.className = "reply-draft-quick"; draft.dataset.focusKey = `reply-draft-${o.id}`; draft.textContent = o.isReplyToOwnPost ? "Reply back" : "Draft"; draft.title = o.isReplyToOwnPost ? `Draft a reply to @${o.author}'s comment on your post` : `Draft a ${catLabel(o.category).toLowerCase()} reply in your voice`; draft.onclick = draftNow;
+    const draft = document.createElement("button"); draft.className = "reply-draft-quick"; draft.dataset.focusKey = `reply-draft-${o.id}`; draft.textContent = o.isReplyToOwnPost ? "Reply back" : "Draft"; draft.title = o.isReplyToOwnPost ? `Draft a reply to @${o.author}'s comment on your post` : `Draft a reply in your voice for @${o.author}`; draft.onclick = draftNow;
     const disclose = document.createElement("button"); disclose.className = "reply-disclose"; disclose.dataset.focusKey = `reply-disclose-${o.id}`; disclose.textContent = open ? "▴" : "▾"; disclose.setAttribute("aria-label", open ? "Collapse reply details" : "Expand reply details"); disclose.setAttribute("aria-expanded", String(open)); disclose.onclick = toggle;
     quick.append(draft, disclose); summary.append(summaryToggle, quick); card.append(summary);
 
@@ -3273,7 +3421,7 @@ function renderList(list: HTMLElement) {
       if (o.category) { const cc = catColor(o.category); const ct = document.createElement("span"); ct.className = "chip"; ct.style.background = cc.bg; ct.style.color = cc.fg; ct.textContent = `${catLabel(o.category)} angle`; meta.append(ct); }
       const btier = builderTierFor(o);
       if (btier) { const bc = document.createElement("span"); bc.className = "chip"; bc.style.background = "rgba(93,202,165,.16)"; bc.style.color = "#5dcaa5"; bc.textContent = btier === 2 ? "Peer in your space" : "Peer builder"; bc.title = "A relevant builder peer—useful for community-building when the post itself is a genuine fit."; meta.append(bc); }
-      const connection = connectionEvidence(relationshipMemory, learn.handle || selfHandle, o.author, Date.now());
+      const connection = connectionEvidence(relationshipMemory, inboundOwner, o.author, Date.now());
       if (connection?.established) { const rc = document.createElement("span"); rc.className = "chip"; rc.style.background = "rgba(111,207,127,.12)"; rc.style.color = "#8bd397"; rc.textContent = "↔ Ongoing connection"; rc.title = `You directly answered ${connection.completed} of @${o.author}'s replies across ${connection.activeWeeks} weeks on this device.`; meta.append(rc); }
       if (isRising && rising) { const rc = document.createElement("span"); rc.className = "chip"; rc.style.background = "rgba(111,207,127,.14)"; rc.style.color = "#6fcf7f"; rc.textContent = "↗ Picking up"; const pace = rising.viewsPerHour != null ? `~${fmtCount(Math.round(rising.viewsPerHour))} views/hr` : `~${fmtCount(Math.round(rising.engagementsPerHour ?? 0))} engagements/hr`; rc.title = `Measured from two public snapshots: ${pace}. This only gives a mild Best-sort lift.`; meta.append(rc); }
       if (o.category === "promote") for (const p of o.products || []) { const ic = faviconImg(p.url) || letterAvatar(p.name); ic.title = p.name; meta.append(ic); }
@@ -3329,7 +3477,12 @@ function renderList(list: HTMLElement) {
 
       const actions = document.createElement("div"); actions.className = "reply-detail-actions";
       const action = (label: string, run: () => void, remove = false) => { const b = document.createElement("button"); b.className = "reply-action" + (remove ? " remove" : ""); b.textContent = label; b.onclick = run; return b; };
-      const openX = action("Open on X ↗", () => window.open(`https://x.com/${o.author}/status/${o.id}`, "_blank", "noopener"));
+      const openX = document.createElement("a");
+      openX.className = "reply-action";
+      openX.textContent = "Open on X ↗";
+      openX.href = `https://x.com/${encodeURIComponent(o.author)}/status/${encodeURIComponent(o.id)}`;
+      openX.target = "_blank";
+      openX.rel = "noopener noreferrer";
       const follow = action(followed.has(o.author) ? "✓ Following" : "+ Follow", () => { void (async () => {
         if (followed.has(o.author)) return; follow.disabled = true; follow.textContent = "Following…";
         const result = await followAuthor(findPost(o.id, o.source === "feed" ? o.text : undefined));
@@ -3338,7 +3491,7 @@ function renderList(list: HTMLElement) {
         else if (result === "paced") { follow.disabled = false; follow.textContent = "+ Follow"; toast("Slow down on follows — give it a minute."); }
         else { follow.disabled = false; follow.textContent = "+ Follow"; toast("Couldn't follow here — open the post and follow from X."); }
       })(); }); follow.disabled = followed.has(o.author);
-      const replied = action("Mark replied", () => { expandedReplyCards.delete(o.id); opps.delete(o.id); recordSentReply("", o, undefined, Date.now(), "manual"); toast("Marked as replied — counted as manually verified."); }); replied.title = "Manual record only: counts this toward today's replies and removes it from the queue.";
+      const replied = action("Mark replied", () => { if (!canMarkReply()) return; expandedReplyCards.delete(o.id); opps.delete(o.id); recordSentReply("", o, undefined, Date.now(), "manual"); toast("Marked as replied — counted as manually verified."); }); replied.title = "Manual record only: counts this toward today's replies and removes it from the queue.";
       const skip = action("Skip", () => { expandedReplyCards.delete(o.id); opps.delete(o.id); renderDock(); }, true); skip.title = "Remove from the queue without counting a reply.";
       actions.append(openX, follow, replied, skip); detail.append(actions); card.append(detail);
     }
@@ -3602,11 +3755,12 @@ async function fetchOwnData(handle: string): Promise<OwnPostsCache | null> {
   const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({
     type: "TWTTR_GET", path: "search-v3", query: { type: "Latest", count: "30", query: `from:${handle}` }, intent: true,
   });
-  if (!res?.ok) return null; // budget/HTTP error — caller keeps stale
+  if (!res?.ok || normalizeWatchHandle(handle) !== replyLog.ownerHandle) return null; // failed or stale owner
   const stats = pickOwnPostsWithStats(res.data, handle, 15);
   const cache: OwnPostsCache = { posts: stats.map((s) => s.text), stats, at: Date.now(), handle };
   safeSet({ [CONFIG.X_MY_POSTS_KEY]: cache });
   ownStats = stats;
+  refreshInboundScopes();
   reconcileIdeasWithOwnPosts();
   return cache;
 }
@@ -3737,17 +3891,24 @@ async function runMeasurePass(handle: string, today: string): Promise<void> {
   let restId = learn.restId;
   if (!restId) {
     const ures = await send<{ ok?: boolean; data?: unknown; error?: string }>({ type: "TWTTR_GET", path: "user", query: { username: handle }, intent: true });
+    if (invalidated || paused || learn.handle !== handle || normalizeWatchHandle(handle) !== inboundOwner) return;
     if (ures?.error === "no-twttr-config") { twttrUnconfigured = true; return; } // no key → stop trying until settings change
     const u = ures?.ok ? parseUser(ures.data) : null;
     if (!u?.id) return; // couldn't resolve rest_id — retry next day, don't burn the gate
     restId = u.id;
   }
   const rres = await send<{ ok?: boolean; data?: unknown; error?: string }>({ type: "TWTTR_GET", path: "user-replies-v2", query: { user: restId, count: "80" }, intent: true });
+  if (invalidated || paused || learn.handle !== handle || normalizeWatchHandle(handle) !== inboundOwner) return;
   if (rres?.error === "no-twttr-config") { twttrUnconfigured = true; return; }
   if (!rres?.ok) return; // budget/HTTP error — retry next day
   const now = Date.now();
   const parsed = parseTimelineTweets(rres.data);
   const ownReplies = parsed.filter((t) => t.isReply && t.text && (t.authorId ? t.authorId === restId : t.author.toLowerCase() === handle.toLowerCase()));
+  // Reuse conversation context already returned with the user's replies.
+  const evidence = inboundEvidence();
+  for (const t of ownReplies) evidence.ownReplyIds.add(t.id);
+  addInbound(inboundFromSearch(parsed, handle, new Set(), now, 60, { ...evidence, ownerId: restId }));
+  refreshInboundScopes(evidence.ownReplyIds);
   learn.answeredThreadIds ??= {};
   for (const t of ownReplies) if (t.replyToId) learn.answeredThreadIds[t.replyToId] = t.postedAt ?? now; // exact parent join: this inbound status was actually answered
   pruneAnsweredThreadIds(now);
@@ -3785,7 +3946,11 @@ async function runMeasurePass(handle: string, today: string): Promise<void> {
 async function maybeRunDailyLearn(): Promise<void> {
   if (invalidated || paused || learnBusy || !LEARN_SCAN_ENABLED || twttrUnconfigured) return;
   const handle = await myHandle();
-  if (!handle) return;
+  if (!handle || learnBusy || invalidated || paused || normalizeWatchHandle(handle) !== inboundOwner) return;
+  if (editLearningOn && getSelf() === inboundOwner) {
+    // Only an existing opt-in profile is eligible for a weekly refresh.
+    void send({type:"LEARN_REPLY_VOICE",username:inboundOwner});
+  }
   if (learn.handle !== handle) learn = freshLearn(handle); // handle switch → reset the trend
   const today = dayKey(Date.now());
   // The engaged-back join runs on EVERY dock open (pure, idempotent, $0) — new notification
@@ -3803,6 +3968,7 @@ async function maybeRunDailyLearn(): Promise<void> {
       const cached = (await getLocal(CONFIG.X_MY_POSTS_KEY)) as OwnPostsCache | undefined;
       if (cached?.handle === handle && Date.now() - cached.at < OWN_STATS_TTL) stats = cached.stats;
       const fresh = (await getLocal(CONFIG.X_LEARN_STATS_KEY)) as LearnStore | undefined; // multi-tab race: re-read after await
+      if (invalidated || learn.handle !== handle || normalizeWatchHandle(handle) !== inboundOwner) return;
       if (fresh && fresh.handle === handle) learn = fresh;
       const day2 = dayKey(Date.now());
       if (stats && learn.scanDay !== day2) {
@@ -3818,41 +3984,129 @@ async function maybeRunDailyLearn(): Promise<void> {
     if (learn.measureDay !== today || verifyDue) await runMeasurePass(handle, today);
     // (C) Who showed up for you — one ambient search a day backfills replies and mentions, so the
     // Showed up queue fills without visiting /notifications.
-    if (learn.inboundDay !== today) await backfillInbound(handle, today);
+    if (!invalidated && !paused && !twttrUnconfigured && learn.handle === handle && learn.inboundDay !== today) await backfillInbound(handle, today);
   } finally { learnBusy = false; renderDock(); }
 }
 
-/** One `(to:me OR @me) -from:me` search per day. Ambient (intent: false), so the governor cuts it
- *  first under budget pressure; the day is marked either way so a failure never retries in a loop. */
-async function backfillInbound(handle: string, today: string): Promise<void> {
-  const h = handle.replace(/^@+/, "");
-  const res = await send<{ ok?: boolean; data?: unknown; error?: string }>({
-    type: "TWTTR_GET", path: "search-v3", query: { type: "Latest", count: "20", query: `(to:${h} OR @${h}) -from:${h}` }, intent: false,
-  });
-  if (invalidated || learn.handle !== handle) return;
-  learn.inboundDay = today;
-  safeSet({ [CONFIG.X_LEARN_STATS_KEY]: learn });
-  if (!res?.ok) return;
-  const added = inboundFromSearch(parseTimelineTweets(res.data), h, inboundKeys, Date.now());
-  if (!added.length) return;
-  for (const rec of added) pushInbound(rec);
-  foldRelationshipMemory(); schedulePersistInbound();
+function inboundEvidence() {
+  const ownReplyIds = new Set<string>();
+  for (const row of replyLog.sent) if (row.outcome?.tweetId) ownReplyIds.add(row.outcome.tweetId);
+  return {
+    ownerId: learn.restId || ownStats?.find((p) => p.authorId)?.authorId,
+    ownPostIds: new Set(ownStats?.map((p) => p.id)), ownReplyIds,
+  };
 }
 
-/* ---- Reciprocity engine: who engages with ME (harvested from the notifications page) ----
- * Zero API: the content script already runs on x.com. On /notifications the reply tweets
- * render as full articles; on /notifications/mentions the mentions do. Both carry a clean
- * status id, so we capture reply/mention engagement reliably. (Likes/reposts are lossy +
- * locale-fragile — deferred; we don't guess them.) Device-local; never leaves the browser. */
+function visibleOriginalIds(): Set<string> {
+  const now = Date.now();
+  const ids = profileState?.ownerHandle === inboundOwner ? profileState?.visiblePosts : undefined;
+  return new Set(Object.entries(ids ?? {}).filter(([id, at]) => /^\d+$/.test(id) && at <= now && now - at <= 60 * DAY_MS).map(([id]) => id));
+}
+function refreshInboundScopes(replies?: Set<string>): void {
+  if (!inboundOwner || inboundOwner !== replyLog.ownerHandle || !inboundStore.length) return;
+  const evidence = inboundEvidence();
+  for (const id of visibleOriginalIds()) evidence.ownPostIds.add(id);
+  const updated = scopeInboundRecords(inboundStore, inboundOwner, evidence.ownPostIds, replies ?? evidence.ownReplyIds);
+  if (updated === inboundStore) return;
+  inboundStore = updated;
+  syncInboundOwner(true);
+  schedulePersistInbound();
+}
+
+/** X's notification links open an individual reply. Only join a previously observed direct
+ * recipient to a single visible parent in adjacent cells on that exact conversation page.
+ * No parent inference from neighboring feed posts or comments below the focus. */
+function observeVisibleParent(): void {
+  const match = location.pathname.match(/^\/(\w+)\/status\/(\d+)\/?$/i);
+  if (!match || !inboundOwner || getSelf() !== inboundOwner || inboundOwner !== replyLog.ownerHandle) return;
+  const prior = inbound.find(e => e.postId === match[2] && e.handle === match[1].toLowerCase() &&
+    e.kind === "reply" && !e.replyToId);
+  if (!prior) return;
+  const [parent, focus] = document.querySelectorAll<HTMLElement>('[data-testid="primaryColumn"] article[data-testid="tweet"]');
+  if (!parent || !focus || isPromoted(parent) || isPromoted(focus)) return;
+  const parentCell = parent.closest('[data-testid="cellInnerDiv"]');
+  const focusCell = focus.closest('[data-testid="cellInnerDiv"]');
+  if (!parentCell || !focusCell || parentCell.nextElementSibling !== focusCell) return;
+  const info = statusInfo(parent), target = statusInfo(focus);
+  if (!info || info.author.toLowerCase() !== inboundOwner || target?.id !== prior.postId ||
+      target?.author.toLowerCase() !== prior.handle || info.id === target.id) return;
+  const at = postedAtMs(parent);
+  if (!at || at >= prior.at || !outerText(focus) || outerText(focus).slice(0, 240) !== prior.text) return;
+  const evidence = inboundEvidence();
+  const replyScope = evidence.ownReplyIds.has(info.id) ? "thread" : evidence.ownPostIds.has(info.id) || visibleOriginalIds().has(info.id) ? "original" : "unknown";
+  // Older notifications did not retain account ownership. Require an exact
+  // timestamp and a separately verified original before upgrading one.
+  if (prior.legacy && (replyScope !== "original" || postedAtMs(focus) !== prior.at)) return;
+  if (addInbound([{ ...prior, legacy:false, replyToId: info.id, replyScope }],false)) {
+    safeSet({ [CONFIG.X_SUPPORTERS_KEY]: inboundStore });
+  }
+}
+
+function historyCheckError(response?: { error?: string; status?: number }): string {
+  const status = response?.status;
+  if (response?.error === "endpoint-disabled") return "Search is unavailable on this plan. Use Best bets to check individual posts.";
+  if (response?.error === "invalid-twttr-key") return "The X data key is a placeholder or malformed. Check it in Best bets.";
+  if (response?.error === "no-twttr-config") return "X data is disconnected. You can still collect replies in Notifications.";
+  if (response?.error?.startsWith("budget-")) return "Goobi’s X data budget has paused searches.";
+  if (status === 401 || status === 403) return `X data access denied (HTTP ${status}). Check the RapidAPI key and subscription.`;
+  if (status === 429) return /quota|plan|exhaust/i.test(response?.error ?? "") ? "X data provider quota reached (HTTP 429)." : "X data provider rate limit reached (HTTP 429).";
+  if (status) return `X data search failed (HTTP ${status}). Saved history is unchanged.`;
+  return "X data provider unavailable. Saved history is unchanged.";
+}
+let lastHistoryCheck = "";
+
+/** One ambient search per day. A user-requested check stays within the same provider budget. */
+async function backfillInbound(handle: string, today: string, manual = false): Promise<string | undefined> {
+  const h = normalizeWatchHandle(handle);
+  if (!/^[a-z0-9_]{1,15}$/.test(h) || h !== inboundOwner) return;
+  const res = await send<{ ok?: boolean; data?: unknown; error?: string; status?: number }>({
+    type: "TWTTR_GET", path: "search-v3", query: { type: "Latest", count: manual ? "50" : "20", query: `(to:${h} OR @${h}) -from:${h}` }, intent: manual,
+  });
+  if (invalidated || paused || learn.handle !== handle || h !== inboundOwner || (getSelf() && getSelf() !== h)) return;
+  if (res?.error === "endpoint-disabled") {
+    const stopped = () => invalidated || paused || learn.handle !== handle || h !== inboundOwner || getSelf() !== h;
+    const profile = await send<{ok?:boolean; data?:unknown; error?:string; status?:number}>({type:"TWTTR_GET",path:"user",query:{username:h},intent:manual});
+    const user = profile?.ok ? parseUser(profile.data) : null;
+    if (stopped()) return;
+    if (!user || user.handle.toLowerCase() !== h || !/^\d+$/.test(user.id)) return historyCheckError(profile);
+    const result = await backfillOriginals({
+      owner:h,ownerId:user.id,now:Date.now(),recentOnly:true,stopped, originals:new Set(),ownReplies:inboundEvidence().ownReplyIds,
+      async fetchPage(path,query) {
+        return (await send<{ok:boolean; data?:unknown; error?:string; status?:number}>({type:"TWTTR_GET",path,query,intent:manual})) ?? {ok:false};
+      },
+      async save(batch) { if (!stopped() && addInbound(batch,false)) safeSet({[CONFIG.X_SUPPORTERS_KEY]:inboundStore}); },
+    });
+    if (stopped()) return;
+    if (!result.checked) return result.reason;
+    learn.inboundDay = today;
+    safeSet({[CONFIG.X_LEARN_STATS_KEY]:learn});
+    return "";
+  }
+  if (manual && !res?.ok) return historyCheckError(res);
+  learn.inboundDay = today;
+  // A direct parent can upgrade a previously seen DOM record. Merge by owner and status ID.
+  const changed = res?.ok && addInbound(inboundFromSearch(parseTimelineTweets(res.data), h, new Set(), Date.now(), 60, inboundEvidence()), false);
+  // A click can leave the page before the DOM debounce fires. Save the successful
+  // batch and its daily gate together so navigation cannot strand today's results.
+  safeSet({ [CONFIG.X_LEARN_STATS_KEY]: learn, ...(changed ? { [CONFIG.X_SUPPORTERS_KEY]: inboundStore } : {}) });
+  return res?.ok ? "" : historyCheckError(res);
+}
+
+/* Device-local, owner-scoped evidence from visible posts, notifications and optional daily search. */
+let inboundStore: EngagedRecord[] = [];
 let inbound: EngagedRecord[] = [];
 let inboundKeys = new Set<string>();
-const SUPPORTERS_MAX = 1000;
+let inboundRevision = 0;
+let inboundOwner = "";
+let legacyInboundOwner = "";
+let pendingLegacyInbound: unknown[] | undefined;
 let relationshipMemory: RelationshipMemoryStore = freshRelationshipMemory();
 let relationshipPersist: Promise<void> = Promise.resolve();
 /** Fold either-arrival-order proof (notifications or reply history), then union with storage so
  * concurrent X tabs cannot erase exchanges. Exact parent IDs make this idempotent. */
 function foldRelationshipMemory(): void {
-  const owner = (learn.handle || selfHandle || "").toLowerCase();
+  const owner = inboundOwner;
+  if (!owner || normalizeWatchHandle(learn.handle) !== owner) return;
   const folded = foldCompletedExchanges(relationshipMemory, owner, inbound, learn.answeredThreadIds, Date.now());
   relationshipMemory = folded.store;
   if (!folded.changed) return;
@@ -3865,7 +4119,16 @@ function foldRelationshipMemory(): void {
 // Reply postIds the user has explicitly MARKED DONE in "tend your threads" (device-local). Pruned to
 // the live harvest on persist so it can't grow unbounded as old events age out of the window.
 let threadsDone = new Set<string>();
-function hydrateThreadsDone(arr: unknown): void { if (Array.isArray(arr)) threadsDone = new Set(arr.filter((x): x is string => typeof x === "string")); }
+let allDone = new Set<string>();
+function hydrateThreadsDone(arr: unknown): void {
+  allDone = new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string")
+    .map((x) => x.includes(":") ? x : legacyInboundOwner + ":" + x) : []);
+  selectThreadsDone();
+}
+function selectThreadsDone(): void {
+  const prefix = inboundOwner + ":";
+  threadsDone = new Set([...allDone].filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length)));
+}
 const ANSWERED_THREAD_KEEP_MS = TEND_WINDOW_MS + 2 * 24 * HOUR_MS; // provider's recent-40 window may roll before the 3d tend queue does
 const ANSWERED_THREAD_CAP = 500;
 function pruneAnsweredThreadIds(now: number): void {
@@ -3875,55 +4138,110 @@ function pruneAnsweredThreadIds(now: number): void {
     .slice(0, ANSWERED_THREAD_CAP);
   learn.answeredThreadIds = Object.fromEntries(entries);
 }
-/** Manual done + exact parent IDs from RapidAPI. Exact matches disappear; unmatched rows keep
- * the existing soft handle/time "likely tended" inference. */
-function completedThreadIds(): Set<string> { return new Set([...threadsDone, ...Object.keys(learn.answeredThreadIds ?? {})]); }
+/** Hide only exact completions for this owner. A draft or typing session never counts. */
+function completedThreadIds(): Set<string> {
+  const done = new Set(threadsDone);
+  if (!inboundOwner) return done;
+  if (normalizeWatchHandle(learn.handle) === inboundOwner) {
+    for (const id of Object.keys(learn.answeredThreadIds ?? {})) done.add(id);
+  }
+  if (replyLog.ownerHandle === inboundOwner) {
+    for (const r of replyLog.sent) if (r.postId && isConfirmedReply(r)) done.add(r.postId);
+  }
+  return done;
+}
 function persistThreadsDone(): void {
-  const live = new Set(inbound.map((e) => e.postId).filter((x): x is string => !!x));
-  threadsDone = new Set([...threadsDone].filter((id) => live.has(id))); // drop keys whose event has aged out of the harvest
-  safeSet({ [CONFIG.X_THREADS_DONE_KEY]: [...threadsDone] });
+  if (!inboundOwner) return;
+  const live = new Set(inboundStore.map((e) => e.ownerHandle + ":" + e.postId));
+  for (const id of threadsDone) allDone.add(inboundOwner + ":" + id);
+  allDone = new Set([...allDone].filter((id) => live.has(id)));
+  safeSet({ [CONFIG.X_THREADS_DONE_KEY]: [...allDone] });
 }
-/** Adopt an inbound array from storage (boot OR cross-tab sync) — validate shape, drop >60d,
- *  cap, and rebuild the key index. Never trust foreign/partial writes raw. */
+
+/** A changed signed-in account must not inherit another account's supporters. */
+function syncInboundOwner(refresh = false): void {
+  const signedIn = getSelf() || selfHandle;
+  if (!replyLog.ownerHandle && signedIn) hydrateReplyLog(pendingReplyLog, normalizeWatchHandle(signedIn));
+  const configured = replyLog.ownerHandle;
+  const owner = configured && signedIn && configured !== signedIn ? "" : configured || signedIn;
+  const changed = owner !== inboundOwner;
+  if (!changed && !refresh) return;
+  if (changed) lastHistoryCheck = "";
+  inboundOwner = owner;
+  if (owner && !legacyInboundOwner) {
+    legacyInboundOwner = owner;
+    if (pendingLegacyInbound) {
+      inboundStore = mergeInboundRecords(pendingLegacyInbound, inboundStore, Date.now(), owner);
+      pendingLegacyInbound = undefined;
+      schedulePersistInbound();
+    }
+    allDone = new Set([...allDone].map((key) => key.startsWith(":") ? owner + key : key));
+  }
+  const owned = inboundStore.filter((e) => e.ownerHandle === owner);
+  inboundKeys = new Set(owned.map((e) => e.key));
+  // Keep the raw history intact. Exact reciprocal solicitations get neither a
+  // recommendation nor relationship credit. Simple reactions remain reviewable.
+  inbound = owned.filter((e) => !e.text || xSurfaceRisk(e.text) !== "promotional");
+  inboundRevision++;
+  if (changed) { selectThreadsDone(); if (!refresh) renderDock(); }
+}
 function hydrateInbound(arr: unknown): void {
-  if (!Array.isArray(arr)) return;
-  const cut = Date.now() - 60 * 24 * HOUR_MS;
-  let recs = (arr as EngagedRecord[]).filter((e) => e && e.handle && e.key && e.kind && e.at >= cut);
-  if (recs.length > SUPPORTERS_MAX) recs = recs.slice(-SUPPORTERS_MAX);
-  inbound = recs; inboundKeys = new Set(recs.map((e) => e.key));
-}
-function pushInbound(rec: EngagedRecord): void {
-  inbound.push(rec); inboundKeys.add(rec.key);
-  if (inbound.length > SUPPORTERS_MAX) { const drop = inbound.splice(0, inbound.length - SUPPORTERS_MAX); for (const d of drop) inboundKeys.delete(d.key); }
-}
-function persistInbound(): void {
-  const cut = Date.now() - 60 * 24 * HOUR_MS; // keep ~60 days
-  if (inbound.some((e) => e.at < cut)) { inbound = inbound.filter((e) => e.at >= cut); inboundKeys = new Set(inbound.map((e) => e.key)); }
-  safeSet({ [CONFIG.X_SUPPORTERS_KEY]: inbound });
+  // On a first load with no saved handle the profile link may render after storage.
+  // Wait for the signed-in identity before migrating or rewriting unstamped records.
+  pendingLegacyInbound = !legacyInboundOwner && Array.isArray(arr) && arr.some((e) => !e?.ownerHandle) ? arr : undefined;
+  // A storage clear is authoritative. Otherwise union concurrent captures, including any
+  // pending in this tab's debounce window. Only repair storage when its value differs.
+  inboundStore = Array.isArray(arr) && arr.length
+    ? mergeInboundRecords(arr, inboundStore, Date.now(), legacyInboundOwner) : [];
+  syncInboundOwner(true);
+  refreshInboundScopes();
+  if (!pendingLegacyInbound && Array.isArray(arr) && JSON.stringify(arr) !== JSON.stringify(inboundStore)) schedulePersistInbound();
 }
 let persistInboundTimer: number | undefined;
 function schedulePersistInbound(): void {
-  if (persistInboundTimer) clearTimeout(persistInboundTimer);
-  persistInboundTimer = setTimeout(() => { persistInboundTimer = undefined; persistInbound(); }, 1500) as unknown as number; // coalesce writes while scrolling notifications
+  if (persistInboundTimer) return;
+  persistInboundTimer = setTimeout(() => {
+    persistInboundTimer = undefined;
+    safeSet({ [CONFIG.X_SUPPORTERS_KEY]: inboundStore });
+  }, 1500) as unknown as number;
 }
-/** Harvest reply/mention engagement from the notifications-route articles. Idempotent
- *  (dedup by `${kind}:${statusId}`); skips self; never queues these for reply-scoring. */
-function scanNotifications(): void {
-  if (invalidated) return;
-  if (!selfHandle) selfHandle = getSelf();
-  const self = selfHandle;
-  const kind: EngagedKind = location.pathname.startsWith("/notifications/mentions") ? "mention" : "reply";
-  let added = 0;
+function addInbound(records: EngagedRecord[], debounce = true): boolean {
+  if (!records.length) return false;
+  const merged = mergeInboundRecords(inboundStore, records, Date.now());
+  if (merged.length === inboundStore.length && merged.every((e, i) => {
+    const old = inboundStore[i];
+    return e.key === old.key && e.ownerHandle === old.ownerHandle && e.kind === old.kind && e.replyScope === old.replyScope && e.replyToId === old.replyToId && !!e.legacy === !!old.legacy;
+  })) return false;
+  inboundStore = merged;
+  syncInboundOwner(true);
+  foldRelationshipMemory();
+  if (debounce) schedulePersistInbound();
+  renderDock();
+  return true;
+}
+function captureInbound(el: HTMLElement, info: { id: string; author: string }, direct: boolean, additions: EngagedRecord[]): void {
+  if (!inboundOwner || info.author.toLowerCase() === inboundOwner || isPromoted(el)) return;
+  if (inboundKeys.has(info.id) && !(direct && inbound.some((e) => e.key === info.id && (e.kind === "mention" || e.legacy)))) return;
+  const at = postedAtMs(el);
+  if (!at || at > Date.now() || Date.now() - at > 60 * DAY_MS) return;
+  // Never attribute a mention from an embedded quote to its outer author.
+  const text = Array.from(el.querySelectorAll('[data-testid="tweetText"]')).find((t) => !t.closest('[role="link"]'))?.textContent?.trim() || "";
+  const kind = inboundKind(inboundOwner, text, direct);
+  if (!kind) return;
+  additions.push({ ownerHandle: inboundOwner, at, handle: info.author, kind, postId: info.id, avatar: avatarUrl(el), name: displayName(el), text: text.slice(0, 240) || undefined, key: info.id, followers: authorReach.get(info.author.toLowerCase())?.followers });
+}
+/** Notifications can include recommendations and posts from followed accounts. Neither
+ * the route nor the presence of an article is evidence of an interaction. */
+function scanNotifications(history = false): void {
+  if (invalidated || !inboundOwner) return;
+  const additions: EngagedRecord[] = [];
   document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]').forEach((el) => {
     const info = statusInfo(el);
     if (!info) return;
-    if (self && info.author.toLowerCase() === self) return; // not my own posts
-    const key = info.id; // dedup on the globally-unique status id — a reply that also @-mentions you renders on BOTH tabs; count it once
-    if (inboundKeys.has(key)) return;
-    pushInbound({ at: postedAtMs(el) ?? Date.now(), handle: info.author, kind, postId: info.id, avatar: avatarUrl(el), name: displayName(el), text: outerText(el).slice(0, 240) || undefined, key, followers: authorReach.get(info.author.toLowerCase())?.followers }); // follower backfill from the reach cache — activates supporters' reachBoost (else it sits at the FALLBACK constant); text snippet powers "tend your threads"
-    added++;
+    const direct = isReplyToOwnPost(el, inboundOwner);
+    if (direct || !history) captureInbound(el, info, direct, additions);
   });
-  if (added) { foldRelationshipMemory(); schedulePersistInbound(); if (dockOpen) renderDock(); } // either arrival order works; debounced write; only repaint when the dock is open
+  if (addInbound(additions, !history) && history) safeSet({ [CONFIG.X_SUPPORTERS_KEY]: inboundStore });
 }
 
 /** The most recent avatar/display we've seen for a handle (for the insight rows). */
@@ -3941,24 +4259,21 @@ function avatarChip(handle: string, url?: string): HTMLElement {
   img.onerror = () => img.replaceWith(letterChip(handle)); // expired pbs.twimg.com URL → degrade to the letter
   return img;
 }
-/** "Who you show up with" — a collapsed dock section ranking the accounts you engage with by
- *  reply INVESTMENT (always), upgraded with REAL measured engagement (✓) as outcomes settle.
- *  Honest by construction: shrunk small samples, gated thin rows, no causation/reach claims. */
-/** "Tend your threads" — the highest-value surface Goobi didn't cover: the people who replied to /
- *  mentioned you (from the notifications harvest, $0), ranked freshest-first into a to-tend queue.
- *  Answering a reply on your own thread is the top-ordered growth action (author-engaged replies
- *  grade highest; keeping a conversation alive is what dedup_conversation_filter promotes). Honest:
- *  we can't see which of your posts each is on, "tended" is a lossy guess, opens the thread so you
- *  reply in your own words. It's an ACTION list, so it hides itself when there's nothing to tend. */
-function renderThreadsPanel(d: HTMLElement, opts: { topLevel?: boolean } = {}): void {
-  const now = Date.now();
-  const { rows, total } = rankThreads(inbound as InboundLite[], replyLog.sent, now, opts.topLevel ? 20 : 8, completedThreadIds());
-  if (total === 0) return; // nothing recent to tend → the tab is hidden anyway
+function threadQueue(now = Date.now()) {
+  const confirmed = inboundOwner && replyLog.ownerHandle === inboundOwner ? replyLog.sent.filter(isConfirmedReply) : [];
+  return rankThreads(inbound, confirmed, now, 20, completedThreadIds(), supporterSignals(now), xSurfaceRisk);
+}
+
+function renderThreadsPanel(d: HTMLElement, queue: ReturnType<typeof threadQueue>): void {
+  const { rows, total, firstCount } = queue;
   const wrap = document.createElement("div"); wrap.className = "insight rel-body";
   {
     const body = document.createElement("div"); body.className = "ins-body";
-    const shown = opts.topLevel ? rows : threadsAll ? rows : rows.slice(0, 3); // top-level owns the workspace; the old embedded panel stayed compact
-    for (const r of shown) {
+    for (const [index, r] of rows.entries()) {
+      if (index === firstCount && firstCount > 0) {
+        const more = document.createElement("div"); more.className = "thread-more";
+        more.textContent = "Other recent conversations"; body.append(more);
+      }
       const row = document.createElement("div"); row.className = "ins-row";
       const av = avatarChip(r.handle, r.avatar); av.style.cursor = "pointer"; av.title = `Open @${r.handle}`;
       av.onclick = () => window.open(`https://x.com/${r.handle}`, "_blank", "noopener");
@@ -3969,21 +4284,29 @@ function renderThreadsPanel(d: HTMLElement, opts: { topLevel?: boolean } = {}): 
       // Freshness rides ON the age label (green = live) — a separate "● live" badge per row was
       // pure noise once every row in a fresh harvest qualified.
       const age = document.createElement("span"); age.className = "ins-ar"; age.textContent = r.ageLabel;
-      if (r.fresh === "live") { age.style.color = "#6fcf7f"; age.title = "still in the thread's live window — answering now compounds most"; }
+      if (r.fresh === "live") { age.style.color = "#6fcf7f"; age.title = "Posted less than two hours ago"; }
       top.append(age);
       const relationship = document.createElement("span"); relationship.className = "ins-thin";
-      relationship.textContent = r.kind === "reply" ? "↩ Replied to your post" : "@ Mentioned you";
+      relationship.textContent = r.replyScope === "original" ? "On your original post" : r.kind === "reply" ? "↩ Replied to you" : "@ Mentioned you";
       relationship.style.color = r.kind === "reply" ? "#8bd397" : "#d6b07c";
       relationship.title = r.kind === "reply"
-        ? "This person replied directly to one of your posts. Goobi ranks it as warm inbound conversation."
+        ? "This person replied directly to you. Goobi ranks it as a warm conversation."
         : "This person mentioned you, but this is not confirmed as a comment on one of your posts.";
       top.append(relationship);
+      if (r.replyDays >= 2) {
+        const visits = document.createElement("span"); visits.className = "ins-badge";
+        visits.textContent = `Replied on ${r.replyDays} days`;
+        visits.title = "Days with direct replies observed in the last 60 days"; top.append(visits);
+      }
+      if (r.reaction) {
+        const note = document.createElement("span"); note.className = "ins-thin"; note.textContent = "Simple reaction"; top.append(note);
+      }
       if (r.tended) { const b = document.createElement("span"); b.className = "ins-thin"; b.textContent = "likely tended"; b.title = "You sent a Goobi reply to them after they engaged you — a lossy handle+time guess (could be a different post), not a confirmed answer."; top.append(b); }
       mid.append(top);
       if (r.text) {
         const meta = document.createElement("div"); meta.className = "ins-meta";
         meta.textContent = `"${r.text.length > 80 ? r.text.slice(0, 80) + "…" : r.text}"`;
-        meta.title = "Their reply/mention, captured from your notifications (stays on your device).";
+        meta.title = "Their reply or mention, from your local history.";
         mid.append(meta);
       }
       row.append(mid);
@@ -4013,42 +4336,58 @@ function renderThreadsPanel(d: HTMLElement, opts: { topLevel?: boolean } = {}): 
         toast("Opening their post. Use Goobi's Draft reply on it.");
         location.assign(`https://x.com/${r.handle}/status/${r.postId}`);
       };
-      acts.append(doneBtn, draft, act);
+      acts.append(draft, act, doneBtn);
       row.append(acts);
       body.append(row);
     }
-    if (!opts.topLevel && rows.length > 3) {
-      const more = document.createElement("div"); more.className = "ins-more";
-      more.style.cursor = "pointer";
-      more.setAttribute("role", "button"); more.tabIndex = 0;
-      more.textContent = threadsAll ? "▴ show fewer" : `▾ ${rows.length - 3} more`;
-      const toggleAll = () => { threadsAll = !threadsAll; renderDock(); };
-      more.onclick = toggleAll;
-      more.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleAll(); } };
-      body.append(more);
-    }
-    // One terse line; the full honesty text stays a hover away (same disclosures, less real estate).
     const foot = document.createElement("div"); foot.className = "ins-foot";
-    foot.textContent = `${opts.topLevel ? `Showing the freshest ${rows.length}${total > rows.length ? ` of ${total}` : ""} · ` : "Freshest first · "}exact reply-history matches clear automatically · \"likely tended\" is still a guess.`;
-    foot.title = "An exact match means one of your recent RapidAPI replies reports this notification status as its direct parent, so it clears automatically. The provider returns a recent window, so unmatched does not mean unanswered; those rows keep the softer handle+time \"likely tended\" guess. Opens the thread on X so you reply in your own words; Goobi never posts for you.";
+    foot.textContent = `Showing ${rows.length} of ${total} recent · Up to two per person. “Likely tended” means you replied to that person later, possibly on another post.`;
+    foot.title = "Marking a thread done or confirming a reply to that exact post clears it. An optional history check can also match the parent post.";
     body.append(foot);
     wrap.append(body);
   }
   d.append(wrap);
 }
 
-function buildComments(): HTMLElement {
+function buildComments(ranked: ReturnType<typeof threadQueue>): HTMLElement {
   const wrap = document.createElement("div"); wrap.className = "comments";
   const intro = document.createElement("section"); intro.className = "comments-intro";
-  const title = document.createElement("div"); title.className = "comments-title"; title.textContent = "Show up for the people who show up for you";
+  const title = document.createElement("div"); title.className = "comments-title"; title.textContent = ranked.firstCount ? `Start with ${ranked.firstCount === 1 ? "this conversation" : `these ${ranked.firstCount} people`}` : "Recent conversations";
   const copy = document.createElement("div"); copy.className = "comments-copy";
-  copy.textContent = "Replies to your posts and mentions, freshest first. Answer these before cold outreach. Their own posts also rank higher in Replies.";
-  intro.append(title, copy); wrap.append(intro);
-  const ranked = rankThreads(inbound as InboundLite[], replyLog.sent, Date.now(), 20, completedThreadIds());
-  if (ranked.total) renderThreadsPanel(wrap, { topLevel: true });
+  copy.textContent = ranked.firstCount
+    ? "Goobi favors recent replies and people who come back. Skip any thread you can’t add to."
+    : "Replies and mentions from the last three days.";
+  intro.append(title, copy);
+  if (!twttrUnconfigured && inboundOwner && normalizeWatchHandle(learn.handle) === inboundOwner) {
+    const refresh = document.createElement("button"); refresh.className = "gx-btn";
+    refresh.textContent = learnBusy ? "Checking history…" : "Check recent comments";
+    refresh.title = "Checks recent replies. If search is unavailable, Goobi can read your five latest originals using your RapidAPI budget.";
+    refresh.disabled = learnBusy || paused;
+    refresh.onclick = async () => {
+      syncInboundOwner();
+      if (learnBusy || paused || !enabled || !inboundOwner || normalizeWatchHandle(learn.handle) !== inboundOwner) return;
+      learnBusy = true;
+      refresh.disabled = true;
+      refresh.textContent = "Checking history…";
+      try {
+        const failure = await backfillInbound(learn.handle, dayKey(Date.now()), true);
+        if (failure === undefined) return;
+        const people = Object.values(supporterSignals(Date.now())).filter(s => s.originalPosts).length;
+        lastHistoryCheck = failure || `Checked recent activity. ${people} people seen on your original posts in 60 days.`;
+        toast(lastHistoryCheck);
+      } finally { learnBusy = false; renderDock(); }
+    };
+    intro.append(refresh);
+    if (lastHistoryCheck) {
+      const message = document.createElement("div"); message.className = "comments-copy";
+      message.textContent = lastHistoryCheck; message.setAttribute("role", "status"); intro.append(message);
+    }
+  }
+  wrap.append(intro);
+  if (ranked.total) renderThreadsPanel(wrap, ranked);
   else {
     const empty = document.createElement("div"); empty.className = "comments-empty";
-    const message = document.createElement("div"); message.textContent = "No recent reply or mention is waiting. Goobi learns this queue from the X notifications page you visit; it never reads your private inbox.";
+    const message = document.createElement("div"); message.textContent = "Nothing waiting. Visit X notifications to find more replies, or choose Replies for new conversations.";
     const scan = document.createElement("button"); scan.className = "gx-btn"; scan.textContent = "Open X notifications ↗";
     scan.onclick = () => window.open("https://x.com/notifications", "_blank", "noopener");
     empty.append(message, scan); wrap.append(empty);
@@ -4077,6 +4416,13 @@ function renderInsightPanel(d: HTMLElement): void {
         + (fd != null && fd !== 0 ? ` \u00B7 ${fd > 0 ? "+" : ""}${fd} followers` : "");
       t.title = `Measured from ${at.metric === "views" ? "X-reported views" : "likes+reposts+replies"} on your own posts: ${at.nowPosts} post${at.nowPosts === 1 ? "" : "s"} this week vs ${at.prevPosts} last. Consistency compounds through repeat engagement (affinity + reputation) \u2014 X has no literal streak bonus, so this tracks RESULTS, not activity.`;
       body.append(t);
+    }
+    const returns = inboundOwner && inboundOwner === replyLog.ownerHandle && communityReturns(inbound, replyLog.sent, now);
+    if (returns) {
+      const result = document.createElement("div"); result.className = "ins-fact";
+      result.textContent = `Of ${returns.people} people you replied to 7–21 days ago, Goobi saw ${returns.replied} reply to you within a week and ${returns.repeat} reply on multiple days.`;
+      result.title = "Each person counts once from your first confirmed reply in that window. Only direct replies observed on this device count. They may be on another post. Missing activity is unknown.";
+      body.append(result);
     }
     // The 14d funnel — measured totals that CO-OCCURRED, never attribution (profile clicks are
     // invisible to us; follows can come from anywhere). The arc is the growth mechanism the
@@ -4168,7 +4514,7 @@ function renderInsightPanel(d: HTMLElement): void {
 }
 
 function relBadge(rel: Rel): { text: string; cls: string } | null {
-  if (rel === "mutual") return { text: "↔ mutual", cls: "ins-rel-mut" };
+  if (rel === "mutual") return { text: "↔ two-way", cls: "ins-rel-mut" };
   if (rel === "fan") return { text: "shows up for you", cls: "ins-rel-fan" };
   return null; // one-way-you / acquaintance — no badge on the supporters list
 }
@@ -4180,9 +4526,9 @@ function renderSupportersPanel(d: HTMLElement): void {
   const now = Date.now();
   const wrap = document.createElement("div"); wrap.className = "insight rel-body";
   {
-    const sup = aggregateSupporters(inbound, now);
+    const sup = aggregateSupporters(inbound, now, xSurfaceRisk);
     const { ranked, learning, totalScored } = rankSupporters(sup);
-    const rel = fuseMutual(aggregateAccounts(replyLog.sent, now), sup); // fuse with who YOU show up with
+    const rel = fuseMutual({ accounts: inboundOwner && inboundOwner === replyLog.ownerHandle ? authorSignals(now) : {}, muInvest: 0 }, sup); // fuse with who YOU show up with
     const body = document.createElement("div"); body.className = "ins-body";
     if (totalScored < SUP_GLOBAL_THIN) {
       const s = document.createElement("div"); s.className = "ins-learn";
@@ -4209,23 +4555,24 @@ function renderSupportersPanel(d: HTMLElement): void {
         const meta = document.createElement("div"); meta.className = "ins-meta";
         const days = Math.max(0, Math.round((now - r.lastAt) / (24 * HOUR_MS)));
         const bits: string[] = [];
+        bits.push(`${r.activeDays} days`);
         if (r.replies) bits.push(`replied ${r.replies}×`);
         if (r.mentions) bits.push(`mentioned ${r.mentions}×`);
         bits.push(`last ${days}d`);
         if (r.followers) bits.push(`${fmtCount(r.followers)} followers`);
         meta.textContent = bits.join(" · ");
-        meta.title = "Replies & mentions I saw in your notifications" + (r.followers ? "; their follower count when seen — not a reach estimate." : ".");
+        meta.title = "Replies and mentions observed on this device" + (r.followers ? "; their follower count when seen — not a reach estimate." : ".");
         mid.append(meta);
         row.append(mid);
         const pips = document.createElement("div"); pips.className = "ins-pips"; pips.textContent = "●".repeat(r.confidence) + "○".repeat(3 - r.confidence); pips.title = "how much they've shown up — not a prediction"; row.append(pips);
         body.append(row);
       }
-      // anti-pod ring guard — a closed reciprocal loop is what X actually penalizes.
-      const ring = reciprocalConcentration(inbound, replyLog.sent.filter((s) => s.author).map((s) => s.author as string), now);
-      if (ring) { const n = document.createElement("div"); n.className = "ins-nudge"; n.textContent = `${Math.round(ring.pct * 100)}% of your recent replies go to accounts who engage you back. If it's a closed loop, X reads it as a pod and throttles everyone — bring in fresh accounts.`; body.append(n); }
+      // Local diversity cue, independent of any X policy.
+      const ring = reciprocalConcentration(inbound, replyLog.sent.filter((s) => s.author && isConfirmedReply(s)).map((s) => s.author as string), now);
+      if (ring) { const n = document.createElement("div"); n.className = "ins-nudge"; n.textContent = `${Math.round(ring.pct * 100)}% of your last eight replies went to people who contacted you recently. Goobi paused the general visitor boost. Repeat comments on different originals still count at reduced weight.`; body.append(n); }
       if (learning.length) { const more = document.createElement("div"); more.className = "ins-more"; more.textContent = `+${learning.length} still warming up`; body.append(more); }
       const foot = document.createElement("div"); foot.className = "ins-foot";
-      foot.textContent = "A sample from your notifications, not a complete list — likes aren't counted (X hides most likers). Tap to open a profile and engage when their posts are relevant. Not a favor to repay: liking back to earn a like is exactly what X penalizes. Your notifications stay on your device.";
+      foot.textContent = "Ranked by recent days with replies or mentions. Likes and follower counts don’t add points. This is a sample of activity Goobi saw.";
       body.append(foot);
     }
     wrap.append(body);
@@ -4704,6 +5051,7 @@ function mountIdeasGoobi(): void {
 /* ---------- Target accounts: comment early on big in-reach niche accounts ---------- */
 let targetStore: TargetStore = freshStore("");
 const targetPosts = new Map<string, { id: string; text: string; context?: string; postedAt?: number; observedAt?: number; author: string; replies?: number; likes?: number; reposts?: number; quotes?: number; views?: number }>(); // fetched latest post per handle; all provider metrics feed measured momentum
+const targetSources = new Map<string, DraftSource>();
 const targetDrafts = new Map<string, string>(); // generated reply draft per handle (session)
 const targetBusy = new Set<string>();           // handles currently fetching/drafting
 let targetAdding = false;
@@ -4930,25 +5278,19 @@ async function draftTargetReply(handle: string): Promise<void> {
     if (!contribution.eligible) toast(`Your selected post: ${contribution.reason.toLowerCase()}. Review the draft carefully.`);
     const groundedGuidance = contribution.ready ? opp : undefined;
     const angle = initialAngle(groundedGuidance?.category);
-    const authorLine = [
-      `@${opp.author}`,
-      knownFollowers(opp) != null ? `~${fmtCount(knownFollowers(opp))} followers` : "",
-      "a user selected target in the user's niche",
-    ].filter(Boolean).join(" · ");
-    const targetLiveFresh = currentFreshReach(opp);
-    const opportunityLine = opp.source === "fresh-reach"
-      ? targetLiveFresh
-        ? `Goobi currently observes this tracked post as ${targetLiveFresh.ageMinutes} minutes old with ${opp.replies} replies. Write one self contained contribution for surrounding readers. Never mention targeting, timing, account size, Premium, a blue check, reach, or impressions.`
-        : "This tracked post was originally a Fresh reach opening but has since cooled or filled. Do not imply urgency; draft only a contribution that remains specifically worthwhile."
-      : "This is a user selected target account. The post is not inside the strict fresh reach window, so do not imply urgency or manufacture a reason to reply. Draft only a specific, self contained contribution.";
+    const authorLine = "a user selected target account";
+    const opportunityLine = draftOpportunityLine(opp);
     const resp = await send<{ reply?: string; error?: string }>({
-      type: "DRAFT_REPLY", author: post.author, text: post.text.slice(0, X_PAYLOAD_LIMITS.text), context: post.context?.slice(0, X_PAYLOAD_LIMITS.context), angle, style: preferredReplyStyle(),
+      type: "DRAFT_REPLY", ownerHandle: account && account === inboundOwner ? account : undefined, author: post.author, text: post.text.slice(0, X_PAYLOAD_LIMITS.text), context: post.context?.slice(0, X_PAYLOAD_LIMITS.context), angle, style: preferredReplyStyle(),
       product: productContext(opp.products?.[0])?.slice(0, X_PAYLOAD_LIMITS.product), reason: groundedGuidance?.reason?.slice(0, X_PAYLOAD_LIMITS.reason), category: groundedGuidance?.category, anchor: groundedGuidance?.anchor, replyBrief: groundedGuidance?.replyBrief,
       authorLine, opportunityLine,
     });
     if (resp?.error === "no-key") { toast("Add your Anthropic key in the Goobi panel to draft replies."); return; }
     if (!current()) return;
-    if (resp?.reply) targetDrafts.set(handle, resp.reply); else toast("Couldn't draft a reply — try again.");
+    if (resp?.reply) {
+      targetSources.set(handle, draftSource(resp.reply, post.id, account));
+      targetDrafts.set(handle, resp.reply);
+    } else toast("Couldn't draft a reply — try again.");
   } finally { targetBusy.delete(handle); goobiDrafting = false; refreshGoobi(); renderDock(); }
 }
 
@@ -5194,9 +5536,15 @@ function buildTargets(): HTMLElement {
         const d = document.createElement("button"); d.className = "tg-find"; d.textContent = busy ? "Drafting…" : "Draft a reply ↗"; d.disabled = busy || locked; d.onclick = () => void draftTargetReply(tg.handle); c.append(d);
       } else {
         const ta = document.createElement("textarea"); ta.className = "idea-ta"; ta.value = draft; ta.rows = Math.min(8, Math.max(3, Math.ceil(draft.length / 42))); ta.style.fontSize = "13.5px"; ta.style.marginTop = "8px";
-        ta.oninput = () => { targetDrafts.set(tg.handle, ta.value); };
-        c.append(ta);
-        const warn = replyQualityWarning(draft); if (warn) { const w = document.createElement("div"); w.className = "tg-warn"; w.textContent = warn; c.append(w); }
+        const warning = document.createElement("div"); warning.className = "tg-warn";
+        const updateHint = () => {
+          const hint = replyQualityWarning(ta.value, post.text);
+          warning.textContent = hint;
+          warning.hidden = !hint;
+        };
+        updateHint();
+        ta.oninput = () => { targetDrafts.set(tg.handle, ta.value); updateHint(); };
+        c.append(ta, warning);
         const row = document.createElement("div"); row.className = "idea-actions";
         const visiblePost = !replyReviewNeedsPage(post.id, opps.get(post.id));
         const handoff = document.createElement("button"); handoff.className = "idea-open"; handoff.textContent = visiblePost ? "Start typing challenge" : "Open post & start typing ↗";
@@ -5205,7 +5553,7 @@ function buildTargets(): HTMLElement {
           const sharedOpp = opps.get(post.id);
           draftOppId = post.id; draftOppAuthor = tg.handle;
           lastDraft = { author: post.author, text: post.text, oppId: post.id, angle: initialAngle(sharedOpp?.category) };
-          void handoffReply(liveDraft);
+          void handoffReply(liveDraft, false, targetSources.get(tg.handle));
         };
         row.append(handoff); c.append(row);
         const foot = document.createElement("div"); foot.className = "tg-foot"; foot.textContent = visiblePost
@@ -5384,7 +5732,7 @@ export function renderDock() {
       if (dockPlayOpen) resetPlay(); // always open onto the posts list, never a stale playground
       // Core loop: people who showed up for you come first. Open on their waiting replies and
       // mentions when any are untended; the cold feed is the fallback, not the landing page.
-      if (dockView === "replies" && rankThreads(inbound as InboundLite[], replyLog.sent, Date.now(), 20, completedThreadIds()).untended > 0) dockView = "comments";
+      if (dockView === "replies" && threadQueue().people > 0) dockView = "comments";
       if (goobiWelcomeBack) { goobiWelcomeBack = false; goobiReact("cheer", "Missed you!", "glad you're back", 4000); }
       touchGoobi();
       // refreshOwnStats owns the single from:<handle> fetch; run it FIRST so the daily learn
@@ -5395,14 +5743,14 @@ export function renderDock() {
     };
     const gh = document.createElement("span"); gh.className = "lgoobi"; l.append(gh); // Goobi IS the launcher icon
     const txt = document.createElement("span"); txt.className = "ltext";
-    const waiting = rankThreads(inbound as InboundLite[], replyLog.sent, Date.now(), 20, completedThreadIds()).untended;
+    const waiting = threadQueue().people;
     const l1 = document.createElement("span"); l1.className = "ll1";
     l1.textContent = waiting ? `${waiting} ${waiting === 1 ? "person" : "people"} showed up` : n ? `${n} reply ${n === 1 ? "spot" : "spots"}` : "Goobi";
     txt.append(l1);
     const summary = waiting ? "Reply to them first" : n ? catSummary() : sub;
     if (summary) { const l2 = document.createElement("span"); l2.className = "ll2"; l2.textContent = summary; txt.append(l2); }
     l.append(txt);
-    if (n) { const avs = launcherAvatars(); if (avs) l.append(avs); } // overlapping faces of who to reply to
+    if (n && !waiting) { const avs = launcherAvatars(); if (avs) l.append(avs); } // overlapping faces of who to reply to
     // Minimized controls stay useful with only the core analysis setup.
     const ctl = document.createElement("span"); ctl.className = "lctl";
     const pb = document.createElement("button"); pb.className = "lbtn";
@@ -5428,7 +5776,7 @@ export function renderDock() {
   const t = document.createElement("div"); t.className = "dt";
   const today = repliesToday();
   const now = Date.now();
-  const commentQueue = rankThreads(inbound as InboundLite[], replyLog.sent, now, 20, completedThreadIds());
+  const commentQueue = threadQueue(now);
   const startToday = new Date(now); startToday.setHours(0, 0, 0, 0);
   const verifiedToday = replyVerificationSummary(replyLog.sent, startToday.getTime(), now);
   const title = document.createElement("div"); title.className = "dtitle";
@@ -5451,10 +5799,10 @@ export function renderDock() {
   }
   if (dockView === "comments") {
     chip.style.color = commentQueue.untended ? "#6fcf7f" : "#8c7d68";
-    chip.textContent = commentQueue.untended ? "Warm first" : "Caught up";
-    chip.title = "Recent replies and mentions from the X notifications page, freshest first.";
+    chip.textContent = commentQueue.untended ? "Warm first" : commentQueue.total ? "Check history" : "Caught up";
+    chip.title = "Recent replies and mentions, with one opening per person first.";
     cnt.textContent = `${commentQueue.untended} open · ${commentQueue.total} recent`;
-    cnt.title = "Open excludes rows Goobi can exactly match to a reply or softly identifies as likely tended. Notifications are a recent sample, not a complete inbox.";
+    cnt.title = "Open excludes simple reactions and likely answered posts. Goobi only sees a sample of your activity.";
   }
   sub.append(chip, document.createTextNode(" · "), cnt);
   if (dockView === "replies") {
@@ -5547,7 +5895,7 @@ export function renderDock() {
     let postsThisWeek = 0; for (const c of cells.slice(-7)) postsThisWeek += c.posts;
     const co = pickCallout({ easeoff: stt.level === "easeoff", trend: accountTrend(learn.snaps, Date.now())?.state ?? null, chainDays: ch.current, repliesToday: repliesToday(), postsThisWeek, freeTier: premiumTier === "free" });
     const coText = (co.kind === "measured" ? "✓ " : "✦ ") + co.text;
-    const coTitle = co.why + (co.kind === "measured" ? " — measured on your own data." : " — an algo prior (directional; the live ranker is undisclosed).");
+    const coTitle = co.why + (co.kind === "measured" ? " — measured on your own data." : " — an algo prior (directional; experiments can vary).");
     const chainTitle = `Consecutive days with a Goobi reply or a shipped post (best in this window: ${ch.best}). Measured activity. X has no literal streak bonus — consistency pays through repeat engagement (affinity) and account reputation, which is exactly what a gap decays.`;
 
     const mom = document.createElement("div"); mom.className = "mom";
@@ -5585,7 +5933,7 @@ export function renderDock() {
     // thesis was invisible). One muted line, zero layout cost.
     const legend = document.createElement("div");
     legend.textContent = "✓ measured on your data · ✦ algo prior";
-    legend.title = "Every number and coach line carries one of these: ✓ = computed from your own logged replies/outcomes; ✦ = a directional prior from X's open-sourced ranking code (the live weights are private).";
+    legend.title = "Every number and coach line carries one of these: ✓ = computed from your own logged replies/outcomes; ✦ = a directional prior from X's open-sourced ranking code (settings and experiments can vary).";
     Object.assign(legend.style, { font: "500 9.5px -apple-system, system-ui, sans-serif", color: "#a89a85", margin: "2px 2px 0", letterSpacing: ".02em" } as Partial<CSSStyleDeclaration>);
     mom.append(legend);
 
@@ -5680,7 +6028,7 @@ export function renderDock() {
   }
 
   if (dockView === "comments") {
-    d.append(buildComments());
+    d.append(buildComments(commentQueue));
     root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
@@ -5801,6 +6149,7 @@ async function boot() {
   xDefaultAngle = ((await getLocal(CONFIG.X_DEFAULT_ANGLE_KEY)) as string) || "";
   xDefaultProduct = ((await getLocal(CONFIG.X_DEFAULT_PRODUCT_KEY)) as string) || "";
   communitySparkOn = (await getLocal(CONFIG.X_COMMUNITY_SPARK_KEY)) !== false; // absent = ON; an explicit false survives reloads
+  editLearningOn = (await getLocal(CONFIG.X_EDIT_LEARNING_KEY)) !== false;
   learnLoopOn = (await getLocal(CONFIG.X_LEARN_LOOP_KEY)) === true; // default OFF — enable only after the real-data backtest validates the learned signal
   debugOn = (await getLocal(CONFIG.X_DEBUG_KEY)) === true;
   installDebugHook(); // dev-only window.__goobiExport() when debugOn (no-op otherwise)
@@ -5813,31 +6162,7 @@ async function boot() {
   const ownHandle = await myHandle();
   const replyOwner = normalizeWatchHandle(ownHandle || getSelf());
   const storedLog = await getLocal(CONFIG.X_REPLY_LOG_KEY);
-  if (storedLog && typeof storedLog === "object") {
-    const l = storedLog as Partial<ReplyLog>;
-    const storedOwner = normalizeWatchHandle(l.ownerHandle || "");
-    // Legacy ledgers predate the owner stamp and are adopted once by the configured account. A
-    // stamped ledger from another account is never allowed to feed pace, learning, or Fresh winners.
-    if (storedOwner && storedOwner !== replyOwner) replyLog = freshReplyLog(replyOwner);
-    else {
-      const daily = l.daily && typeof l.daily === "object" ? (l.daily as Record<string, number>) : {};
-      // Seed all-time from existing per-day history if it predates the `total` field.
-      const total = typeof l.total === "number" ? l.total : Object.values(daily).reduce((a, b) => a + (b || 0), 0);
-      replyLog = {
-        ownerHandle: replyOwner,
-        times: Array.isArray(l.times) ? l.times : [],
-        authors: l.authors && typeof l.authors === "object" ? (l.authors as Record<string, number>) : {},
-        drafts: Array.isArray(l.drafts) ? l.drafts : [],
-        daily,
-        total,
-        sent: Array.isArray(l.sent) ? (l.sent as SentRecord[]) : [],
-      };
-      for (const r of replyLog.sent) if (r.postId) commentedIds.add(r.postId); // posts you've replied to → "✓ Commented" in the feed
-      if (!storedOwner && replyOwner) safeSet({ [CONFIG.X_REPLY_LOG_KEY]: replyLog });
-    }
-  } else {
-    replyLog = freshReplyLog(replyOwner);
-  }
+  hydrateReplyLog(storedLog, replyOwner);
   goobiLastSeen = (await getLocal(CONFIG.X_GOOBI_SEEN_KEY)) as number || 0;
   if (goobiLastSeen && Date.now() - goobiLastSeen >= 2 * DAY_MS) goobiWelcomeBack = true; // away a while → he missed you
   const storedFed = await getLocal(CONFIG.X_GOOBI_FED_KEY); // what Goobi has eaten, across sessions
@@ -5848,10 +6173,11 @@ async function boot() {
   }
   const storedIdeas = await getLocal(CONFIG.X_IDEAS_KEY); // the post-ideas drafts queue
   if (Array.isArray(storedIdeas)) ideaQueue = (storedIdeas as IdeaRecord[]).filter((r) => r && r.id && typeof r.text === "string");
-  const storedOwn = await getLocal(CONFIG.X_MY_POSTS_KEY) as { stats?: OwnPost[] } | undefined; // seed the views stat from cache (no fetch on boot — that happens on dock-open, to save budget)
-  if (storedOwn?.stats) { ownStats = storedOwn.stats; reconcileIdeasWithOwnPosts(); }
+  const storedOwn = await getLocal(CONFIG.X_MY_POSTS_KEY) as OwnPostsCache | undefined; // seed the views stat from cache (no fetch on boot — that happens on dock-open, to save budget)
+  if (storedOwn?.stats && normalizeWatchHandle(storedOwn.handle || "") === replyOwner) { ownStats = storedOwn.stats; reconcileIdeasWithOwnPosts(); }
   const storedLearn = await getLocal(CONFIG.X_LEARN_STATS_KEY) as LearnStore | undefined; // engagement learning store (own-post trend + scan gates)
-  if (storedLearn?.handle) learn = storedLearn;
+  if (storedLearn?.handle && normalizeWatchHandle(storedLearn.handle) === replyOwner) learn = storedLearn;
+  legacyInboundOwner = normalizeWatchHandle(storedLearn?.handle || (storedLog as Partial<ReplyLog> | undefined)?.ownerHandle || replyOwner);
   hydrateInbound(await getLocal(CONFIG.X_SUPPORTERS_KEY)); // who engages with me (reciprocity)
   relationshipMemory = pruneRelationshipMemory(await getLocal(CONFIG.X_RELATIONSHIP_MEMORY_KEY) as RelationshipMemoryStore | undefined, Date.now());
   foldRelationshipMemory(); // backfill any exact joins already present in the two older stores
@@ -5889,7 +6215,7 @@ async function boot() {
       noKeyNotified = false;
       renderDock(); if (enabled) requestScan();
     }
-    if ([CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_MY_POSTS_KEY].some((key) => changes[key])) {
+    if ([CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_MY_POSTS_KEY, CONFIG.X_REPLY_VOICE_KEY, CONFIG.X_EDIT_LEARNING_KEY].some((key) => changes[key])) {
       scoreGeneration++; dismissPanel(); targetDrafts.clear();
     }
 
@@ -5903,11 +6229,16 @@ async function boot() {
     if (changes[CONFIG.X_DEFAULT_PRODUCT_KEY]) xDefaultProduct = (changes[CONFIG.X_DEFAULT_PRODUCT_KEY].newValue as string) || "";
     if (changes[CONFIG.X_COMMUNITY_SPARK_KEY]) communitySparkOn = changes[CONFIG.X_COMMUNITY_SPARK_KEY].newValue !== false;
     if (changes[CONFIG.X_DAILY_GOALS_KEY]) { dailyGoals = normalizeDailyGoals(changes[CONFIG.X_DAILY_GOALS_KEY].newValue); renderDock(); }
+    if (changes[CONFIG.X_EDIT_LEARNING_KEY]) {
+      editLearningOn = changes[CONFIG.X_EDIT_LEARNING_KEY].newValue !== false;
+      if (!editLearningOn && pendingManualReply) pendingManualReply.before = undefined;
+    }
     if (changes[CONFIG.X_LEARN_LOOP_KEY]) { learnLoopOn = changes[CONFIG.X_LEARN_LOOP_KEY].newValue === true; invalidateLearnedMults(); renderDock(); } // flip the loop live (no reload), and re-rank the dock under the new weighting
     if (changes[CONFIG.X_DEBUG_KEY]) { debugOn = changes[CONFIG.X_DEBUG_KEY].newValue === true; installDebugHook(); }
     if (changes[CONFIG.X_PREMIUM_KEY]) premiumTier = (changes[CONFIG.X_PREMIUM_KEY].newValue as string) || "";
     if (changes[CONFIG.X_PROFILE_KEY]) {
       profileState = changes[CONFIG.X_PROFILE_KEY].newValue as ProfileState | undefined;
+      refreshInboundScopes();
       if (!dockInputFocused()) renderDock();
     }
     if (changes[CONFIG.X_NICHE_KEY]) {
@@ -5949,11 +6280,18 @@ async function boot() {
       resetFeedScores(); opps.clear();
       selfHandle = ""; ownStats = undefined;
       resetFreshReachRadar();
-      replyLog = freshReplyLog(normalizeWatchHandle(String(changes[CONFIG.X_MY_HANDLE_KEY].newValue || getSelf())));
-      commentedIds.clear(); invalidateLearnedMults();
+      const nextOwner = normalizeWatchHandle(String(changes[CONFIG.X_MY_HANDLE_KEY].newValue || getSelf()));
+      if (nextOwner !== replyLog.ownerHandle) {
+        pendingReplyLog = undefined;
+        replyLog = freshReplyLog(nextOwner);
+        learn = freshLearn(nextOwner);
+        commentedIds.clear();
+      }
+      syncInboundOwner(true);
+      invalidateLearnedMults();
       void ensureTargetOwner(); void ensureFreshReachWatchOwner().then(() => renderDock());
     }
-    if (changes[CONFIG.X_LEARN_STATS_KEY]) { const nv = changes[CONFIG.X_LEARN_STATS_KEY].newValue as LearnStore | undefined; if (nv?.handle) { learn = nv; foldRelationshipMemory(); renderDock(); } } // synced from another tab's daily scan
+    if (changes[CONFIG.X_LEARN_STATS_KEY]) { const nv = changes[CONFIG.X_LEARN_STATS_KEY].newValue as LearnStore | undefined; if (nv?.handle && normalizeWatchHandle(nv.handle) === replyLog.ownerHandle) { learn = nv; foldRelationshipMemory(); renderDock(); } } // synced from another tab's daily scan
     if (changes[CONFIG.X_IDEAS_KEY]) {
       // Another tab wrote the drafts queue (set/cleared a reminder, toasted a due one, shipped).
       // Adopt only when this tab isn't mid-edit (a rebuild would eat the caret) and skip our own
@@ -5969,6 +6307,7 @@ async function boot() {
       // reset the rolling-hour count the ease-off safety guard reads, or defeat the daily tally.
       const nv = changes[CONFIG.X_REPLY_LOG_KEY].newValue as Partial<ReplyLog> | undefined;
       const incomingOwner = normalizeWatchHandle(nv?.ownerHandle || "");
+      if (!replyLog.ownerHandle) pendingReplyLog = nv;
       if (nv && typeof nv === "object" && incomingOwner && incomingOwner === normalizeWatchHandle(replyLog.ownerHandle || "")) {
         replyLog = mergeReplyLog(replyLog, nv); invalidateLearnedMults(); syncFreshReachShortlistIntoRadar(); for (const r of replyLog.sent) if (r.postId) commentedIds.add(r.postId); renderDock();
       }
@@ -5976,6 +6315,10 @@ async function boot() {
     if (changes[CONFIG.X_PACE_RESET_KEY]) {
       paceResetAt = Number(changes[CONFIG.X_PACE_RESET_KEY].newValue) || 0;
       renderDock(); requestScan();
+    }
+    if (changes[CONFIG.X_MY_POSTS_KEY]) {
+      const cache = changes[CONFIG.X_MY_POSTS_KEY].newValue as OwnPostsCache | undefined;
+      if (cache?.stats && normalizeWatchHandle(cache.handle) === replyLog.ownerHandle) { ownStats = cache.stats; refreshInboundScopes(); }
     }
     if (changes[CONFIG.X_SUPPORTERS_KEY]) { hydrateInbound(changes[CONFIG.X_SUPPORTERS_KEY].newValue); foldRelationshipMemory(); renderDock(); } // synced from another tab's notifications harvest (validated, not trusted raw)
     if (changes[CONFIG.X_RELATIONSHIP_MEMORY_KEY]) {

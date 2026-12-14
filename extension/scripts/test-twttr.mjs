@@ -206,6 +206,14 @@ const t3 = st.find((t) => t.id === "t3");
 eq(t3.isReply, true, "search reply via reply_to_results (no @ prefix)");
 eq(t3.replyToId, "t1", "search reply preserves its structured parent tweet id");
 const t4 = st.find((t) => t.id === "t4");
+eq(t4.replyToUserId, "u1", "search preserves structured reply recipient ID");
+const legacyResponse = { instructions: [{ entries: [{ content: { itemContent: { tweet_results: { result: {
+  rest_id: "51", legacy: { full_text: "RT @me text", in_reply_to_user_id_str: "12", in_reply_to_screen_name: "Me" },
+} } } } }] }] };
+const [legacyRecipient] = parseTimelineTweets(legacyResponse);
+eq(legacyRecipient.replyToHandle, "Me", "legacy direct recipient name");
+eq(legacyRecipient.replyToUserId, "12", "legacy direct recipient id");
+eq(legacyRecipient.isRepost, true, "repost text is not engagement evidence");
 eq(t4.isReply, true, "search reply via reply_to_user_results only (no @ prefix)");
 const t5 = st.find((t) => t.id === "t5");
 eq(t5.author, "mkbhd", "quote post keeps the outer author");
@@ -325,9 +333,36 @@ eq(pickOwnPosts({}, "me"), [], "own empty -> []");
 
 /* ---- own posts WITH stats (momentum views) ---- */
 const ownS = pickOwnPostsWithStats(repliesJson, "me", 15);
+eq(ownS[0].authorId, meId, "own-stats preserve my ID for inbound matching without another lookup");
 ok(ownS.some((p) => p.text === "No takesies backsies" && p.likes === 1), "own-stats: original kept with real engagement");
 ok(ownS.every((p) => p.text !== "good point, the trick is to ship daily and measure what sticks"), "own-stats: drops replies");
 eq(pickOwnPostsWithStats({}, "me"), [], "own-stats empty -> []");
+
+// Root status and recipient information must survive both GraphQL and legacy payloads.
+{
+  const status = (id, overrides) => ({ content: { content: { tweet_results: { result: {
+    rest_id: id, core: { user_results: { result: { core: { screen_name: "Me" } } } },
+    details: { full_text: "An original observation with enough text", conversation_id: id }, ...overrides,
+  } } } } });
+  const data = { instructions: [{ entries: [
+    status("101", {}),
+    status("102", { legacy: { in_reply_to_status_id_str: "101", conversation_id_str: "101", in_reply_to_screen_name: "Me" } }),
+    status("103", { details: { full_text: "An embedded branch in a conversation", conversation_id: "101" },
+      reply_to_results: { result: { rest_id: "102", core: { user_results: { result: { rest_id: "987", core: { screen_name: "Bob" } } } } } } }),
+    status("104", { legacy: { retweeted_status_result: {} } }),
+    status("105", { details: { full_text: "This thread has no direct recipient", conversation_id: "101" } }),
+    status("106", { legacy: { in_reply_to_status_id: 999999999999999999 } }),
+    status("107", { details: { full_text: "we shipped", conversation_id: "107" } }),
+  ] }] };
+  const rows = parseTimelineTweets(data);
+  eq(rows[1].conversationId, "101", "legacy original root ID");
+  eq(rows[2].conversationId, "101", "GraphQL root ID");
+  eq(rows[2].replyToId, "102", "immediate parent remains distinct from root");
+  eq(rows[2].replyToHandle, "Bob", "recipient can come from embedded parent");
+  eq(rows[2].replyToUserId, "987", "embedded parent user ID");
+  eq(rows[5].replyToId, undefined, "unsafe numeric parent ID cannot be exact evidence");
+  eq(pickOwnPostsWithStats(data, "me").map(t => t.id), ["101","107"], "own originals include short posts and exclude reposts, nested replies and ambiguous descendants");
+}
 
 /* ---- nicheQuery: search gets the keyword clause, prompts keep the full niche ---- */
 ok(nicheQuery("AI SaaS, indie founders, MRR; posts I can add a build lesson to") === "AI SaaS, indie founders, MRR", "keyword clause before the ; drives search");

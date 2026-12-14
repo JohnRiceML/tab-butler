@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
-const required = ["manifest.json", "service-worker.js", "popup.html", "popup.js", "x-copilot.js", "linkedin-copilot.js"];
+const required = ["manifest.json", "service-worker.js", "popup.html", "popup.js", "community.html", "community.js", "x-copilot.js", "linkedin-copilot.js"];
 
 for (const name of required) {
   const path = join(dist, name);

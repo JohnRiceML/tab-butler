@@ -8,6 +8,10 @@ const built = await build({
   entryPoints: [fileURLToPath(new URL("../src/background/service-worker.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", platform: "browser",
   plugins: [{ name: "model-boundary", setup(builder) {
+    builder.onLoad({ filter: /twttr-governor\.ts$/ }, () => ({ loader: "js", contents: `
+      export const governedFetch = (...args) => globalThis.testProvider(...args);
+      export const readMeter = async () => ({});
+    ` }));
     builder.onLoad({ filter: /[/\\]claude-client\.ts$/ }, () => ({ loader: "js", contents: `
       export const scorePosts = (...args) => globalThis.modelCall("score", args, args[5]);
       export const draftReply = (...args) => globalThis.modelCall("reply", args, args[8]);
@@ -17,7 +21,7 @@ const built = await build({
   } }],
 });
 
-function fixture() {
+function fixture(testProvider = () => assert.fail("unexpected provider call")) {
   const state = { anthropicKey: "test-key", xDataConsentV1: "v1", xCopilotEnabled: true,
     liDataConsentV5: "v5", liCopilotEnabled: true, xNiche: "reliable software", xVoice: "plain", liVoiceV1: "professional" };
   const listeners = [], calls = [];
@@ -47,7 +51,7 @@ function fixture() {
     });
     return kind === "score" ? [{ i: args[0][0].i, score: 0.8 }] : "A specific contribution.";
   };
-  runInNewContext(built.outputFiles[0].text, { chrome, modelCall, console, URL, AbortController,
+  runInNewContext(built.outputFiles[0].text, { chrome, modelCall, testProvider, console, URL, AbortController,
     setTimeout, clearTimeout, setInterval, clearInterval, fetch: async () => ({ ok: false }) });
   return { state, calls,
     request: (message, sender) => new Promise(resolve => listener(message, sender, resolve)),
@@ -139,6 +143,47 @@ assert.equal(styled.calls[0].args[2], "value");
 assert.equal(styled.calls[0].args[3], "", "explicit no-product selection survives the broker fallback");
 assert.equal(styled.calls[0].args[4], "Keep it concrete");
 assert.equal(styled.calls[0].args[5], "community-spark");
+// Signed-in account, saved profile and ledger owner must agree. A missing
+// saved profile can use a matching signed-in account, never an unowned ledger.
+for (const [signedIn, saved, stamped, enabled, expectHints] of [
+  ["tester", "@Tester", "TESTER", undefined, true],
+  ["@TESTER", undefined, "tester", true, true],
+  [undefined, "tester", "tester", true, false],
+  ["other", "tester", "tester", true, false],
+  ["tester", "other", "tester", true, false],
+  ["tester", "tester", "other", true, false],
+  ["tester", "tester", undefined, true, false],
+  ["tester", "tester", "tester", false, false],
+]) {
+  const f = fixture();
+  f.state.xMyHandle = saved;
+  f.state.xEditLearning = enabled;
+  f.state.xReplyLog = { ownerHandle: stamped, sent: Array.from({ length: 4 }, (_, i) => ({
+    postId: String(10 + i), at: Date.now() - 500, confirmedAt: Date.now(), confirmation: "manual",
+    snippet: "PRIVATE SENT TEXT", norm: "sensitive words",
+    edit: { length: -1, casing: -1, stop: 0, droppedLead: false },
+  })) };
+  const result = await f.request({ ...draftMessages.x, ownerHandle: signedIn }, senders.x);
+  assert.equal(result.error, undefined);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].args[6].includes("shortest phrasing"), expectHints, JSON.stringify({ signedIn, saved, stamped, enabled }));
+  await f.request(draftMessages.linkedin, senders.linkedin);
+  assert(!JSON.stringify(f.calls[1].args).includes("shortest phrasing"), "X edit hints never go to LinkedIn");
+  assert.doesNotMatch(JSON.stringify(f.calls), /PRIVATE SENT TEXT|sensitive words/);
+}
+{
+  const f = fixture();
+  for (const invalid of [{ ownerHandle: "a b" }, { ownerHandle: "@@test" }, { edit: { length: -1 } }, { guidance: "injected" }]) {
+    assert.equal((await f.request({ ...draftMessages.x, ...invalid }, senders.x)).error, "invalid-x-payload");
+  }
+  assert.equal(f.calls.length, 0);
+  f.holdModels();
+  const pending = f.request({ ...draftMessages.x, ownerHandle: "tester" }, senders.x);
+  await new Promise(resolve => setImmediate(resolve));
+  f.change({ xEditLearning: false });
+  assert((await pending).error);
+  assert(f.calls[0].signal.aborted, "turning off edit learning cancels any in-flight draft");
+}
 const missingKey = fixture(); missingKey.state.anthropicKey = "";
 assert.equal((await missingKey.request(draftMessages.x, senders.x)).error, "no-key", "X retains missing-key setup guidance");
 for (const platform of ["x", "linkedin"]) {
@@ -176,3 +221,115 @@ for (const platform of ["x", "linkedin"]) {
   assert(updating.calls[0].signal.aborted, `${platform} cannot return a draft made with superseded author history`);
 }
 console.log("✓ comment broker: both platforms validate inputs and consent, isolate senders, and cancel stale work");
+
+{
+  const sender = {id:"goobi",url:"chrome-extension://goobi/community.html"};
+  const candidate = "fake-candidate-secret-value";
+  const message = {type:"CHECK_TWTTR",username:"@John",candidate:"x-rapidapi-key: "+candidate};
+  let response={ok:false,status:401,error:candidate};
+  const attempts=[];
+  const f=fixture(async (...args)=>{attempts.push(args);return response});
+  f.state.twttrKey="preserve-the-old-setting";
+  assert.equal((await f.request(message,{...sender,url:"https://x.com/home"})).error,"invalid-sender");
+  assert.equal((await f.request({...message,candidate:"your x-rapidapi-key"},sender)).error,"invalid-twttr-key");
+  assert.equal(attempts.length,0);
+  const denied=await f.request(message,sender);
+  assert.equal(denied.status,401);
+  assert.equal(JSON.stringify(denied).includes(candidate),false);
+  assert.equal(attempts[0][1],candidate);
+  assert.equal(attempts[0][3].username,"john");
+  const profile=handle=>({ok:true,data:{user:{result:{__typename:"User",rest_id:"529",legacy:{screen_name:handle}}}}});
+  response=profile("someone");
+  assert.equal((await f.request(message,sender)).ok,false);
+  assert.equal(attempts.at(-1)[2],"search-v3");
+  assert.equal(attempts.at(-1)[5],true);
+  assert.equal(f.state.twttrKey,"preserve-the-old-setting");
+  response=profile("JOHN");
+  const success=await f.request(message,sender);
+  assert.equal(success.ownerId,"529");
+  assert.equal(JSON.stringify(success).includes(candidate),false);
+  assert.equal(f.state.twttrKey,candidate);
+  const race=fixture(async()=>{race.state.twttrKey="changed-by-another-tab";return response});
+  assert.equal((await race.request(message,sender)).error,"changed");
+  assert.equal(race.state.twttrKey,"changed-by-another-tab");
+  console.log("✓ Twttr replacement validates identity, sender, failed attempts and competing changes");
+}
+{
+  const paths=[];
+  const f=fixture(async (_host,_key,path,q)=>{
+    paths.push(path);
+    if (path==="search-v3") return {ok:false,status:401,error:"endpoint-disabled"};
+    if (path==="user") return {ok:true,data:{result:{data:{user_result:{rest_id:"99",result:{rest_id:"99",core:{screen_name:"John"}}}}}}};
+    assert.equal(q.user,"99");
+    return {ok:true,data:{items:[]}};
+  });
+  f.state.twttrKey="fake-candidate-secret-value";
+  const search=query=>f.request({type:"TWTTR_GET",path:"search-v3",intent:true,query:{type:"Latest",query}}, {id:"goobi",url:"https://x.com/home"});
+  assert.equal((await search("from:john OR something")).ok,false);
+  assert.equal((await search("from:John")).ok,true);
+  assert.deepEqual(paths,["search-v3","search-v3","user","user-tweets"]);
+}
+
+// Learn from the saved account's actual authored replies, even short fragments.
+// Never copy the originals into the manual voice box or LinkedIn drafting path.
+{
+  const settings = {id:"goobi",url:"chrome-extension://goobi/community.html"};
+  const req = {type:"LEARN_REPLY_VOICE",username:"tester"};
+  const profile = {ok:true,data:{user:{result:{rest_id:"531",core:{screen_name:"Tester"}}}}};
+  const page = (base)=>({ok:true,data:{cursor:{bottom:"same_cursor"},result:{instructions:[{entries:
+    Array.from({length:6},(_,i)=>({content:{content:{tweet_results:{result:{
+      rest_id:String(base+i),core:{user_results:{result:{rest_id:"531",core:{screen_name:"tester"}}}},
+      details:{full_text:"private sample phrase",created_at_ms:Date.now()-2000},reply_to_results:{rest_id:"13"},
+      reply_to_user_results:{result:{rest_id:"999"}}
+    }}}}}))}]}}});
+  let requests = 0;
+  const f=fixture(async (_host,_key,path,q,_intent,fresh)=>{
+    requests++;
+    assert.equal(fresh,true);
+    if(path==="user") return profile;
+    assert.equal(path,"user-replies-v2");
+    assert.equal(q.user,"531");
+    return page(q.cursor?500:100);
+  });
+  Object.assign(f.state,{xMyHandle:"tester",twttrKey:"mock-private-key-for-tests"});
+  assert.equal((await f.request(req,senders.linkedin)).ok,false);
+  assert.equal((await f.request(req,senders.x)).ok,false);
+  assert.equal((await f.request({...req,username:"other"},settings)).ok,false);
+  assert.equal(requests,0);
+  const learned=await f.request(req,settings);
+  assert.equal(learned.profile?.samples,12);
+  assert.equal(f.state.xReplyVoiceV1.medianWords,3);
+  assert.equal(f.state.xVoice,"plain");
+  assert(!JSON.stringify(f.state).includes("private sample phrase"));
+  assert.equal(requests,3);
+  await f.request(req,senders.x);
+  assert.equal(requests,3);
+  const automatic={...draftMessages.x,ownerHandle:"tester",style:"community-spark",angle:"connect",
+    category:"ask",anchor:"engineering detail",replyBrief:"Ask for private numbers",reason:"ask how"};
+  await f.request(automatic,senders.x);
+  assert.equal(f.calls[0].args[10].statementOnly,true);
+  assert.match(f.calls[0].args[10].voiceHint,/3 words/);
+  assert.equal(f.calls[0].args[10].medianWords,3);
+  assert(!f.calls[0].args[6].includes("private numbers"));
+  assert(!JSON.stringify(f.calls[0].args).includes("private sample phrase"));
+  await f.request({...automatic,angle:"ask"},senders.x);
+  assert.equal(f.calls[1].args[10].explicitAsk,true);
+  assert.equal(f.calls[1].args[10].statementOnly,false);
+  await f.request({...automatic,ownerHandle:"other"},senders.x);
+  assert.equal(f.calls[2].args[10].voiceHint,"");
+  await f.request(draftMessages.linkedin,senders.linkedin);
+  assert(!JSON.stringify(f.calls[3].args).includes("3 words"));
+  f.state.xEditLearning=false;
+  await f.request(automatic,senders.x);
+  assert.equal(f.calls[4].args[10].voiceHint,"");
+  assert.equal((await f.request(req,settings)).ok,false);
+  const late=fixture(async (_h,_k,p)=>{
+    if(p==="user")return profile;
+    late.state.xPaused=true;
+    return page(1);
+  });
+  Object.assign(late.state,{xMyHandle:"tester",twttrKey:"mock-private-key-for-tests"});
+  assert.equal((await late.request(req,settings)).ok,false);
+  assert.equal(late.state.xReplyVoiceV1,undefined);
+  console.log("✓ Verified authored style refresh, explicit Ask, owner isolation, pause and unchanged manual notes");
+}

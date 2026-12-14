@@ -3,20 +3,9 @@
 A draft-only **X/Twitter reply and LinkedIn comment copilot** with a cute pixel pet. The recommended setup uses **Jev to find
 conversations and Claude to draft replies**, with your own API keys.
 
-Start with one loop: browse X, choose a reply spot, draft, then type and post yourself.
-Replies and Comments are the main views; search, post ideas, and target accounts
-remain available from **More tools**. No RapidAPI key is needed for the basic feed flow.
+Start in **Showed up**. Choose one of the first three people, read the thread and answer if you have something to add. Check **Replies → Best** for relevant new conversations. Use **Reach** for wider discovery. Goobi drafts a short reply in your voice. You edit and post it yourself. Basic feed use needs no RapidAPI key.
 
-**What makes it different:** scoring and coaching are grounded in **X's
-open-sourced ranking code** (checked claim-by-claim against
-[xai-org/x-algorithm](https://github.com/xai-org/x-algorithm) — see
-`docs/INTEL.md`, not recycled 2023 weight tables), and a daily measure-back
-loop records how **your** replies actually performed, labeling everything
-`✓ measured on your data` vs `✦ algo prior`. Where it has no evidence, it
-says nothing — every learning panel stays silent below its minimum sample
-size rather than guessing.
-
-A public, standalone version of that algorithm read — how X's For You ranking works as of the May 2026 open-source release, with per-claim provenance — lives at [docs/public/how-x-ranks-2026.md](docs/public/how-x-ranks-2026.md).
+Open **Your circle** to see how many people replied to you during the week after you answered them and how many returned on multiple days. This is a local sample. [How Goobi ranks conversations](docs/flows/reciprocity.md) explains the evidence and minimum samples. The [December 2026 X review](docs/INTEL.md) separates X’s For You feed from conversation ranking.
 
 - **Finds posts worth replying to** — scores your timeline with Claude by default, marks the
   good ones in-feed with an explainable growth lane, and ranks them in an always-on dock.
@@ -27,7 +16,7 @@ A public, standalone version of that algorithm read — how X's For You ranking 
   immediately labels the item **Commented**, records a local activity mark, and removes it from
   the queue; Undo is available. This shortcut is not platform verification. It never clicks Comment, fills a composer, reacts, connects,
   follows, or submits on your behalf.
-- **Brings warm comments to the top** — a first-class Comments queue prioritizes
+- **Brings warm comments to the top** — the Showed up queue prioritizes
   recent people who replied to or mentioned you, with reply-history matching and
   a manual done control. Cold Target discovery stays available one level down.
 - **Turns X replies into a typing challenge** — draft in *your* voice, edit or
@@ -41,8 +30,8 @@ A public, standalone version of that algorithm read — how X's For You ranking 
   of practical and massive accounts for new originals. Massive accounts can enter the
   radar, but their posts still need an unusually open thread and a specific contribution.
   A second quality gate requires an exact detail and useful contribution; live cards
-  show the observed age/replies/audience evidence and cool when it expires. The strongest
-  live candidate is pinned as **Best observed reach opening now**, using content fit × live
+  show the observed age/replies/audience evidence and cool when it expires. On the Reach sort, the strongest
+  live candidate appears as **Best observed reach opening now**, using content fit × live
   opportunity with only a bounded measured-momentum lift—not simply the biggest account.
   Premium is conversation context, never a promised For You or impressions boost.
 - **Keeps today's work available** — expand today's pace details for a scorecard of verified replies

@@ -8,6 +8,7 @@ const esmOpts = {
   entryPoints: {
     "service-worker": "src/background/service-worker.ts",
     popup: "src/popup/popup.ts",
+    community: "src/popup/community.ts",
   },
   bundle: true,
   format: "esm",
@@ -32,6 +33,7 @@ const iifeOpts = {
 function copyStatic(includeLocalSeed = false) {
   cpSync("manifest.json", "dist/manifest.json");
   cpSync("src/popup/popup.html", "dist/popup.html");
+  cpSync("src/popup/community.html", "dist/community.html");
   // Optional, GITIGNORED local settings seed (keys/voice/products) — the SW restores empty settings
   // from it on a fresh install, so a remove+re-add doesn't mean re-typing everything.
   // Copy goobi.local.example.json → goobi.local.json and fill it in. Never commit it.

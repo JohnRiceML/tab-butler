@@ -1,3 +1,4 @@
+import { rapidKey } from "../lib/twttr-connection";
 import { CONFIG } from "../lib/config";
 import { replyPaceStatus, type RepLevel, type ReplyPaceLane } from "../lib/reply-hygiene";
 import { DEFAULT_DAILY_GOALS, normalizeDailyGoals, type DailyGoals } from "../lib/daily-goals";
@@ -158,7 +159,7 @@ export async function getData(): Promise<ViewData> {
   const safety = { ...pace, accountsToday };
 
   let twttrMeter: ViewData["twttrMeter"] = null;
-  if (store[CONFIG.TWTTR_KEY_KEY]) {
+  if (rapidKey(store[CONFIG.TWTTR_KEY_KEY])) {
     try { twttrMeter = await send<NonNullable<ViewData["twttrMeter"]>>({ type: "GET_TWTTR_METER" }); } catch { twttrMeter = null; }
   }
 
@@ -181,7 +182,7 @@ export async function getData(): Promise<ViewData> {
     products: productsArr.length ? productsArr : (store[CONFIG.X_PRODUCT_KEY] ? [{ name: "", blurb: store[CONFIG.X_PRODUCT_KEY] as string }] : []),
     xDefaultAngle: (store[CONFIG.X_DEFAULT_ANGLE_KEY] as string) || "",
     xDefaultProduct: (store[CONFIG.X_DEFAULT_PRODUCT_KEY] as string) || "",
-    twttrKey: (store[CONFIG.TWTTR_KEY_KEY] as string) || "",
+    twttrKey: rapidKey(store[CONFIG.TWTTR_KEY_KEY]),
     xMyHandle: (store[CONFIG.X_MY_HANDLE_KEY] as string) || "",
     xPremium: (store[CONFIG.X_PREMIUM_KEY] as string) || "",
     twttrMeter,
@@ -198,8 +199,11 @@ export async function getData(): Promise<ViewData> {
       // "broken" stop looking identical.
       const sent = log?.sent ?? [];
       const settled = sent.filter((r) => r.outcome?.frozen === true && (r.outcome.likes != null || r.outcome.replies != null));
-      const learnS = store[CONFIG.X_LEARN_STATS_KEY] as { measureDay?: string } | undefined;
-      const inboundArr = (store[CONFIG.X_SUPPORTERS_KEY] as { at: number }[] | undefined) ?? [];
+      const learnS = store[CONFIG.X_LEARN_STATS_KEY] as { handle?: string; measureDay?: string } | undefined;
+      const inboundOwner = configuredReplyOwner || storedReplyOwner;
+      const legacyOwner = learnS?.handle?.toLowerCase() || storedReplyOwner || configuredReplyOwner;
+      const inboundArr = ((store[CONFIG.X_SUPPORTERS_KEY] as { at: number; ownerHandle?: string }[] | undefined) ?? [])
+        .filter((e) => !!inboundOwner && (e?.ownerHandle ?? legacyOwner) === inboundOwner);
       const prof = store[CONFIG.X_PROFILE_KEY] as { at?: number } | undefined;
       const own = store[CONFIG.X_MY_POSTS_KEY] as { at?: number } | undefined;
       const reach = store[CONFIG.X_AUTHOR_REACH_KEY] as Record<string, unknown> | undefined;
@@ -207,7 +211,7 @@ export async function getData(): Promise<ViewData> {
       const now = Date.now(), DAY = 86_400_000;
       const lastInbound = inboundArr.length ? Math.max(...inboundArr.map((e) => e.at)) : null;
       return {
-        measureDay: learnS?.measureDay || "never",
+        measureDay: learnS?.handle?.toLowerCase() === inboundOwner && learnS.measureDay || "never",
         settled: settled.length,
         fitN: settled.filter((r) => r.score != null).length,
         backs: sent.filter((r) => r.outcome?.authorReplied).length,

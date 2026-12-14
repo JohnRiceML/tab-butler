@@ -39,3 +39,32 @@ export function assessXContribution(input: XContributionInput): XContributionAss
   const eligible = Number.isFinite(input.score) && input.score >= threshold && input.score <= 1;
   return { eligible, ready: true, grounded: true, code: eligible ? "ready" : "low-fit", reason: eligible ? input.replyBrief.trim() : "Lower fit for your current focus" };
 }
+
+// Skip empty reactions before paying to score the quoted author's words.
+// Keep this narrow:
+// "this broke our migration" and "drop your retry budget and why" have substance.
+export function xSurfaceRisk(text: string): "generic" | "promotional" | undefined {
+  // Lettered engagement polls are poor places to start a conversation.
+  if (/\bA[).:]\s+.{1,180}\bB[).:]\s+.{1,180}\bC[).:]\s+/is.test(text)) return "generic";
+  const visible = text.normalize("NFKC").replace(/https?:\/\/\S+|(?:^|\s)@\w+/giu, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+  if (!visible || /^(?:this|agreed?|so true|great post|thoughts|exactly|yes|wow|handy|nice|yep|absolutely|well said|love this|100 percent)$/.test(visible)) return "generic";
+  if (/^(?:drop|post|share) (?:your )?(?:links?|startup|product|project|saas)(?: (?:below|here|in the (?:comments|replies)))?$/.test(visible)
+    || /^(?:reply|comment) (?:with )?\w+ (?:and )?(?:i ll|i will|we ll|we will) (?:dm|send) you\b/.test(visible)
+    || /^(?:follow for follow|like for like|reply for reply|f4f)$/.test(visible)) return "promotional";
+  return undefined;
+}
+
+/** Resolve the conditional Jev question on-device. A weak topic match on its own
+ * remains a pass. A known peer still needs an actual, safe, post-specific question. */
+export function withPeerQuestion<T extends {
+  score: number; reason: string; category?: string; risk?: string; anchor?: string;
+  replyBrief?: string; replyMove?: string; peerQuestion?: string;
+}>(row: T, text: string, history?: { replyDays?: number; weight: number; paused?: boolean }): T {
+  if (!row.peerQuestion || row.replyBrief || row.category !== "ask" || row.replyMove !== "narrow_question" ||
+      row.risk !== "none" || !history || (history.replyDays ?? 0) < 2 || history.weight < 1 ||
+      xSurfaceRisk(text) || !findContributionAnchor(row.anchor, { text })) return row;
+  // Concentration can pause ranking bonuses, never erase a viable conversation.
+  const candidate = { ...row, score: history.paused ? .60 : .72, reason: "Follow up with a returning commenter", replyBrief: row.peerQuestion };
+  return assessXContribution({ ...candidate, text }).eligible ? candidate : row;
+}

@@ -20,7 +20,11 @@ visible person evidence; requests for firsthand experience require a supplied de
 X suppresses these experience-dependent opportunities. Product-specific matching is unavailable
 in this mode. Switching providers cancels pending work and clears stale feed scores/drafts.
 
-The development evaluation's latest run matched 19/20 hand-labeled fictional decisions,
+For X, the December 14 rubric gives a specific open decision, question or blocker its own fit category. It can suggest a direct answer. A local check skips obvious requests for reciprocal engagement, keyword promotions and empty reactions before any Jev request. Actual relationship history stays on the device.
+
+**December 14 X check.** Live Jev analysis matched 13 of 17 fictional X decisions in the original two sets. After clarifying the criteria for human acknowledgment, workplace humor and embedded instructions, the same cases matched 17 of 17. Both sets count as development data for this revision. The X community check matched 10 of 10 decisions on the first run and again on the final rerun, including local skips. The [community run](../../artifacts/jev-analysis-x-community.json) covers selection only. The small sample cannot establish accuracy on a live feed.
+
+**Historical evaluation before the December 14 changes.** The development run matched 19/20 hand-labeled fictional decisions,
 with 11 X posts processed in 946 ms and 9 LinkedIn posts in 599 ms. It missed a valid warm
 inbound acknowledgement. These cases informed tuning. A subsequent untuned set matched 12/12
 decisions, taking 535 ms for six X posts and 1,045 ms for six LinkedIn posts. These small
@@ -30,6 +34,7 @@ Reports are in `artifacts/jev-analysis-evaluation.json` and `artifacts/jev-analy
 ```sh
 node extension/scripts/eval-jev-analysis-live.mjs --live
 node extension/scripts/eval-jev-analysis-live.mjs --live --holdout
+node extension/scripts/eval-jev-analysis-live.mjs --live --x-community
 ```
 
 The live runner uses fictional posts and never sends expected labels. Without `--live`,

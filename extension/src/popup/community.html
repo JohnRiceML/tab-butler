@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Best bets · Goobi</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;color:#f4ecdc;background:#16130f;--muted:#c0b3a0;--line:#443729;--gold:#f2bb76;--green:#93d49b}
+body{margin:0}main{max-width:930px;margin:auto;padding:36px 5vw 72px}header,.toolbar,.person{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{color:var(--gold);font-weight:600;padding-bottom:18px;border-bottom:1px solid var(--line)}
+h1{font-size:clamp(32px,5vw,46px);letter-spacing:-.045em;margin:24px 0 4px;line-height:1.2}p{margin:6px 0;color:var(--muted)}small{font-size:13px;color:var(--muted);font-weight:400}
+.toolbar{margin:26px 0 6px;flex-wrap:wrap}button,select{font:inherit;color:var(--gold);padding:9px 13px;background:#241e17;border:1px solid #644d34;border-radius:9px;cursor:pointer}
+[hidden]{display:none!important}button:hover,select:hover{background:#362b1e}a{color:var(--gold);text-decoration:none;font-size:16px;font-weight:650;display:inline-block;padding:6px 0}a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+.person{padding:12px 0 16px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.name{flex:1;min-width:0}.name a:last-child{font-size:13px;font-weight:500}.name p{font-size:13px;margin:0}.rank{font-size:13px;color:var(--muted);min-width:22px}
+.days{display:flex;gap:3px;margin:6px 0 4px}.days i{background:#40392e;width:7px;height:13px;border-radius:2px}.days .yes{background:var(--green)}
+.stats{text-align:right;font-size:13px;color:var(--muted)}b{color:var(--green);font-size:15px}
+details{margin-top:24px;color:var(--muted)}summary{cursor:pointer;padding:10px 0;color:var(--gold)}#status{margin-top:16px}.empty{padding:26px 0;max-width:600px}
+@media(max-width:760px){.person{display:grid;grid-template-columns:20px 1fr;gap:5px 10px}.stats{grid-column:2;text-align:left}.days{gap:2px}.days i{width:min(2vw,7px)}header{flex-wrap:wrap}.name a{overflow-wrap:anywhere}}
+#learning{margin:20px 0;background:#221d17;border:1px solid var(--line);border-radius:14px;padding:15px 18px;font-size:14px}
+#learning label{display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer}#learning input{accent-color:var(--green);width:16px;height:16px;margin:0}
+#learning p{margin:5px 0 0}#totals{display:flex;flex-wrap:wrap;gap:8px 30px;padding-top:18px}#totals b{font-size:23px;margin-right:7px}
+.name .source{font-size:13px;font-weight:500;margin-right:14px}
+#sync{padding:12px 0;margin-top:12px;border-block:1px solid var(--line)}
+#sync input,#lookup{font:inherit;color:inherit;background:#241e17;border:1px solid #644d34;border-radius:8px;padding:12px;min-width:205px}
+#sync button{margin:4px 0;font-size:14px}#sync button:disabled{opacity:.6}
+#unmatched{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:4px;max-height:340px;overflow:auto}
+#unmatched a{font-size:13px}
+</style></head>
+<body><main><header><span>Goobi &nbsp; / &nbsp; X community</span><small id="owner">On this device</small></header>
+<h1>Best bets</h1>
+<p>See who comments on your own posts and who keeps a conversation going.</p>
+<p id="status" role="status">Reading local history…</p>
+<section id="totals" aria-label="Original post activity"></section>
+<div id="regularFeed" hidden>
+<a id="regularLink" target="_blank" rel="noopener noreferrer">Latest posts from repeat commenters ↗</a>
+<p id="regularDetails"></p>
+</div>
+<p id="coverage"></p>
+<section id="sync"><strong>Comment history</strong>
+<a id="historyX" target="_blank" rel="noopener noreferrer">Find replies on X ↗</a> &nbsp; <a id="olderX" target="_blank" rel="noopener noreferrer" hidden>Find older replies ↗</a>
+<p>Scroll through Latest with Goobi on. Only visible replies addressed to you are saved. Open an individual reply to verify its parent, then reload this report.</p>
+<p id="syncStatus" role="status"></p>
+<button id="localKey" hidden>Verify and use local setup key</button> <button id="backfill">Backfill up to 60 days</button> <button id="stop" hidden>Stop</button> <button id="reloadHistory" hidden>View updated history</button>
+<p>Checks your timeline and each original post under your RapidAPI budget, up to 350 pages plus verification. Keep this tab open until the check finishes. X may return only part of your history.</p>
+<details><summary>Check or replace RapidAPI key</summary>
+<input id="key" type="password" autocomplete="off" aria-label="New RapidAPI key" placeholder="Leave blank to check saved key"> <button id="test">Verify and save</button>
+<p>Only a verified key replaces your saved key. Use an application subscribed to Twttr.</p></details>
+<details><summary id="pending">Review unmatched replies</summary><p>Visit your Posts tab first. Open a reply to check the parent in X. Refresh here afterward.</p><div id="unmatched"></div></details></section>
+<section id="learning"><label><input id="learn" type="checkbox" disabled>Use my X reply style and learn from edits</label>
+<p id="voiceStats" role="status"></p>
+<button id="learnVoice">Learn from my X replies</button>
+<p>Uses up to 200 recent public replies you wrote. Goobi saves style counts locally and gives the X drafter a short style summary. Refreshes weekly when you open Goobi on X, using up to 17 RapidAPI requests.</p><p id="patterns" role="status"></p>
+<p>Only confirmed edits change your edit history. You can pause learning here.</p></section>
+<div class="toolbar"><select aria-label="Show people" id="filter"><option value="original">On my originals</option><option value="after">After my outreach</option><option value="return" selected>Repeat visitors</option><option value="all">All activity</option><option value="recent">Latest replies</option></select><small>Reply days · last 30 days, oldest first</small></div>
+<div class="toolbar"><input type="search" id="lookup" placeholder="Find a handle" aria-label="Find a handle" autocomplete="off" maxlength="16"><small id="range" role="status"></small></div>
+<section id="people" aria-label="People"></section>
+<nav id="pages" class="toolbar" aria-label="People pages"><button id="previous">← Previous</button><button id="next">Next →</button></nav>
+<details open><summary>How often did people reply again across all conversations?</summary><div id="comparison"></div></details>
+<details><summary>About the evidence</summary><p>An original needs a verified parent ID. Each person gets one visit per original. Repeat commenters visited at least two originals on separate dates. “After my outreach” means a first observed comment on an original on a later UTC date within seven days of a confirmed reply you made to them outside your own thread. The timing alone cannot establish why they visited.</p><p>Each green mark is one UTC date with a reply. The best reply on each day counts once. Its weight halves every 14 days. Mentions do not earn reply credit. Counts cover up to 60 days. “You answered” counts replies you responded to by exact post ID, including replies made outside Goobi. “Back” counts subsequent dates when they replied within seven days after one of those answers, possibly on another thread. The sent total only covers confirmed sends in the Goobi log.</p>
+<p>Goobi only sees a sample. Older records can include unrelated notification posts. A missing observation does not mean someone ignored you. This view reads local Goobi activity only.</p></details>
+</main><script type="module" src="community.js"></script></body></html>

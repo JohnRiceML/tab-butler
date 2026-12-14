@@ -1,7 +1,9 @@
+import { connectionMessage, type ConnectionResult } from "../lib/twttr-connection";
 import { CONFIG } from "../lib/config";
 import { REPLY_ANGLES } from "../lib/prompts";
 import { REPLY_PACE_CAUTION, REPLY_PACE_EASEOFF, type RepLevel } from "../lib/reply-hygiene";
-import { parseUser, pickVoiceSamples, buildVoiceProfile } from "../lib/twttr";
+import type { VoiceResult } from "../background/reply-voice-sync";
+import { parseUser } from "../lib/twttr";
 import { normalizeDailyGoals } from "../lib/daily-goals";
 import { normalizeSoul, SOUL_TEMPLATE } from "../lib/soul";
 import { JEV_CONSENT_VERSION } from "../lib/jev-review";
@@ -132,7 +134,7 @@ function signalHealthHTML(g: ViewData["signals"]): string {
  *  names exactly what's missing instead of guessing. */
 function measuredOutcomesHTML(vm: ViewData["outcomes"]): string {
   const angleLabel = (id: string) => REPLY_ANGLES.find((a) => a.id === id)?.label ?? id;
-  const sourceLabel = (id: string) => ({ feed: "Timeline", search: "Niche search", target: "Saved targets", "fresh-reach": "Fresh Reach" } as Record<string, string>)[id] ?? id;
+  const sourceLabel = (id: string) => ({ feed: "Timeline", search: "Niche search", target: "Saved targets", "fresh-reach": "Fresh Reach", "showed-up": "Showed up" } as Record<string, string>)[id] ?? id;
   const laneLabel = (id: string) => ({ inbound: "Warm inbound", continue: "Keep it going", community: "Build community", discovery: "Earn reach" } as Record<string, string>)[id] ?? id;
   const signed = (p: number) => `${p >= 0 ? "+" : ""}${p}%`;
   const row = (left: string, right: string, title = "") =>
@@ -528,7 +530,7 @@ export function renderXTab(d: ViewData): string {
         <input class="control" id="xmyhandle" placeholder="@yourhandle" value="${esc(d.xMyHandle)}"/>
         <button class="btn" data-action="learn-voice">Learn my voice</button>
       </div>
-      <div class="dim" style="font-size:10.5px;margin-top:6px">Reads your recent replies (needs the RapidAPI key above) and fills the voice box in setup. Also sizes the “in reach” tag on the dock.</div>
+      <div class="dim" style="font-size:10.5px;margin-top:6px">Save your handle first. Learn the style of up to 200 recent public X replies. Refreshes weekly when you open Goobi on X. Your shared voice notes stay unchanged.</div>
       <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
         <label class="field-hint" for="xpremium" style="white-space:nowrap">X Premium tier</label>
         <select class="control" id="xpremium" style="flex:1">
@@ -550,7 +552,7 @@ export function renderXTab(d: ViewData): string {
 
   <details class="fold">
     <summary>X measured outcomes <span class="field-hint">${d.outcomes.state !== "ready" ? "still learning · min-N gated" : d.outcomes.settled > 0 ? `angles · sources · lanes · accounts · timing, from ${d.outcomes.settled} settled ${d.outcomes.settled === 1 ? "reply" : "replies"}` : "replies mapped · settled outcomes pending"}</span></summary>
-    <div class="list">${measuredOutcomesHTML(d.outcomes)}</div>
+    <div class="list"><a class="btn" href="community.html" target="_blank" rel="noopener">Best bets · Who comes back ↗</a>${measuredOutcomesHTML(d.outcomes)}</div>
   </details>
 
   <div class="dim" style="font-size:10.5px;margin:6px 2px 2px">Honesty gate: every learning panel stays silent below its minimum sample size — Goobi shows nothing rather than guessing.</div>
@@ -735,7 +737,10 @@ export async function handleXAction(action: string, el: HTMLElement, refresh: ()
       const storedKey = (prev[CONFIG.TWTTR_KEY_KEY] as string) || "";
       const set: Record<string, unknown> = { [CONFIG.X_NICHE_KEY]: niche, [CONFIG.X_VOICE_KEY]: voice, [CONFIG.LI_VOICE_KEY]: liVoice, [CONFIG.X_SOUL_KEY]: soul, [CONFIG.X_DAILY_GOALS_KEY]: dailyGoals, [CONFIG.X_DEFAULT_ANGLE_KEY]: defAngle, [CONFIG.X_DEFAULT_PRODUCT_KEY]: defProduct, [CONFIG.X_MY_HANDLE_KEY]: myHandle, [CONFIG.X_PREMIUM_KEY]: premium };
       if (!niche.trim() && !linkedInStrategyConfigured(prev[CONFIG.LI_STRATEGY_KEY])) set[CONFIG.LI_COPILOT_KEY] = false;
-      if (typedKey) set[CONFIG.TWTTR_KEY_KEY] = typedKey; // the key field isn't pre-filled, so only overwrite when a new one is typed
+      if (typedKey) {
+        const result = await send<ConnectionResult>({type:"CHECK_TWTTR", candidate:typedKey, username:myHandle || prevHandle});
+        if (!result?.ok) { toast(connectionMessage(result) + " Settings unchanged."); return true; }
+      }
       if (!myHandle || myHandle.toLowerCase() !== prevHandle) set[CONFIG.X_MY_FOLLOWERS_KEY] = 0; // drop a stale follower base for a new/cleared handle
       await chrome.storage.local.set(set);
       const products = await saveProducts();
@@ -745,48 +750,23 @@ export async function handleXAction(action: string, el: HTMLElement, refresh: ()
       break;
     }
     case "learn-voice": {
-      // Feedback goes to toasts + this button + the voice box (all near the button),
-      // not to the top of the panel, which is scrolled out of view down here.
       const btn = el as HTMLButtonElement;
       const handle = ((document.getElementById("xmyhandle") as HTMLInputElement | null)?.value ?? "").trim().replace(/^@+/, "");
       if (!handle) { toast("Type your X handle in the field first, then Learn my voice."); return true; }
       // Persist any just-typed key first, so the SW sees it without a separate Save.
       const liveKey = ((document.getElementById("twttrkey") as HTMLInputElement | null)?.value ?? "").trim();
-      if (liveKey) await chrome.storage.local.set({ [CONFIG.TWTTR_KEY_KEY]: liveKey });
+      if (liveKey) {
+        const result = await send<ConnectionResult>({type:"CHECK_TWTTR", candidate:liveKey, username:handle});
+        if (!result?.ok) { toast(connectionMessage(result)); return true; }
+      }
       const orig = btn.textContent;
       btn.disabled = true; btn.textContent = "Reading…";
       toast(`Reading @${handle}'s recent replies…`);
       try {
-        const ures = await send<{ ok?: boolean; status?: number; data?: unknown; error?: string }>({ type: "TWTTR_GET", path: "user", query: { username: handle }, intent: true });
-        if (ures?.error === "no-twttr-config") { toast("No RapidAPI key saved yet — paste it above, then try again."); return true; }
-        if (ures?.error?.startsWith("budget-")) { toast("The local/provider X-data safety budget is nearly used — voice-learning is paused. Check RapidAPI for the billing-cycle reset."); return true; }
-        if (!ures?.ok) { toast(`Couldn't reach the X API${ures?.status ? ` (HTTP ${ures.status})` : ""}. ${ures?.status === 401 || ures?.status === 403 ? "Key invalid or not subscribed to twitter241." : "Check your RapidAPI key."}${ures?.error ? ` — ${ures.error}` : ""}`); return true; }
-        const user = parseUser(ures.data);
-        if (!user?.id) {
-          let raw = ""; try { raw = JSON.stringify(ures.data).slice(0, 200); } catch { /* ignore */ }
-          console.warn("[goobi] /user found no user for", handle, raw || ures.data); // log the JSON, not [object Object]
-          toast(`Couldn't find @${handle} via the API. Confirm the exact handle (copy it from your profile URL).${raw ? ` API said: ${raw}` : ""}`);
-          return true;
-        }
-        await chrome.storage.local.set({ [CONFIG.X_MY_HANDLE_KEY]: user.handle, [CONFIG.X_MY_FOLLOWERS_KEY]: user.followers });
-        const hEl = document.getElementById("xmyhandle") as HTMLInputElement | null;
-        if (hEl) hEl.value = user.handle; // reflect the canonical handle so a later Save persists it (not the raw typed value)
-        const rres = await send<{ ok?: boolean; status?: number; data?: unknown; error?: string }>({ type: "TWTTR_GET", path: "user-replies-v2", query: { user: user.id, count: "40" }, intent: true });
-        if (rres?.error?.startsWith("budget-")) { toast("The local/provider X-data safety budget is nearly used — voice-learning is paused. Check RapidAPI for the billing-cycle reset."); return true; }
-        if (!rres?.ok) { toast(`Found @${user.handle} but couldn't read replies${rres?.status ? ` (HTTP ${rres.status})` : ""}.`); return true; }
-        const samples = pickVoiceSamples(rres.data, user.id, 12);
-        if (!samples.length) { toast(`@${user.handle} (${user.followers.toLocaleString()} followers): no recent replies to learn from. Reply to a few posts, then retry.`); return true; }
-        const voice = buildVoiceProfile(user.handle, samples);
-        const ta = document.getElementById("xvoice") as HTMLTextAreaElement | null;
-        if (ta) {
-          const profile = document.getElementById("shared-conversation-profile") as HTMLDetailsElement | null;
-          const voiceSettings = document.getElementById("conversation-voice") as HTMLDetailsElement | null;
-          if (profile) profile.open = true;
-          if (voiceSettings) voiceSettings.open = true;
-          ta.value = voice; ta.scrollIntoView({ block: "center" });
-        }
-        await chrome.storage.local.set({ [CONFIG.X_VOICE_KEY]: voice });
-        toast(`Learned your voice from ${samples.length} repl${samples.length === 1 ? "y" : "ies"} by @${user.handle}. Review the voice box, then Save.`);
+        const result = await send<VoiceResult>({type:"LEARN_REPLY_VOICE",username:handle});
+        if (!result?.ok || !result.profile) { toast(connectionMessage(result)); return true; }
+        const p = result.profile;
+        toast(`Learned from ${p.samples} replies by @${p.owner}. Median length ${p.medianWords} words. See Best bets for details.`);
       } catch {
         toast("Voice-learning failed. Check your RapidAPI key.");
       } finally {

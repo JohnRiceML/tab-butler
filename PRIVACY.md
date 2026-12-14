@@ -1,12 +1,18 @@
 # Goobi privacy notice
 
-Last updated: December 2, 2026
+Last updated: December 14, 2026
 
 Goobi is a local-first browser extension for finding and drafting contributions to public conversations on X and LinkedIn, with Goobi the pixel pet. Goobi drafts; the user always posts. This notice describes what the extension handles in its current private-beta build.
 
 ## What stays in the browser
 
 Goobi stores settings and working data in Chrome local storage, including API keys, X handle and focus, shared voice examples, optional LinkedIn-specific voice notes/examples, an explicit LinkedIn comment thesis, the user-authored SOUL.md, daily goals, products, X reply activity, LinkedIn in-review and Commented activity, post drafts, target lists, and local profile-check booleans. The LinkedIn thesis contains only user-entered professional arena, reputation goal, target audiences/post situations/contribution lanes, exclusions, and relationship-spacing preferences. LinkedIn activity receipts contain post identity, displayed author, optional visible profile-path key, optional permalink, and timestamps, but not draft text or per-draft Real detail. X and LinkedIn activity use separate ledgers.
+
+**Learn from my X replies** uses the saved account and RapidAPI connection to measure up to 200 public replies you wrote in the last 60 days. Each refresh can use up to 17 requests under your existing budget. After you opt in, opening Goobi on X can refresh the profile once a week. This feature processes replies in memory and stores the account, update time, version and aggregate measurements locally. For Community Spark drafts without custom instructions, Claude receives a short summary of length, capitalization, punctuation and question habits. Your public reply text stays out of this summary and your shared voice notes stay unchanged. Pause use and refreshes in **Best bets**.
+
+X edit learning compares a generated draft with the reply you confirm through Goobi. The local reply log already keeps a normalized reply and an excerpt. Edit learning adds only flags for changes to length, initial case, final punctuation and agreement openers. The typing guide can carry numeric and boolean draft features across navigation. Goobi uses the last 30 eligible edits within 60 days and sends only predefined style suggestions derived from consistent changes to Claude. The feature adds no raw draft or edit examples to model requests. Pause collection and use in **Best bets**. This leaves earlier records in the local reply log.
+
+To recognize the parent of a visible reply, Goobi stores up to 100 public post IDs and publication times from your own X Posts tab and uses those from the past 60 days. On X, Showed up stores up to 5,000 recent interactions across accounts for up to 60 days. A record can include the active account, author handle, name, avatar URL, observed follower count, status ID, parent status ID when available, whether the parent is an original or reply, time, interaction type and up to 240 characters of visible public text. Goobi uses this sample locally to order conversations and count returning participants. Older records may lack an account label. Goobi associates these with the saved learning account, reply ledger owner or active account during migration. Exact completed exchanges retain parent IDs and timestamps by account for up to 365 days. Selecting a post for drafting still shares that post and context as described below.
 
 Goobi has no production server, account system, advertising SDK, or product-analytics service. The developer does not receive this locally stored data.
 
@@ -37,9 +43,15 @@ Jev comment review requires its own TypeSafe API key and a separate disclosure o
 
 The feature records up to 50 local metadata-only observations: platform, time, model, latency, input-token count, potential-issue labels, or a sanitized error code. It does not store post text, draft text, profile material, or Real detail in this log. Observation mode never changes or blocks a comment; model judgments are not verified mistakes. Turn it off, clear its summaries, or disconnect it from the Jev analysis settings. Turning it off or disconnecting cancels active comment work and stops future Jev requests.
 
+## Searching for repeat commenters on X
+
+When you open **Latest posts from repeat commenters**, X receives a search query with up to 12 public handles. Goobi keeps the comment counts, scores and reply history local to this selection. Normal feed analysis applies to the posts you view.
+
 ## Data sent to RapidAPI and the X-data provider
 
-If the user supplies a RapidAPI key and invokes an X-data feature, Goobi sends public X handles, search queries, and endpoint parameters to the configured `twitter241` RapidAPI provider. Returned public profile and post data is used for follower counts, recommendation context, Targets, own-post measurements, and outcome learning. The feature is optional and governed by the user's RapidAPI subscription and the provider's terms.
+The optional Best bets history check can send a handle, public account ID, date range, page cursors and public post IDs to Twttr to look up older replies. Checking a replacement key verifies it with the provider before saving it locally. The alternative X search opens a public query on X and records visibly addressed replies in local history.
+
+With a RapidAPI key and saved handle, opening the dock can trigger a daily search for public replies and mentions of that handle and checks of recent public reply history. When these checks or other X-data features run, Goobi sends public X handles, search queries, and endpoint parameters to the configured `twitter241` RapidAPI provider. Returned public profile and post data is used for follower counts, recommendation context, Targets, own-post measurements, and outcome learning. The feature is optional and governed by the user's RapidAPI subscription and the provider's terms.
 
 ## How the data is used
 

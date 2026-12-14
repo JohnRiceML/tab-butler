@@ -49,7 +49,7 @@ ok(copilot.includes("replyStyleControl") && copilot.includes("aria-pressed") && 
 ok(config.includes('X_COMMUNITY_SPARK_KEY: "xCommunitySparkEnabled"') && copilot.includes("communitySparkOn = (await getLocal(CONFIG.X_COMMUNITY_SPARK_KEY)) !== false"), "Community Spark defaults on when no preference has been saved");
 ok(copilot.includes("safeSet({ [CONFIG.X_COMMUNITY_SPARK_KEY]: communitySparkOn })") && copilot.includes("changes[CONFIG.X_COMMUNITY_SPARK_KEY].newValue !== false"), "the Community Spark toggle persists and synchronizes its explicit on/off state");
 ok((copilot.match(/style: preferredReplyStyle\(\)/g) || []).length >= 3, "feed, dock, and target-account drafts all honor the saved Community Spark preference");
-ok(copilot.includes("context, angle, style,") && worker.includes("payload.steer, payload.style, extra, soul") && client.includes("${angleLine}${styleLine}${steerLine}"), "the selected reply style reaches the real Sonnet draft request after angle and grounding context");
+ok(copilot.includes("context, angle, style,") && worker.includes("payload.steer, payload.style, extra, soul") && client.includes("${angleLine}${styleLine}${learnedLine}") && client.includes("draftContext + modeLine + steerLine"), "the selected style, learned voice and question mode follow the angle and precede user steering");
 ok(client.includes("styleDef ? 120 : 400"), "Community Spark uses a smaller bounded Sonnet output budget than standard replies");
 ok(copilot.includes("if (requestSeq !== draftRequestSeq) return"), "a slower prior draft request cannot repaint over a newer component choice");
 ok(copilot.includes("draftStyle?: ReplyStyleId") && copilot.includes("draftStyle,"), "confirmed replies retain the optional style for future settled-outcome comparison");

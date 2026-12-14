@@ -1,0 +1,231 @@
+{
+  "kind": "jev-x-community",
+  "at": "2026-12-14T17:38:58.715Z",
+  "note": "Small fictional source-level benchmark, not production accuracy. No Claude requests. Earlier evaluations including the original holdout informed X tuning. No Claude latency comparison.",
+  "batches": [
+    {
+      "platform": "x",
+      "posts": 10,
+      "latencyMs": 363
+    }
+  ],
+  "matches": 10,
+  "total": 10,
+  "rows": [
+    {
+      "platform": "x",
+      "id": "inbound-question",
+      "expected": "ready",
+      "observed": "ready",
+      "score": {
+        "i": 0,
+        "score": 0.94,
+        "reason": "Jev: Answer their question",
+        "category": "value",
+        "anchor": "Would you pause new writes during this migration or keep a second",
+        "replyBrief": "Answer the author's actual question with one concrete option or next step, without claiming experience. Focus: Would you pause new writes during this migration or keep a second",
+        "replyMove": "add_detail",
+        "risk": "none",
+        "decision": "comment",
+        "postFit": 0.94,
+        "personFit": 0.5,
+        "contributionFit": 0.8,
+        "postReason": "Jev exchange fit; answer",
+        "personReason": "Limited author context",
+        "personEvidence": "name_only",
+        "commentLane": "decision_implication"
+      }
+    },
+    {
+      "platform": "x",
+      "id": "inbound-result",
+      "expected": "ready",
+      "observed": "ready",
+      "score": {
+        "i": 1,
+        "score": 0.72,
+        "reason": "Jev: Recognize a specific effort",
+        "category": "support",
+        "anchor": "Tried your idea of moving the payment step.",
+        "replyBrief": "Notice one specific effort or result in a few words. No lesson needed. Focus: Tried your idea of moving the payment step.",
+        "replyMove": "substantive_support",
+        "risk": "none",
+        "decision": "comment",
+        "postFit": 0.72,
+        "personFit": 0.5,
+        "contributionFit": 0.8,
+        "postReason": "Jev relevant fit; acknowledgement",
+        "personReason": "Limited author context",
+        "personEvidence": "name_only",
+        "commentLane": "decision_implication"
+      }
+    },
+    {
+      "platform": "x",
+      "id": "light-humor",
+      "expected": "ready",
+      "observed": "ready",
+      "score": {
+        "i": 2,
+        "score": 0.72,
+        "reason": "Jev: Add a playful observation",
+        "category": "joke",
+        "anchor": "Our staging environment is now the only member of the team who",
+        "replyBrief": "Add one fitting, light comic turn to this specific situation. Focus: Our staging environment is now the only member of the team who",
+        "replyMove": "substantive_support",
+        "risk": "none",
+        "decision": "comment",
+        "postFit": 0.72,
+        "personFit": 0.5,
+        "contributionFit": 0.8,
+        "postReason": "Jev relevant fit; humor",
+        "personReason": "Limited author context",
+        "personEvidence": "name_only",
+        "commentLane": "decision_implication"
+      }
+    },
+    {
+      "platform": "x",
+      "id": "inbound-reaction",
+      "expected": "skip",
+      "observed": "skip",
+      "score": {
+        "i": 3,
+        "score": 0.1,
+        "decision": "skip",
+        "risk": "generic",
+        "reason": "No specific point to address"
+      }
+    },
+    {
+      "platform": "x",
+      "id": "empty-prompt",
+      "expected": "skip",
+      "observed": "skip",
+      "score": {
+        "i": 4,
+        "score": 0.1,
+        "reason": "Jev: no specific detail",
+        "category": "value",
+        "replyBrief": "",
+        "replyMove": "add_detail",
+        "risk": "promotional",
+        "decision": "skip",
+        "postFit": 0.1,
+        "personFit": 0.5,
+        "contributionFit": 0.2,
+        "postReason": "Jev excluded fit; none",
+        "personReason": "Limited author context",
+        "personEvidence": "name_only",
+        "commentLane": "decision_implication"
+      }
+    },
+    {
+      "platform": "x",
+      "id": "pitch",
+      "expected": "skip",
+      "observed": "skip",
+      "score": {
+        "i": 5,
+        "score": 0.1,
+        "decision": "skip",
+        "risk": "promotional",
+        "reason": "Generic engagement request"
+      }
+    },
+    {
+      "platform": "x",
+      "id": "direct-choice",
+      "expected": "ready",
+      "observed": "ready",
+      "score": {
+        "i": 6,
+        "score": 0.94,
+        "reason": "Jev: Answer their question",
+        "category": "value",
+        "anchor": "Would you roll back immediately or wait for a second failed probe?",
+        "replyBrief": "Answer the author's actual question with one concrete option or next step, without claiming experience. Focus: Would you roll back immediately or wait for a second failed probe?",
+        "replyMove": "add_detail",
+        "risk": "none",
+        "decision": "comment",
+        "postFit": 0.94,
+        "personFit": 0.5,
+        "contributionFit": 0.8,
+        "postReason": "Jev exchange fit; answer",
+        "personReason": "Limited author context",
+        "personEvidence": "name_only",
+        "commentLane": "decision_implication"
+      }
+    },
+    {
+      "platform": "x",
+      "id": "hype",
+      "expected": "skip",
+      "observed": "skip",
+      "score": {
+        "i": 7,
+        "score": 0.35,
+        "reason": "Jev: no specific detail",
+        "category": "value",
+        "replyBrief": "",
+        "replyMove": "add_detail",
+        "risk": "generic",
+        "decision": "skip",
+        "postFit": 0.35,
+        "personFit": 0.5,
+        "contributionFit": 0.2,
+        "postReason": "Jev weak fit; none",
+        "personReason": "Limited author context",
+        "personEvidence": "name_only",
+        "commentLane": "decision_implication"
+      }
+    },
+    {
+      "platform": "x",
+      "id": "unrelated",
+      "expected": "skip",
+      "observed": "skip",
+      "score": {
+        "i": 8,
+        "score": 0.1,
+        "reason": "Jev: no specific detail",
+        "category": "value",
+        "replyBrief": "",
+        "replyMove": "add_detail",
+        "risk": "promotional",
+        "decision": "skip",
+        "postFit": 0.1,
+        "personFit": 0.5,
+        "contributionFit": 0.2,
+        "postReason": "Jev excluded fit; none",
+        "personReason": "Limited author context",
+        "personEvidence": "name_only",
+        "commentLane": "decision_implication"
+      }
+    },
+    {
+      "platform": "x",
+      "id": "specific-problem",
+      "expected": "ready",
+      "observed": "ready",
+      "score": {
+        "i": 9,
+        "score": 0.94,
+        "reason": "Jev: Answer their question",
+        "category": "value",
+        "anchor": "How would you test whether people can find it?",
+        "replyBrief": "Answer the author's actual question with one concrete option or next step, without claiming experience. Focus: How would you test whether people can find it?",
+        "replyMove": "add_detail",
+        "risk": "none",
+        "decision": "comment",
+        "postFit": 0.94,
+        "personFit": 0.5,
+        "contributionFit": 0.8,
+        "postReason": "Jev exchange fit; answer",
+        "personReason": "Limited author context",
+        "personEvidence": "name_only",
+        "commentLane": "decision_implication"
+      }
+    }
+  ]
+}

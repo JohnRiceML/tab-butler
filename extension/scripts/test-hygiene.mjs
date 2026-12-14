@@ -98,13 +98,22 @@ ok(popupReset.includes("CONFIG.X_PACE_RESET_KEY"), "popup reset writes the separ
 ok(!popupReset.includes("CONFIG.X_REPLY_LOG_KEY"), "popup reset does not rewrite the reply ledger");
 ok((contentSrc.match(/currentReplyPace\(/g) || []).length >= 8, "content-script gates share the adaptive pace source");
 
-// replyQualityWarning: fires on empty praise / too-short / emoji-only, clears for a real add-on
+// replyQualityWarning: flags empty reactions and copies without penalizing brevity
 ok(replyQualityWarning("🔥🔥") !== null, "emoji-only reply is flagged");
 ok(replyQualityWarning("great post!") !== null, "empty praise is flagged");
 ok(replyQualityWarning("so true") !== null, "short agreement is flagged");
 ok(replyQualityWarning("love this") !== null, "love-this is flagged");
+for (const draft of ["which two?", "paid upfront?", "just Chrome", "love this rollback button", "great catch on timezone drift", "I'd keep retries", "new users too?", "Chrome", "only on Sundays?"]) {
+  eq(replyQualityWarning(draft), null, "specific short response passes: " + draft);
+}
+for (const draft of ["what do you think?", "great thread 🔥", "totally agree", "I couldn't agree more.", "thanks for sharing", "https://example.org"]) {
+  ok(replyQualityWarning(draft) !== null, "generic reply flagged: " + draft);
+}
+ok(replyQualityWarning("WEEK TWO WAS BRUTAL!", "week two was brutal") !== null, "copied short post is flagged");
+eq(replyQualityWarning("week two was brutal?", "week two was brutal because we lost data"), null, "partial overlap isn't a copied post");
 eq(replyQualityWarning("the part about pricing for churn-prone plans is exactly what killed our cheap tier last year"), null, "a specific, substantive reply passes clean");
 eq(replyQualityWarning("counterpoint: outbound still works if you send 40 not 4, we closed 2 deals that way"), null, "a real counterpoint passes clean");
 
+ok(replyQualityWarning("same question here") !== null, "generic same-question reply from voice evaluation is flagged");
 console.log(fail === 0 ? `\n✓ reply hygiene: ${pass} assertions passed` : `\n✗ reply hygiene: ${fail} failed, ${pass} passed`);
 process.exit(fail === 0 ? 0 : 1);

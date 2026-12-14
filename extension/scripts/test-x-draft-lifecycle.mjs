@@ -9,7 +9,7 @@ import * as esbuild from "esbuild";
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(here, "../src/content/x-copilot.ts"), "utf8");
 const parsed = ts.createSourceFile("x-copilot.ts", source, ts.ScriptTarget.Latest, true);
-const names = new Set(["draftFor", "dismissPanel", "setPaused", "draftTargetReply"]);
+const names = new Set(["draftOpportunityLine", "draftFor", "dismissPanel", "setPaused", "draftTargetReply"]);
 const selected = parsed.statements.filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name?.text));
 assert.equal(selected.length, names.size);
 // Test the actual storage listener, including captured boot gate state, without running boot.
@@ -31,7 +31,7 @@ const { CONFIG } = await import("data:text/javascript;base64," + Buffer.from(out
 function fixture() {
   const requests = [], paints = [], notices = [];
   const context = {
-    module: { exports: {} }, CONFIG, assessXContribution,
+    module: { exports: {} }, CONFIG, assessXContribution, inboundOwner: "me", targetSources: new Map(), draftSource: () => ({}),
     enabled: true, paused: false, invalidated: false, scoreGeneration: 0, draftRequestSeq: 0,
     xDataConsent: true, hasAnthropicKey: true, requestedOn: true,
     contextOK: () => true, account: "me", getSelf: () => context.account,
@@ -93,6 +93,25 @@ for (const retire of [
   const f = fixture(); const pending = f.api.draftFor({ ...req, text: "x".repeat(1000), context: "y".repeat(800) });
   assert.equal(f.requests[0].msg.text.length, 400); assert.equal(f.requests[0].msg.context.length, 320);
   f.requests[0].resolve({ reply: "Specific draft" }); await pending; assert.equal(f.paints.at(-1).opts.draft, "Specific draft");
+}
+// Both drafting paths keep the post detail while leaving account metrics to ranking.
+for (const target of [false, true]) {
+  const f = fixture();
+  const post = { id: "123", author: "builder", text: "Signups or published pages?" };
+  const opp = { ...post, source: "fresh-reach", followers: 50000, replies: 12, score: .9, risk: "none",
+    anchor: "published pages", replyBrief: "Answer their question about the activation metric", replyMove: "add_detail", category: "value" };
+  f.context.opps.set(post.id, opp);
+  f.context.targetPosts.set("builder", post);
+  f.context.currentFreshReach = () => ({ ageMinutes: 6 });
+  f.context.knownFollowers = () => opp.followers;
+  const pending = target ? f.api.draftTargetReply("builder") : f.api.draftFor({ ...post, oppId: post.id });
+  const msg = f.requests[0].msg;
+  assert.equal(msg.anchor, opp.anchor);
+  assert.equal(msg.replyBrief, opp.replyBrief);
+  assert.match(msg.opportunityLine, /directly to the author/);
+  assert.doesNotMatch(JSON.stringify(msg), /followers|minutes old|self contained|surrounding readers/);
+  f.requests[0].resolve({ reply: "first published page" });
+  await pending;
 }
 for (const beforeScore of [true, false]) {
   const f = fixture(); const post = { id: "123", author: "builder", text: req.text };

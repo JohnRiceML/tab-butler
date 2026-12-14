@@ -209,5 +209,16 @@ const success = () => new Response(JSON.stringify({ ok: true }), { status: 200, 
   ok((entry?.bytes ?? 0) > 1, "cache eviction accounts for decoded JSON size instead of compressed wire Content-Length");
 }
 
+{
+  installStorage();
+  const { governedFetch } = await loadGovernor("restricted-search");
+  globalThis.fetch = async url => url.includes("search-v3") ?
+    new Response(JSON.stringify({message:"This endpoint is disabled for your subscription"}),{status:401}) : success();
+  const get = path => governedFetch("twitter241.p.rapidapi.com","key",path,{},true);
+  ok((await get("search-v3")).error==="endpoint-disabled","plan-specific search restriction");
+  ok((await get("comments")).ok && (await get("user")).ok,"search denial does not lock out comments or profiles");
+  ok((await get("search-v3")).network===false,"search denial is remembered without another request");
+}
+
 console.log(fail === 0 ? `\n✓ twttr governor load: ${pass} assertions passed` : `\n✗ twttr governor load: ${fail} failed, ${pass} passed`);
 process.exit(fail === 0 ? 0 : 1);

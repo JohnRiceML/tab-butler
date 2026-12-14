@@ -525,36 +525,51 @@ export function accountRankMultipliers(sent: LearnReply[], now: number): { appli
 }
 
 /* ---------- the $0 author-reply-back join (notifications harvest × sent-reply log) ---------- */
-// Author-engages-your-reply is the highest-ordered action in every evidence class (2023 weights
-// 75 vs 13.5; X's official #1 in-thread ordering factor; the 2026 Grok reply grade). The
-// notifications page already harvests every inbound reply at $0 — this joins it to the sent log.
-// HONESTY: the join is handle+time (the notifications DOM gives no thread id), so an inbound reply
-// to your ORIGINAL post can false-match a recent reply to the same person. Guards: one event
-// consumes at most one record, the most-recent eligible record wins, the window is tight (72h),
-// and ALL display copy says "engaged you back", never "replied to your reply".
+// Approximate attribution only. A reply on an unrelated post can match by handle and time.
+// Each event always maps to the latest preceding reply, even if already credited. Otherwise
+// re-opening the dock would spend the same event on progressively older replies.
 export const BACK_WINDOW_MS = 72 * 3_600_000;
 export interface InboundEvent { at: number; handle: string; kind: string }
 export function fillAuthorReplied(inbound: InboundEvent[], sent: LearnReply[]): number {
   let marked = 0;
-  const taken = new Set<number>();
   const byTime = [...inbound].filter((e) => e.kind === "reply" && e.handle).sort((a, b) => a.at - b.at);
   for (const ev of byTime) {
-    const h = ev.handle.toLowerCase();
+    const h = canonicalHandle(ev.handle);
     let best = -1, bestAt = -1;
     for (let i = 0; i < sent.length; i++) {
-      if (taken.has(i)) continue;
       const r = sent[i];
-      if (!r.author || r.author.toLowerCase() !== h) continue;
+      if (!h || canonicalHandle(r.author) !== h) continue;
       const dt = ev.at - r.at;
       if (dt <= 0 || dt > BACK_WINDOW_MS) continue;
-      if (r.outcome?.authorReplied) continue; // already credited by an earlier event
       if (r.at > bestAt) { bestAt = r.at; best = i; }
     }
     if (best < 0) continue;
-    taken.add(best);
     const r = sent[best];
+    if (r.outcome?.authorReplied) continue;
     r.outcome = { ...(r.outcome ?? { at: ev.at }), authorReplied: true };
     marked++;
   }
   return marked;
+}
+
+/** Count people, once per handle. Give everyone the same complete seven days after
+ * our first confirmed reply in a two-week cohort. This is an observed sequence,
+ * not attribution: we can't see every reply or know what led to the next visit. */
+export function communityReturns(inbound: InboundEvent[], sent: LearnReply[], now: number) {
+  const first = new Map<string, number>();
+  for (const r of sent) {
+    const h = canonicalHandle(r.author), age = now - r.at;
+    if (!h || !isConfirmedReply(r) || !Number.isFinite(age) || age < 7 * DAY_MS || age > 21 * DAY_MS) continue;
+    first.set(h, Math.min(first.get(h) ?? r.at, r.at));
+  }
+  if (first.size < 5) return null;
+  const visits = new Map<string, Set<number>>();
+  for (const e of inbound) {
+    const h = canonicalHandle(e.handle), start = first.get(h);
+    if (start == null || e.kind !== "reply" || !(e.at > start && e.at <= start + 7 * DAY_MS)) continue;
+    const dates = visits.get(h) ?? new Set<number>();
+    dates.add(Math.floor(e.at / DAY_MS));
+    visits.set(h, dates);
+  }
+  return { people: first.size, replied: visits.size, repeat: [...visits.values()].filter((days) => days.size >= 2).length };
 }

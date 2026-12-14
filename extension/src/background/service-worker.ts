@@ -1,8 +1,13 @@
+import { rapidKey, type ConnectionResult } from "../lib/twttr-connection";
+import { parseTimelineTweets, parseUser } from "../lib/twttr";
 import { CONFIG } from "../lib/config";
 import { shouldShowXOnboarding } from "../lib/x-onboarding";
 import { draftLinkedInComment, draftReply, generatePostIdeaRewrite, generatePostIdeas, scorePosts } from "../lib/claude-client";
 import { governedFetch, readMeter, type GovResult } from "../lib/twttr-governor";
 import { buildDraftContext } from "../lib/draft-context";
+import { syncReplyVoice } from "./reply-voice-sync";
+import { replyVoiceHint, readReplyVoice } from "../lib/reply-voice";
+import { editLearning } from "../lib/edit-learning";
 import { allowedTwttrPath } from "../lib/twttr-policy";
 import { normalizeDailyGoals } from "../lib/daily-goals";
 import { dueReminderCount } from "../lib/schedule";
@@ -49,7 +54,7 @@ async function seedFromLocalFile(): Promise<void> {
   const cur = await chrome.storage.local.get([...strMap.map(([, to]) => to), K.X_MY_FOLLOWERS_KEY, K.X_PRODUCTS_KEY, K.X_DAILY_GOALS_KEY, K.JEV_REVIEW_MODE_KEY, K.JEV_REVIEW_CONSENT_KEY]);
   const set: Record<string, unknown> = {};
   for (const [from, to] of strMap) {
-    const v = cfg[from];
+    const v = from === "rapidApiKey" ? rapidKey(cfg[from]) : cfg[from];
     if (typeof v === "string" && v.trim() && !(cur[to] as string | undefined) && (from !== "typesafeKey" || cur[to] === undefined)) {
       set[to] = from === "handle" ? v.trim().replace(/^@+/, "") : v.trim();
     }
@@ -204,9 +209,54 @@ async function fetchFavicons(hosts: string[]): Promise<Record<string, string>> {
 async function twttrFetch(path: string, query?: Record<string, string>, intent = false): Promise<GovResult> {
   if (!allowedTwttrPath(path)) return { ok: false, error: "endpoint-not-allowed" };
   const store = await chrome.storage.local.get(CONFIG.TWTTR_KEY_KEY);
-  const key = (store[CONFIG.TWTTR_KEY_KEY] as string) || "";
-  if (!key) return { ok: false, error: "no-twttr-config" };
-  return governedFetch(CONFIG.TWTTR_HOST, key, path, query, intent);
+  const raw = store[CONFIG.TWTTR_KEY_KEY];
+  const key = rapidKey(raw);
+  if (!key) return { ok: false, error: raw ? "invalid-twttr-key" : "no-twttr-config" };
+  const result = await governedFetch(CONFIG.TWTTR_HOST, key, path, query, intent);
+  // A single-author Latest search can use the corresponding public timeline.
+  // A keyword query has no such equivalent. Preserve its real error.
+  const author = path === "search-v3" && query?.type === "Latest" && typeof query.query === "string"
+    ? /^from:([a-z0-9_]{1,15})$/i.exec(query.query)?.[1]?.toLowerCase() : undefined;
+  if (result.error !== "endpoint-disabled" || !author) return result;
+  const lookup = await governedFetch(CONFIG.TWTTR_HOST,key,"user",{username:author},intent);
+  if (!lookup.ok) return lookup;
+  const user = parseUser(lookup.data);
+  if (!user || user.handle.toLowerCase() !== author || !/^\d+$/.test(user.id)) return result;
+  const posts = await governedFetch(CONFIG.TWTTR_HOST,key,"user-tweets",{user:user.id,count:"40"},intent);
+  return {...posts,network:!!(result.network || lookup.network || posts.network),
+    networkAttempts:(result.networkAttempts ?? 0)+(lookup.networkAttempts ?? 0)+(posts.networkAttempts ?? 0)};
+}
+
+/** Validate an optional replacement against an uncached profile, then atomically
+ * replace only the RapidAPI setting. No key or provider body is returned to UI. */
+async function checkTwttr(msg: Extract<Message,{type:"CHECK_TWTTR"}>, sender: chrome.runtime.MessageSender): Promise<ConnectionResult> {
+  if (sender.id !== chrome.runtime.id || !["popup.html","community.html"].some(page =>
+    sender.url?.split(/[?#]/)[0] === chrome.runtime.getURL(page))) return {ok:false,error:"invalid-sender"};
+  const handle = replyTypingOwner(msg.username);
+  if (!handle) return {ok:false,error:"invalid-handle"};
+  const field = CONFIG.TWTTR_KEY_KEY;
+  const old = (await chrome.storage.local.get(field))[field];
+  const raw = msg.candidate === undefined ? old : msg.candidate;
+  const key = rapidKey(raw);
+  if (!key) return {ok:false,error:raw ? "invalid-twttr-key" : "no-twttr-config"};
+  const result = await governedFetch(CONFIG.TWTTR_HOST, key, "user", { username:handle }, true);
+  if (!result.ok) return {ok:false,status:result.status,error:result.error?.startsWith("budget-") ? "budget-limit" : "provider"};
+  const profile = parseUser(result.data);
+  let ownerId = profile?.handle.toLowerCase() === handle ? profile.id : undefined;
+  if (!ownerId || !/^\d+$/.test(ownerId)) {
+    // Some provider versions omit the user object. Verify authorship from a fresh
+    // search instead. A previous key's cached response cannot prove access.
+    const search = await governedFetch(CONFIG.TWTTR_HOST,key,"search-v3",{query:"from:"+handle,type:"Latest",count:"5"},true,true);
+    if (!search.ok) return {ok:false,status:search.status,error:search.error?.startsWith("budget-") ? "budget-limit" : "provider"};
+    ownerId = parseTimelineTweets(search.data).find(t=>t.author.toLowerCase()===handle && !t.isRepost && /^\d+$/.test(t.authorId ?? ""))?.authorId;
+    if (!ownerId) {
+      const data = search.data as Record<string,unknown> | null;
+      return {ok:false,error:data?.error || data?.errors || data?.message ? "provider-data" : profile ? "bad-profile" : "empty-profile"};
+    }
+  }
+  if ((await chrome.storage.local.get(field))[field] !== old) return {ok:false,error:"changed"};
+  if (key !== old) await chrome.storage.local.set({[field]:key});
+  return {ok:true,ownerId};
 }
 
 /* ---------- popup messaging ---------- */
@@ -229,13 +279,14 @@ function supportedXSender(sender: chrome.runtime.MessageSender): boolean {
     && hasSupportedXSenderUrl(sender.url, sender.tab.url);
 }
 
-async function xBrokerProfile(sender: chrome.runtime.MessageSender): Promise<Record<string, unknown>> {
+async function xBrokerProfile(sender: chrome.runtime.MessageSender, includeEdits = false): Promise<Record<string, unknown>> {
   if (!supportedXSender(sender)) throw new Error("unsupported-x-sender");
   const profile = await chrome.storage.local.get([
     CONFIG.X_DATA_CONSENT_KEY, CONFIG.X_COPILOT_KEY, CONFIG.X_PAUSED_KEY,
     CONFIG.ANTHROPIC_KEY_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_VOICE_KEY,
     CONFIG.X_SOUL_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_POSTING_MODEL_KEY,
     CONFIG.X_PRODUCT_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_MY_POSTS_KEY,
+    ...(includeEdits ? [CONFIG.X_EDIT_LEARNING_KEY, CONFIG.X_REPLY_LOG_KEY, CONFIG.X_REPLY_VOICE_KEY] : []),
   ]);
   const key = profile[CONFIG.ANTHROPIC_KEY_KEY];
   if (typeof key !== "string" || !key.trim()) throw new Error("no-key");
@@ -341,7 +392,7 @@ const commentRequests: Record<CommentPlatform, Set<AbortController>> = { x: new 
 const commentContextKeys: Record<CommentPlatform, Set<string>> = {
   x: new Set([CONFIG.ANTHROPIC_KEY_KEY, CONFIG.TYPESAFE_KEY_KEY, CONFIG.ANALYSIS_PROVIDER_KEY, CONFIG.JEV_ANALYSIS_CONSENT_KEY, CONFIG.JEV_REVIEW_MODE_KEY, CONFIG.JEV_REVIEW_CONSENT_KEY, CONFIG.X_DATA_CONSENT_KEY, CONFIG.X_COPILOT_KEY,
     CONFIG.X_PAUSED_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY,
-    CONFIG.X_MY_HANDLE_KEY, CONFIG.X_POSTING_MODEL_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_MY_POSTS_KEY]),
+    CONFIG.X_MY_HANDLE_KEY, CONFIG.X_POSTING_MODEL_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_MY_POSTS_KEY, CONFIG.X_EDIT_LEARNING_KEY, CONFIG.X_REPLY_VOICE_KEY]),
   linkedin: new Set([CONFIG.ANTHROPIC_KEY_KEY, CONFIG.TYPESAFE_KEY_KEY, CONFIG.ANALYSIS_PROVIDER_KEY, CONFIG.JEV_ANALYSIS_CONSENT_KEY, CONFIG.JEV_REVIEW_MODE_KEY, CONFIG.JEV_REVIEW_CONSENT_KEY, CONFIG.LI_DATA_CONSENT_KEY, CONFIG.LI_COPILOT_KEY,
     CONFIG.LI_PAUSED_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY,
     CONFIG.LI_VOICE_KEY, CONFIG.LI_STRATEGY_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_MY_POSTS_KEY]),
@@ -626,7 +677,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         if (!payload) { sendResponse({ error: "invalid-x-payload" }); break; }
         try {
           const reply = await runCommentRequest("x", async (signal) => {
-            const profile = await xBrokerProfile(sender);
+            const profile = await xBrokerProfile(sender, !!payload.ownerHandle);
             const groundedAnchor = findContributionAnchor(payload.anchor, payload);
             const voice = (profile[CONFIG.X_VOICE_KEY] as string) || "";
             const soul = (profile[CONFIG.X_SOUL_KEY] as string) || "";
@@ -645,9 +696,23 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
             const personalReplyLine = payload.style === "community-spark" && isPersonalPostingModel(storedModel)
               ? postingModelCommunityGuidance(storedModel, (profile[CONFIG.X_MY_HANDLE_KEY] as string) || "")
               : "";
-            const extra = buildDraftContext({ action: "reply", niche, reason: payload.reason, category: payload.category, anchor: groundedAnchor?.text, replyBrief: groundedAnchor ? payload.replyBrief : undefined, authorLine: payload.authorLine, threadLine: payload.threadLine, opportunityLine: payload.opportunityLine, measuredLine: personalReplyLine || undefined });
+            // No owner on older clients. Only use local edits for the signed-in ledger
+            // owner, and never when the saved profile points to a different account.
+            const configured = replyTypingOwner(profile[CONFIG.X_MY_HANDLE_KEY] ?? "");
+            const style = payload.ownerHandle && (configured === "" || configured === payload.ownerHandle)
+              && profile[CONFIG.X_EDIT_LEARNING_KEY] !== false
+              ? editLearning(profile[CONFIG.X_REPLY_LOG_KEY], payload.ownerHandle).guidance : "";
+            const voiceHint = payload.ownerHandle && configured === payload.ownerHandle && profile[CONFIG.X_EDIT_LEARNING_KEY] !== false
+              ? replyVoiceHint(profile[CONFIG.X_REPLY_VOICE_KEY],configured) : "";
+            const medianWords = voiceHint && configured ? readReplyVoice(profile[CONFIG.X_REPLY_VOICE_KEY],configured)?.medianWords : undefined;
+            const explicitAsk = payload.angle === "ask";
+            const statementOnly = payload.style === "community-spark" && !explicitAsk && !payload.steer?.trim();
+            // Keep the grounded detail. An automatic question plan is not a user request.
+            const dropAsk = statementOnly && (payload.category === "ask" ||
+              [payload.reason,payload.replyBrief].some(t=>t && /[?？]|\b(?:ask|asking|question|probe|inquire)\b/i.test(t)));
+            const extra = buildDraftContext({ action: "reply", niche, reason: dropAsk ? undefined : payload.reason, category: dropAsk ? undefined : payload.category, anchor: groundedAnchor?.text, replyBrief: groundedAnchor && !dropAsk ? payload.replyBrief : undefined, authorLine: payload.authorLine, threadLine: payload.threadLine, opportunityLine: payload.opportunityLine, measuredLine: personalReplyLine || undefined }) + (style ? `\n\n${style}` : "");
             const continuity = selectAuthorContinuity(profile[CONFIG.X_MY_POSTS_KEY], profile[CONFIG.X_MY_HANDLE_KEY], `${payload.text}\n${payload.context || ""}`);
-            return draftReply({ author: payload.author, text: payload.text, context: payload.context }, voice, payload.angle, product, payload.steer, payload.style, extra, soul, signal, continuity);
+            return draftReply({ author: payload.author, text: payload.text, context: payload.context }, voice, payload.angle, product, payload.steer, payload.style, extra, soul, signal, continuity, {statementOnly,explicitAsk,voiceHint,medianWords});
           });
           sendResponse({ reply });
         } catch (e) {
@@ -668,6 +733,20 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         break;
       case "GET_FAVICONS":
         sendResponse({ favicons: await fetchFavicons(msg.hosts) });
+        break;
+      case "LEARN_REPLY_VOICE": {
+        const manual = sender.id === chrome.runtime.id && ["popup.html","community.html"].some(page =>
+          sender.url?.split(/[?#]/)[0] === chrome.runtime.getURL(page));
+        if (!manual && !supportedXSender(sender)) { sendResponse({ok:false,error:"invalid-sender"}); break; }
+        try {
+          const response = await syncReplyVoice(msg.username, manual);
+          sendResponse(manual ? response : {ok:response.ok});
+        } catch { sendResponse({ok:false,error:"provider"}); }
+        break;
+      }
+      case "CHECK_TWTTR":
+        try { sendResponse(await checkTwttr(msg, sender)); }
+        catch { sendResponse({ok:false,error:"provider"}); }
         break;
       case "TWTTR_GET":
         sendResponse(await twttrFetch(msg.path, msg.query, msg.intent));

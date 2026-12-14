@@ -161,6 +161,14 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .comments-copy { color:var(--g-muted); font-size:11.5px; line-height:1.45; margin-top:4px; }
 .comments .rel-body { flex:1 1 auto; max-height:none; border-top:0; border-bottom:0; overflow-y:auto; }
 .comments .ins-body { padding-top:2px; }
+.comments .ins-row { display:grid; grid-template-columns:24px minmax(0,1fr); gap:6px 9px; padding:10px 0; align-items:start; border-bottom:1px solid var(--g-border); }
+.comments .ins-top { flex-wrap:wrap; gap:3px 8px; }
+.comments .ins-h { max-width:none; }
+.comments .ins-thin { font-size:11px; opacity:1; }
+.comments .ins-meta { white-space:normal; overflow-wrap:anywhere; font-size:12px; line-height:1.45; color:var(--g-muted); margin-top:4px; }
+.comments .ins-row > :last-child { grid-column:2; flex-wrap:wrap; }
+.comments .ins-row button { min-height:28px; }
+.comments .thread-more { margin:14px 0 4px; color:var(--g-subtle); font-size:11px; font-weight:600; }
 .comments-empty { margin:6px 14px 14px; padding:18px 14px; border:1px dashed var(--g-border); border-radius:11px; color:var(--g-muted); font-size:12px; line-height:1.5; text-align:center; }
 .comments-empty .gx-btn { margin-top:11px; }
 .ideas { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
@@ -347,6 +355,7 @@ export function dockStyles(ACCENT: string, INK: string): string {
 .reply-evidence { margin-top:7px; color:var(--g-subtle); font-size:10.5px; line-height:1.4; }
 .reply-detail-actions { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-top:9px; padding-top:8px; border-top:1px solid rgba(214,154,92,.08); }
 .reply-action { min-height:30px; padding:5px 8px; border:0; border-radius:7px; background:transparent; color:#a99a83; cursor:pointer; font:600 11px -apple-system,system-ui,sans-serif; white-space:nowrap; }
+a.reply-action { display:inline-flex; align-items:center; text-decoration:none; }
 .reply-action:hover { background:#282018; color:#f3ead9; }
 .reply-action.remove { margin-left:auto; color:#9a806e; }
 .top { display:flex; gap:12px; }

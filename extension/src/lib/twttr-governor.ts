@@ -256,11 +256,13 @@ function observeProviderRate(provider: ProviderSnapshot, now: number): void {
 }
 
 // ---- coalescing: identical concurrent requests share one fetch ----
-const inflight = new Map<string, Promise<GovResult>>();
+const inflight = new Map<string, { key: string; result: Promise<GovResult> }>();
 
 // Provider-wide circuit: subscription/rate failures affect every endpoint, so retrying a dozen
 // different URLs only creates noise. It is memory-only and keyed to the credential; changing the
 // key immediately clears it. Successful responses clear stale transient circuits.
+// Some plans enable timelines and conversations while disabling search.
+const disabledEndpoints = new Map<string, {key:string; until:number; status:number}>();
 let providerCircuit: { key: string; until: number; status: number; error: string } | undefined;
 async function reserveProviderPlanRequest(now: number): Promise<boolean> {
   let accepted = true;
@@ -306,7 +308,7 @@ function providerSnapshot(headers: Headers, now: number): ProviderSnapshot {
 /** Governed Twttr fetch: budget/degradation gate -> shared priority scheduler -> one HTTP call ->
  * meter the real bytes. `intent` marks a user-initiated call, which jumps ahead of ambient work
  * (with bounded fairness) and outlives ambient lookups under budget pressure. */
-export async function governedFetch(host: string, key: string, path: string, query?: Record<string, string>, intent = false): Promise<GovResult> {
+export async function governedFetch(host: string, key: string, path: string, query?: Record<string, string>, intent = false, fresh = false): Promise<GovResult> {
   const cls = classForPath(path);
   const tier = TWTTR_CLASS[cls].tier;
   const qs = query && Object.keys(query).length ? "?" + new URLSearchParams(query).toString() : "";
@@ -316,7 +318,7 @@ export async function governedFetch(host: string, key: string, path: string, que
   // Scope the persistent cache to the expensive/uncached classes. `user` is skipped: it's
   // cheap AND already cached cross-session by the content script's authorReach map, so
   // governor-caching it would only add read-modify-write churn on the highest-frequency path.
-  const useCache = cls !== "user";
+  const useCache = !fresh && cls !== "user";
 
   // Cache hit = zero bytes, zero requests → serve it BEFORE the budget/rate gates and even
   // before coalescing (a fresh entry beats joining an in-flight fetch). Response is identical
@@ -340,13 +342,17 @@ export async function governedFetch(host: string, key: string, path: string, que
   const gateMode = degradeMode(gateUsedFrac);
   if (!canFetch(tier, gateMode, intent)) return { ok: false, status: 0, error: `budget-${gateMode}`, network: false };
 
+  const denied = disabledEndpoints.get(path);
+  if (denied?.key === key && gateNow < denied.until) {
+    return {ok:false, error:"endpoint-disabled", status:denied.status, network:false};
+  }
   if (providerCircuit?.key !== key) providerCircuit = undefined;
   if (providerCircuit && gateNow < providerCircuit.until) {
     return { ok: false, status: providerCircuit.status, error: `provider-backoff:${providerCircuit.error}`, network: false };
   }
 
   const existing = inflight.get(ckey);
-  if (existing) return existing; // permitted duplicate callers coalesce by actual network URL
+  if (existing?.key === key) return existing.result; // a key check cannot reuse another credential’s result
 
   const run = (async (): Promise<GovResult> => {
     let queuedMs = 0, queueDepth = 0, rateRetries = 0, networkAttempts = 0;
@@ -390,11 +396,14 @@ export async function governedFetch(host: string, key: string, path: string, que
         const responseAt = Date.now();
         const provider = providerSnapshot(res.headers, responseAt);
         observeProviderRate(provider, responseAt);
-        const detail = res.ok ? "" : text.replace(/\s+/g, " ").trim().slice(0, 160);
+        const disabled = [401,403].includes(res.status) && /endpoint is disabled for your subscription/i.test(text);
+        const detail = disabled ? "endpoint-disabled" : res.ok ? "" : [401,402,403].includes(res.status) ? `HTTP ${res.status}` : text.replace(/\s+/g, " ").trim().slice(0, 160);
         let shouldRetryRate = false;
         if (!res.ok) {
           const retryHeader = res.headers.get("retry-after") || res.headers.get("x-ratelimit-reset");
-          if (res.status === 401 || res.status === 402 || res.status === 403) {
+          if (disabled) {
+            disabledEndpoints.set(path,{key,until:responseAt+TWTTR_BUDGET.FAIL_TTL,status:res.status});
+          } else if (res.status === 401 || res.status === 402 || res.status === 403) {
             providerCircuit = { key, until: responseAt + TWTTR_BUDGET.FAIL_TTL, status: res.status, error: detail || `HTTP ${res.status}` };
           } else if (res.status === 429 && provider.providerRequestsRemaining === 0) {
             // A plan quota is not a short traffic burst: fail queued work cleanly until its observed
@@ -448,6 +457,6 @@ export async function governedFetch(host: string, key: string, path: string, que
     }
   })();
 
-  inflight.set(ckey, run);
-  try { return await run; } finally { inflight.delete(ckey); }
+  inflight.set(ckey, { key, result: run });
+  try { return await run; } finally { if (inflight.get(ckey)?.result === run) inflight.delete(ckey); }
 }

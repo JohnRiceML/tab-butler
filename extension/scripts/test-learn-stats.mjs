@@ -177,6 +177,12 @@ const DAY = 86_400_000;
   const reps = [mk("gil", NOW - 2 * HR, { outcome: { at: NOW, likes: 1, replies: 0, authorReplied: true, frozen: true } }), mk("gil", NOW - 5 * HR)];
   const agg = m.aggregateAccounts(reps, NOW);
   ok(agg.accounts["gil"].backs === 1, "aggregate carries the measured engaged-back count per account");
+  const repeat = [mk("@Dan", NOW - 4 * HR), mk("dan", NOW - 3 * HR)];
+  const burst = [{ handle: "DAN", at: NOW - HR, kind: "reply" }, { handle: "@dan", at: NOW, kind: "reply" }];
+  ok(m.fillAuthorReplied(burst, repeat) === 1 && !repeat[0].outcome, "multiple replies after one outbound cannot spill into older rows");
+  ok(m.fillAuthorReplied(burst, repeat) === 0 && !repeat[0].outcome, "opening the dock again never reuses an event");
+  ok(m.fillAuthorReplied([{ handle: "dan", at: NOW - 3.5 * HR, kind: "reply" }], repeat) === 1, "a distinct earlier exchange still earns credit");
+
   // HONESTY GUARD: a join-only outcome (authorReplied, no counts) must count as a "back" but NEVER
   // enter fit as a phantom zero-engagement measured result.
   const joinOnly = [];
@@ -284,6 +290,21 @@ ok(withR.nOut === 1 && withoutR.nOut === 1, "repost fixture: both outcomes measu
 ok(copilotSrc.includes('path: "user-replies-v2", query: { user: restId, count: "80" }'), "reply verification requests the expanded 80-row recent window");
 ok(copilotSrc.includes("if (text.trim()) scheduleReplyVerification()"), "manual text-bearing reply confirmations enter the RapidAPI verification path");
 ok(copilotSrc.includes("pending.outcome?.tweetId ? 12 * HOUR_MS : VERIFY_RETRY_MS"), "proven provisional outcomes use a bounded twelve-hour settlement refresh cadence");
+
+
+{
+  const at = NOW - 10 * DAY;
+  const people = ["a", "b", "c", "d", "e", "@A"].map(author => ({ at, author, confirmation: "manual" }));
+  const events = [
+    { handle: "@A", at: at + DAY, kind: "reply" }, { handle: "a", at: at + DAY + 1, kind: "reply" },
+    { handle: "b", at: at + DAY, kind: "reply" }, { handle: "B", at: at + 7 * DAY, kind: "reply" },
+    { handle: "c", at: at - 1, kind: "reply" }, { handle: "d", at: at + 7 * DAY + 1, kind: "reply" },
+    { handle: "e", at: at + DAY, kind: "mention" }, { handle: "f", at: at + DAY, kind: "reply" },
+  ];
+  ok(!m.communityReturns(events, people.slice(0, 4), NOW), "no small cohort claims");
+  const result = m.communityReturns(events, [...people, { author: "f", at }, { author: "g", at: NOW, confirmation: "manual" }], NOW);
+  ok(result.people === 5 && result.replied === 2 && result.repeat === 1, "count distinct people in a fully observed follow-up window, direct only, no pending drafts or same-day bursts");
+}
 
 console.log(fail === 0 ? `\n✓ learn-stats: ${pass} assertions passed` : `\n✗ learn-stats: ${fail} failed, ${pass} passed`);
 process.exit(fail === 0 ? 0 : 1);

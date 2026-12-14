@@ -2,7 +2,7 @@
 const X_CONSENT_VERSION = "v1" as const;
 const X_SCORE_MAX_BATCH = 12;
 export const X_PAYLOAD_LIMITS = {
-  author: 120, text: 400, context: 320, meta: 220,
+  author: 120, text: 400, context: 320, meta: 220, ownerHandle: 16,
   angle: 40, product: 16_000, steer: 500, style: 40, reason: 120,
   category: 40, anchor: 220, replyBrief: 300, authorLine: 500,
   threadLine: 500, opportunityLine: 1_200,
@@ -28,7 +28,7 @@ export function canUseXBroker(consent: unknown, enabled: unknown, key: unknown, 
 export interface XScorePost { i: number; author: string; text: string; context?: string; meta?: string }
 export interface XScorePayload { type: "SCORE_POSTS"; platform?: "x"; posts: XScorePost[] }
 export interface XDraftPayload {
-  type: "DRAFT_REPLY"; platform?: "x"; author: string; text: string; context?: string;
+  type: "DRAFT_REPLY"; platform?: "x"; ownerHandle?: string; author: string; text: string; context?: string;
   angle?: string; product?: string; steer?: string; style?: string; reason?: string;
   category?: string; anchor?: string; replyBrief?: string; authorLine?: string;
   threadLine?: string; opportunityLine?: string;
@@ -85,6 +85,10 @@ export function sanitizeXDraftPayload(value: unknown): XDraftPayload | null {
     if (cleaned === null) return null;
     if (key === "product" && typeof value.product === "string" && cleaned === undefined) result.product = ""; // explicit no-product override must not activate broker fallback
     else if (cleaned !== undefined) (result as unknown as RecordValue)[key] = cleaned;
+  }
+  if (result.ownerHandle !== undefined) {
+    if (!/^@?[a-z0-9_]{1,15}$/i.test(result.ownerHandle)) return null;
+    result.ownerHandle = result.ownerHandle.replace(/^@/, "").toLowerCase();
   }
   if ((result.angle !== undefined && !ANGLES.has(result.angle))
     || (result.category !== undefined && !ANGLES.has(result.category))

@@ -1,16 +1,18 @@
-# INTEL — the x-algorithm diff-watch
+# X ranking evidence for Goobi
 
-X open-sourced its production For You pipeline on **2026-01-20** at
-[github.com/xai-org/x-algorithm](https://github.com/xai-org/x-algorithm) (Apache-2.0), with a
-promised ~4-week update cadence. That repo is Goobi's highest-quality intelligence feed — every
-heuristic this product encodes can be checked against actually-served code, while competitors
-recycle 2023 weight tables as fact.
+## December 14, 2026 review
 
-**The cadence promise is NOT holding** (one bulk update in the first ~6 months: Jan 20 drop →
-May 15 CI-agent update). So this watch is **event-driven, not a monthly ritual** — a monthly
-checklist would have fired empty ~5 times and died of boredom before the drop that matters.
+This review covers [the December 11 snapshot](https://github.com/xai-org/x-algorithm/tree/0045f531483f4797cfba9f326aa1faec5931761d) and [changes since Goobi’s December 5 update](https://github.com/xai-org/x-algorithm/compare/e19d150d054046b0df526ebd21ac50d818167626...0045f531483f4797cfba9f326aa1faec5931761d). The older notes below describe a previous release. In particular, X now publishes scoring defaults.
 
-## The verified picture (May 15, 2026 release)
+**Choosing a conversation.** [X’s conversation documentation](https://help.x.com/en/using-x/x-conversations) lists participation by the original author, viewer follow relationships and subscription status among the factors in ordering replies. It publishes no guaranteed position, word count, or deadline. Goobi prioritizes people you have reasons to talk to. A short, useful answer can be complete.
+
+**For You is a different surface.** The [public pipeline](https://github.com/xai-org/x-algorithm/blob/0045f531483f4797cfba9f326aa1faec5931761d/README.md#scoring-and-ranking) scores predicted viewer actions and attention. October changes improved time-spent prediction and added reading completion to retrieval training. Separate filters limit which replies can appear outside the follower network, and multiple branches of a conversation can collapse to one. Nothing here promises that a reply under a large account reaches its followers.
+
+**Defaults and experiments.** The [current parameter file](https://github.com/xai-org/x-algorithm/blob/0045f531483f4797cfba9f326aa1faec5931761d/home-mixer/params/param.rs#L480-L515) gives the predicted reply term a default weight of 5.0. The [bidirectional follow change](https://github.com/xai-org/x-algorithm/blob/0045f531483f4797cfba9f326aa1faec5931761d/docs/BIDIRECTIONAL_BOOST_CHANGE.md) concerns original posts from accounts that follow one another. The December 5–11 parameter diff includes deduplication inputs and experiments, with no change to those reply defaults. Neither predicted actions nor follow relationships can be reconstructed by counting replies in Goobi. No platform coefficients were copied into the app.
+
+**How to decide whether this helps.** Look first at people who return on separate days after you reply, then at time spent and how many suggestions you skip or rewrite. Goobi displays the return counts in Your circle. It does not measure time spent or infer causation from the sample. Use Reach when audience discovery is the goal.
+
+## Historical notes from the May 15, 2026 release
 
 What the served pipeline actually is, as of the May 15 read of the tree. Every line carries a
 provenance tag: **[confirmed: source]** = read from the open-source tree; **[partial]** =

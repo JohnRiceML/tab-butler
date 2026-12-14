@@ -82,5 +82,82 @@ ok(m.recommendReply({ ...base, authorFollowers: 4_000, supporter: { weight: 0, l
 ok(m.threadRoom(undefined) < m.threadRoom(2), "unknown competition is neutral-ish rather than best");
 ok(m.reachableAudience(undefined, 500, 10) > 0 && m.reachableAudience(undefined, 500, 10) < 1, "unknown audience stays usable but cannot look ideal");
 
+
+{
+  const evidence = { replyDays: 3, weight: 2.6, lastAt: NOW - 60_000 };
+  const replier = m.recommendReply({ ...base, authorFollowers: 4000, supporter: evidence }, NOW);
+  const mention = m.recommendReply({ ...base, authorFollowers: 4000, supporter: { ...evidence, replyDays: 0 } }, NOW);
+  ok(replier.priority > stranger.priority && replier.priority > mention.priority, "repeat direct replies beat comparable discovery and mentions on actual Best score");
+  ok(replier.reasons.includes("Replied on 3 different days"), "observed participation explains a recommendation");
+  const paused = m.recommendReply({ ...base, authorFollowers: 4000, supporter: { ...evidence, paused: true } }, NOW);
+  ok(paused.priority === stranger.priority && paused.cautions.some(c => c.includes("paused")), "concentration neutralizes lift with an explanation");
+  const skip = m.recommendReply({ ...base, supporter: evidence, contributionEligible: false }, NOW);
+  ok(skip.priority === 0 && skip.strength === "later", "relationship does not bypass contribution eligibility");
+  ok(m.responseLikelihood({ ...base, history: { replies: 4, backs: 0 } }) === m.responseLikelihood(base), "missing replies cannot prove a person ignored you");
+}
+
+{
+  const score = (weight, replyDays) => m.recommendReply({ ...base, authorFollowers: 4000,
+    supporter: { weight, replyDays, lastAt: NOW - 60000 } }, NOW).priority;
+  ok(score(4.4, 5) > score(1.9, 2), "several recent reply dates beat a pair of visits");
+  ok(score(1.9, 2) > score(1, 2), "reaction-only dates get a smaller lift");
+}
+
+{
+  const score = (supporter, overrides = {}) => m.recommendReply({ ...base, authorFollowers: 4000, supporter, ...overrides }, NOW);
+  const participant = { replyDays: 4, weight: 3.5, lastAt: NOW - 60_000 };
+  const visitor = { ...participant, originalPosts: 3, originalDays: 3, originalWeight: 2.5, lastOriginalAt: NOW - 60_000 };
+  const later = { ...visitor, returns: { posts: 2, days: 2, weight: 1.9, lastAt: NOW - 60_000 } };
+  for (const modelFit of [.72, .88, .94, 1]) {
+    const rank = s => score(s, { modelFit }).priority;
+    ok(rank(participant) < rank(visitor) && rank(visitor) < rank(later) && rank(later) <= 1,
+      `real comments on different originals beat otherwise identical thread replies at fit ${modelFit}`);
+  }
+  ok(score(visitor).reasons[0].includes("3 of your posts across 3 days"), "explains original visits");
+  ok(score(later).reasons[0].includes("2 of your posts within a week after you replied"), "explains timing without claiming attribution");
+  for (const edit of [{originalPosts:1}, {originalDays:1}, {originalWeight:0}, {lastOriginalAt:NOW+1}]) {
+    ok(score({...visitor, ...edit}).priority === score(participant).priority, "no original lift from one thread, one day or invalid evidence");
+  }
+  for (const edit of [{posts:1}, {days:1}, {weight:0}, {lastAt:NOW+1}]) {
+    ok(score({...later, returns:{...later.returns,...edit}}).priority === score(visitor).priority, "no extra credit for thin follow-up evidence");
+  }
+  ok(score({...visitor, originalWeight:0.6}).priority < score(visitor).priority, "older original visits carry less weight");
+  const reduced = score({...later, paused:true});
+  ok(reduced.priority > stranger.priority && reduced.priority < score(later).priority, "repeat comments on originals retain a smaller lift during concentration");
+  ok(reduced.reducedOriginalLift && reduced.cautions.some(c => c.includes("reduced weight")), "the queue explains the retained evidence");
+  ok(reduced.discovery === stranger.discovery && reduced.community === stranger.community, "the residual boost belongs only to the relationship lane");
+  const concentrated = { ...visitor, paused:true };
+  for (const edit of [{originalPosts:1}, {originalDays:1}, {originalWeight:.7}, {lastOriginalAt:NOW+1}, {replyDays:0}]) {
+    ok(score({...concentrated,...edit}).priority === stranger.priority, "thin or invalid visits never lift a concentrated feed");
+  }
+  const old = {...concentrated,lastOriginalAt:NOW-10*86_400_000};
+  ok(score({...old,weight:30,replyDays:40,mutual:true,lastAt:NOW}).priority === score(old).priority, "ordinary thread traffic cannot refresh original evidence during concentration");
+  const frequent = {...concentrated,replyDays:14,weight:9,originalPosts:20,originalDays:12,originalWeight:8};
+  ok(score(frequent).priority > score(concentrated).priority, "recent regulars remain distinguishable beyond two dates");
+  ok(score({...frequent,originalPosts:60}).priority === score(frequent).priority, "multiple originals per date cannot multiply the lift");
+  ok(score(frequent,{lastAuthorReplyAt:NOW-60_000}).priority < stranger.priority, "spacing still applies to a proven visitor");
+  ok(score(frequent,{postedAt:NOW-2*86_400_000}).priority < stranger.priority, "strong visitors cannot displace a fresh fit with old posts");
+  ok(score(frequent,{contributionEligible:false}).priority === 0, "proven visitors still need a worthwhile contribution");
+  ok(score(later, { contributionEligible:false }).priority === 0, "later visits never bypass the contribution gate");
+  ok(score(later, { modelFit:.2 }).priority < .5, "low-fit posts stay low even with strong returns");
+  ok(score(later, { lastAuthorReplyAt:NOW-60_000 }).priority < stranger.priority, "regulars still get breathing room");
+}
+
+{
+  const score = (nEff, extra = {}) => m.recommendReply({ ...base, authorFollowers:4000,
+    history: { replies: 20, backs: 0, nEff }, ...extra }, NOW);
+  ok(score(undefined).priority === stranger.priority && score(2).priority === stranger.priority, "unknown effort and the first two attempts are neutral");
+  ok(score(3).priority < stranger.priority && score(6).priority < score(3).priority, "confirmed effort without recorded incoming replies gently favors other people");
+  ok(score(20).priority >= .75 * stranger.priority && score(20).cautions[0].includes("none recorded"), "the effort discount is bounded and describes observations");
+  for (const context of [
+    { isReplyToOwnPost:true },
+    { supporter: { weight:1, replyDays:1, lastAt:NOW } },
+    { connection: { completed:1, activeWeeks:1, lastAt:NOW, established:false } },
+    { lastAuthorReplyAt: NOW - 60_000 },
+  ]) {
+    ok(score(20, context).priority === score(0, context).priority, "effort never punishes observed participation or doubles a stronger recency limit");
+  }
+}
+
 console.log(fail === 0 ? `\n✓ reply recommendation: ${pass} assertions passed` : `\n✗ reply recommendation: ${fail} failed, ${pass} passed`);
 process.exit(fail === 0 ? 0 : 1);

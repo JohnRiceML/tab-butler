@@ -15,7 +15,7 @@ This is the one place you describe yourself so every draft sounds like *you* and
 5. Optionally set **Draft defaults** — a default angle and (if products exist) a default product. Also set your **X Premium tier** — an honest context flag that NEVER changes any score: external data (Buffer, 18.8M posts) shows tier is the largest reach covariate, so Goobi uses it only in coaching copy (a labeled external-study callout for free-tier users; silence when unset — unknown ≠ free).
 6. **The profile coach** (renders in the dock's insights panel): visit your OWN profile once with Goobi on and it harvests the conversion surface at $0 (pinned post id + bio length, DOM-only, guarded against half-loaded pages). `profile-check.ts` then reports measured findings — "your pinned post ranks #4 of your last 15 by views — your #1 isn't pinned", empty/thin bio — because replies earn the profile CLICK but the profile converts it into the FOLLOW, and that surface was previously untouched by the product. Silent without a harvest; never guesses.
 7. Paste a **RapidAPI key** (twitter241 provider) to enable reach-aware ranking + voice-learning; a monthly usage meter shows if a key is stored.
-8. Type your **X handle** and click **"Learn my voice."** A toast streams progress ("Reading @handle's recent replies…"); on success the **voice** textarea is filled with your real replies and scrolled into view.
+8. Save your X handle, enable the copilot and click **Learn my voice**. Check the sample size and median length in the confirmation. Open **Best bets** to see question frequency and punctuation or pause learning. Your manual voice notes stay intact.
 9. Edit the voice box if desired. Fill **SOUL.md** directly or use the starter template; voice controls style, while SOUL.md is your curated digital brain. Capture beliefs, what you want to be known for, real stories and lessons, approved phrasing, and boundaries. Keep tentative ideas labeled. Goobi revisits your core ideas through fresh applications; you remain the source of the thinking and review every draft.
 10. Set daily goals for verified Replies and Posts (`0` disables one), then click **Save changes**.
 
@@ -27,13 +27,12 @@ A plain extension **reload keeps everything** (`chrome.storage.local` persists).
 
 **Save** (`dispatch` → `case "save-x"`): reads the DOM fields and writes `X_NICHE_KEY`, `X_VOICE_KEY`, `X_SOUL_KEY`, normalized `X_DAILY_GOALS_KEY`, defaults, tier, and handle. SOUL.md is capped at 6,000 characters; goals are bounded by `daily-goals.ts`. The RapidAPI key is only overwritten when a new value is typed. Products persist separately through `saveProducts()`.
 
-**Learn my voice** (`dispatch` → `case "learn-voice"`) is the marquee pipeline:
-1. Reads the handle from the field (toasts and bails if empty); persists any just-typed RapidAPI key first so the SW sees it.
-2. `TWTTR_GET path:"user"` (via `send` → service worker) → `parseUser(twttr.ts)` flattens the user node (tolerant of legacy `legacy.*` and new `core.*`/`relationship_counts.*` shapes) to get `id`, canonical `handle`, `followers`. Stores `X_MY_HANDLE_KEY` + `X_MY_FOLLOWERS_KEY`, and reflects the canonical handle back into the input.
-3. `TWTTR_GET path:"user-replies-v2" count:"40"` → `pickVoiceSamples(rres.data, user.id, 12)` (`twttr.ts`): keeps tweets whose `authorId === userId`, prefers `isReply` ones (falls back to all own tweets if <4 replies), runs `cleanSample()` (strips leading @mentions + t.co links, collapses whitespace), and drops anything <16 chars, <3 words, or with no letters — i.e. emoji-only/one-word quips.
-4. `buildVoiceProfile(handle, samples)` (`twttr.ts`) wraps them in: *"Recent replies @handle actually wrote on X. Match this voice, rhythm, vocabulary, and length. Do not copy them verbatim."* + a bulleted list. This string is written to the voice textarea and `X_VOICE_KEY`.
+**Learn my voice** and **Best bets → Learn from my X replies** both send `LEARN_REPLY_VOICE` to the service worker.
 
-**API/model costs:** the only network calls here are to the third-party RapidAPI X-data provider (`twitter241.p.rapidapi.com`, host fixed in `CONFIG.TWTTR_HOST`), proxied through the service worker with budget guards (`budget-*` and `no-twttr-config` error codes are handled with specific toasts). **No Claude call happens in the popup's voice/profile flow** — there is no LLM here; `buildVoiceProfile` is pure string assembly. (Claude is only invoked elsewhere: Smart tab grouping, "Suggest cleanup", recall search, and on-page x.com drafting/scoring.) Persistence is entirely `chrome.storage.local`.
+1. Check the saved handle, consent, key and learning settings. Resolve the handle to an account ID with the provider.
+2. Read up to 16 pages of public replies within the RapidAPI budget. Match both author ID and handle, deduplicate and keep up to 200 eligible replies from the last 60 days. Short replies count. Exclude reposts, self replies, links and standalone mentions.
+3. With at least eight samples, save aggregate counts and median word length in `X_REPLY_VOICE_KEY`. Check the active account and settings again before saving. After the first successful import, opening the X dock can trigger a weekly refresh.
+4. For Community Spark drafts without custom instructions, send a short summary to Claude. Default to a statement even when scoring suggested a question. An explicit Ask or rewrite can request a question. Keep this summary separate from LinkedIn and shared notes.
 
 **How this feeds other flows:** `xNiche` decides what is relevant; `xVoice` controls style; `xSoulMd` supplies the user-authored point of view for explicit reply/post generation; products/defaults steer applicable drafts. SOUL.md is not used as evidence and is not sent for DM drafts. `xDailyGoals` powers the cross-workspace daily scorecard. `xMyHandle` + `xMyFollowers` size the reach sweet spot and power account-scoped data.
 
@@ -49,7 +48,6 @@ Both system prompts check experience and stance against this history, SOUL.md, a
 
 This is bounded continuity, not a complete long-term memory or a semantic proof checker. Nuanced stance contradictions still rely on the model's interpretation. Posts not yet captured are unavailable, and an empty cache means unknown experience. The zero-cost regression suite tests account isolation, chronology, context limits, original posts reaching both real drafting paths, and the GPT-6 testing/inexperience failure with mocked provider responses; it does not establish live model quality.
 
-- **Voice is MEASURED, not invented:** the profile is built only from replies the API confirms the user authored (`authorId === userId`), with a guard that drops trivial one-word/emoji samples so the drafter learns real prose. The prompt explicitly says "Do not copy them verbatim."
 - **Followers/replies are a third-party PROXY:** all X data comes from twitter241 on RapidAPI, *not* X's official API — the UI states this plainly ("Programmatic X data access is outside X's API terms, so opt in knowingly. Stays off until you add a key."). `following` is left `undefined` (not 0) when absent so reciprocity logic stays neutral rather than treating the user as a broadcaster.
 - **Copy-only keystone:** the X-tab footer states that Goobi never clicks Reply, fills X's composer, likes, submits, or posts. The user pastes drafts manually.
 - **Pace honesty guard:** the safety panel surfaces the same adaptive 8/12 pressure lines, lane/recency weighting, and reset baseline the on-page controls use. Its Reset button writes only `X_PACE_RESET_KEY`; reply history, daily progress, duplicate checks, and X limits remain unchanged.
@@ -59,16 +57,13 @@ This is bounded continuity, not a complete long-term memory or a semantic proof 
 - `src/popup/popup-x.ts` — all render + dispatch logic for the X settings (save-x, learn-voice, product rows, safety/showcase cards).
 - `src/popup/popup.html` — popup shell, theme tokens, vtab/switch/card CSS, mounts `popup.js`.
 - `src/lib/config.ts` — `CONFIG` storage-key constants (`X_NICHE_KEY`, `X_VOICE_KEY`, `X_MY_HANDLE_KEY`, `X_MY_FOLLOWERS_KEY`, `TWTTR_KEY_KEY`, `TWTTR_HOST`, etc.).
-- `src/lib/twttr.ts` — provider-shape-tolerant parsers: `parseUser`, `pickVoiceSamples`, `buildVoiceProfile`, `cleanSample` (+ timeline/own-post parsers shared with other flows).
+- `src/background/reply-voice-sync.ts` handles provider requests and account checks.
+- `src/lib/reply-voice.ts` filters replies, computes measurements and prepares style guidance.
 - `src/lib/reply-hygiene.ts` — `reputationStatus` / `RepLevel` driving the Account-safety card (read, not edited here).
 - `src/lib/prompts.ts` — `REPLY_ANGLES` populating the default-angle dropdown.
 
 ## Before you change it
 - **`twttr.ts` is the unit-tested core** (header says "Zero imports on purpose, so it can be unit-tested in isolation — see `scripts/test-twttr.mjs`"). It must stay import-free and tolerant of BOTH provider shapes (new GraphQL `core.*`/`details.*`/`counts.*` and legacy `legacy.*`). `popup.ts` itself is DOM/Chrome-API glue and is not unit-tested.
-- **The two API calls in `learn-voice` are ordered and dependent:** `path:"user"` must yield a `rest_id` before `path:"user-replies-v2"` can run (it queries by `user: user.id`). `parseUser` returning no `id` is a handled dead-end (logs the raw JSON, toasts to confirm the exact handle).
 - **RapidAPI-key field is intentionally never pre-filled** for safety; `save-x` only writes the key when a new value is typed. Don't "fix" the blank field — that's the design. `learn-voice` separately persists a just-typed key before its calls so it works without a prior Save.
 - **Handle-change resets `X_MY_FOLLOWERS_KEY` to 0** on save (stale-base guard). Changing that interacts with the dock's reach sweet-spot.
-- **`pickVoiceSamples` thresholds are deliberate** (≥16 chars, ≥3 words, has a letter, ≥4 replies before preferring replies-only). Loosening them lets emoji/one-word reactions pollute the voice profile.
 - **Host is fixed** (`CONFIG.TWTTR_HOST = twitter241.p.rapidapi.com`) because the parsers are written for that response shape — swapping providers means rewriting `twttr.ts`.
-- **Budget + config errors are string-coded** (`no-twttr-config`, `budget-*`) by the service worker and matched by prefix in `learn-voice`; keep those codes in sync if you touch the SW's `TWTTR_GET` handler.
-- **Feedback for `learn-voice` deliberately goes to toasts + the button + the voice box**, NOT `#toparea` — there's an inline comment noting `#toparea` scrolls out of view at the bottom of the X tab. Don't reroute it.

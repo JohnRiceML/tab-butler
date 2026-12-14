@@ -25,7 +25,7 @@ ok(/handle EXACTLY as written/.test(P), "post-ideas keeps the exact-handle sourc
 ok(/judge ONLY line 1/.test(P), "post-ideas keeps 'hookStrength judges ONLY line 1'");
 ok(/PROVEN ANGLE/.test(P), "post-ideas keeps the PROVEN ANGLE (own-winners) steer");
 ok(/insider specificity/.test(P) && /ANY EXPERTISE NICHE/.test(P), "post-ideas playbook is vertical-agnostic (insider specificity for any niche, not builder-only)");
-ok(/throttle/i.test(P) && /dunk/i.test(P), "post-ideas encodes the 2026 ranker tone gate (constructive amplified, combative throttled)");
+ok(/constructive/i.test(P) && /dunk/i.test(P) && !/throttles/i.test(P), "tone guidance avoids claiming a universal reach penalty");
 ok(/FINAL SWEEP/.test(P), "post-ideas keeps the final anti-slop sweep (eval-measured: banned constructions were slipping through without it)");
 ok(/BANGER SCREEN/.test(P) && /slop/i.test(P), "post-ideas keeps the banger-screen self-check anchored to X's real slop/quality gate (grounded in banger_initial_screen.py)");
 ok(/ECHOES A SOURCE/.test(P), "post-ideas keeps the source-echo kill (eval-measured: 4/5 ideas were recognizable source remixes)");
@@ -33,10 +33,10 @@ ok(/BLUNTNESS RULE/.test(P), "post-ideas keeps the bluntness voice rule (eval-me
 ok(/KILL IF MOLD/.test(P) && /negation-reframe/.test(P), "post-ideas keeps the mold-ban (audit-measured: the 'X isn't Y it's Z' reframe drove ~7/20 slop)");
 ok(/KILL IF IT LIFTS THE BEST LINE/.test(P), "post-ideas keeps the best-line anti-lift (audit: the 2 most quotable posts were source costume-lifts)");
 ok(/NO QUOTE-WRAPPING/.test(P), "post-ideas bans emphasis quote-wrapping");
-ok(/SEMANTIC DISCOVERY/.test(P) && /never make the ranker guess/.test(P), "post-ideas encodes the 2026 semantic-discovery rule (name the subject in the audience's real words so the interest-embedding ranker can place it; no keyword-stuffing)");
-ok(/not-interested/.test(P) && /net-negative/.test(P), "post-ideas tone gate accounts for predicted negative signals (not-interested/mute/block/report subtract; strong in-niche opinion GOOD, out-of-niche ragebait net-negative)");
+ok(/SEMANTIC DISCOVERY/.test(P) && /subject clear to a new reader/.test(P), "post ideas name their subject in the audience's words");
+ok(/not-interested, mute, block and report/.test(P), "negative signals are described as predictions");
 ok(/send this to/.test(P), "post-ideas banger screen aims each post at a send/share/profile-click (the highest-value reaction beats a drive-by like)");
-ok(/NOT dwelling as its own distinct scored signal/.test(P) && /costs twice/.test(P), "post-ideas hook rule encodes the not_dwelled term WITHOUT asserting its unpublished weight sign (adversary fix F4)");
+ok(/time spent and reading completion/.test(P) && !/costs twice/.test(P), "attention guidance avoids an unsupported skip multiplier");
 ok(/Quote-and-extend/.test(P) && /never a restate or a pile-on/.test(P), "post-ideas playbook carries the quote-and-extend shape (quote/quoted_click are scored heads; quote_hydrator shipped May 2026)");
 ok(/lead with the surprising word/.test(P), "semantic-discovery arbitrates against hook-craft (surprising word wins the front of line 1; subject appears somewhere in line 1)");
 ok(/SEND\/SHARE = /.test(P) && /ONE question per post/.test(P), "the send/share trigger lives in LEVER MAP and the banger screen keeps its single-question contract (adversary fix F3)");
@@ -46,22 +46,26 @@ ok(/only THIS user could write/.test(m.POST_IDEAS_REGEN_SYSTEM) && /DIFFERENT po
 
 // ---- X_DRAFT_SYSTEM: reply-draft invariants ----
 const D = m.X_DRAFT_SYSTEM;
-ok(/3 to 12 words/.test(D) && /40 to 90 characters/.test(D) && /under 120 characters by default/.test(D), "all X replies default to one super short thought");
-ok(/No quotation marks or apostrophes/.test(D) && /straight and curly/.test(D) && /Prefer zero commas/.test(D), "X punctuation defaults exclude quotes and apostrophes and minimize commas");
-ok(/Rephrase contractions and possessives naturally/.test(D), "punctuation preference rewrites language instead of damaging words");
-ok(/Only an explicit current user request for a longer rewrite/.test(D), "voice examples cannot silently override the short default");
-ok(/em dash or en dash/.test(D), "reply draft keeps the no-dash rule");
-ok(/generic praise/.test(D), "reply draft keeps the no-empty-praise rule");
-ok(/deboosts aggressive replies/.test(D), "reply draft keeps the civility / anti-aggression tone rule");
-ok(/PROFILE CLICK/.test(D), "reply draft encodes the profile-click lever (the funnel step that makes follows)");
-ok(/conversation ranker/.test(D), "reply draft names the specific claim it engages so the 2026 conversation-ranker can place it (kept to one sentence — drafter is at measured ceiling, and this is scoped to semantic placement, NOT the reverted value-paragraph push)");
-ok(/surrounding READERS/.test(D) && /Premium or a blue check/.test(D) && /reach or impressions/.test(D), "high-reach drafts add self-contained reader value without exposing the growth tactic");
-ok(/emphasis quotes/.test(D), "reply draft bans emphasis quote-wrapping (the value paragraph's 'engage the specific claim' push was REVERTED — measured −0.2 voiceMatch for no grade/value gain, drafter was already at ceiling)");
+ok(/1 to 4 words/.test(D) && /3 to 12 words/.test(D) && /No minimum/.test(D) && /under 120 characters by default/.test(D), "one short thought with no minimum length");
+ok(/Fragments, contractions and skipping the final period/.test(D) && /no voice set, lean casual and lowercase/.test(D), "low-polish defaults do not force complete sentences or punctuation");
+ok(/Match the user's casing and rhythm/.test(D) && /No forced slang, deliberate typos/.test(D), "real voice takes priority over performed informality");
+ok(/confirmed reply edits as voice cues only/.test(D) && /explicit voice take precedence/.test(D), "learned preferences never establish facts or override explicit voice");
+ok(/explicit current user request for a longer rewrite/.test(D) && /Never pad/.test(D), "longer drafts remain possible without padding to match historical samples");
+ok(/em dash or en dash/.test(D) && /emphasis quotes/.test(D), "reply draft keeps the dash and quote-wrapping bans");
+ok(/generic praise/.test(D) && /hostility or dunking/.test(D) && /profile bait/.test(D), "no empty praise, hostile replies or profile bait");
+ok(/surrounding readers/.test(D) && /Premium or a blue check/.test(D) && /reach or impressions/.test(D), "high-reach drafts avoid exposing the growth tactic");
+ok(/next turn of a chat/.test(D) && /Answer a direct question first/.test(D) && /never bluff/.test(D), "inbound comments get honest direct answers");
+ok(/Never tack a question/.test(D) && /specific and unanswered/.test(D), "questions must be real and unresolved");
+ok(/dozen other posts/.test(D) && /outer post using one detail/.test(D), "draft should only fit this conversation");
+ok(/give just that choice/.test(D) && /specific way to compare the options/.test(D) && /the answer alone adds value/.test(m.REPLY_ANGLES.find(a => a.id === "value").directive), "simple questions stay short even with a value steer");
+ok(/Cut generic lead-ins/.test(D) && /drop the second clause/.test(D) && /end the question with a question mark/.test(D), "cut filler and unnecessary explanations while keeping question punctuation");
 const communityStyle = m.REPLY_STYLES?.find((style) => style.id === "community-spark");
-ok(communityStyle && /Think deeply, then write lightly/.test(communityStyle.directive), "Community Spark separates deep post understanding from lightweight delivery");
-ok(communityStyle && /40 to 90 characters/.test(communityStyle.directive) && /one sentence or fragment/.test(communityStyle.directive), "Community Spark has a concrete short-reply contract");
-ok(communityStyle && /non obvious implication/.test(communityStyle.directive) && /knowledgeable peer/.test(communityStyle.directive), "Community Spark looks for a precise insight and a worthwhile community opening");
+ok(communityStyle && /one sentence or fragment/.test(communityStyle.directive) && /without fishing for a response/.test(communityStyle.directive), "Community Spark leaves room for a genuine response without forcing one");
 ok(communityStyle && /Never flatter, summarize, lecture/.test(communityStyle.directive) && /invent the user's experience/.test(communityStyle.directive), "Community Spark cannot turn compression into praise, summary, or fabricated authority");
+ok(!/40 to 90 characters|no quotation marks or apostrophes/i.test(D + communityStyle.directive), "neither X delivery path forces padding or bans contractions");
+ok(/Start with a statement/.test(communityStyle.directive) && /Follow the user's actual rhythm and casing/.test(communityStyle.directive), "Spark defaults to a short statement and preserves measured casing");
+ok(/Reserve ask and narrow_question for rare cases/.test(m.X_SCORE_SYSTEM), "scoring avoids biasing every automatic angle toward follow-ups");
+ok(/Don't claim a shared experience/.test(m.REPLY_ANGLES.find(a => a.id === "connect").directive), "Connect doesn't push invented solidarity");
 
 // ---- X_SCORE_SYSTEM: observed relationship context ----
 const XS = m.X_SCORE_SYSTEM;

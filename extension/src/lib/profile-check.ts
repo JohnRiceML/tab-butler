@@ -15,6 +15,7 @@ export interface OwnPostStat { id: string; text?: string; views?: number; likes?
 export interface ProfileState {
   /** Account that was actually inspected; prevents profile advice leaking across X accounts. */
   ownerHandle?: string;
+  visiblePosts?: Record<string, number>; // own Posts tab, status ID to publication time
   pinnedId?: string;
   pinKnown?: boolean /* a MISSING pin label is only trustworthy on an English UI — false → stay silent on pin claims */;
   bioLen?: number;

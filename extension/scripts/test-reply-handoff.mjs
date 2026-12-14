@@ -13,6 +13,7 @@ const m = await import("data:text/javascript;base64," + Buffer.from(built.output
 let pass = 0, fail = 0;
 const ok = (condition, label) => { if (condition) pass++; else { fail++; console.error("  FAIL:", label); } };
 
+const features = { words: 6, casing: 1, stop: 1, lead: false };
 const valid = {
   postId: "1228393702244134912",
   author: "@XDevelopers",
@@ -29,6 +30,9 @@ ok(m.replyPostUrl({ ...valid, author: "not/a/handle" }) === "https://x.com/i/sta
 ok(m.replyPostUrl({ ...valid, postId: "abc" }) === "https://x.com/home", "rejects a non-numeric post ID");
 ok(m.replyPostUrl({ ...valid, author: "@XDevelopers" }) === "https://x.com/XDevelopers/status/1228393702244134912", "normalizes a leading @ from the author");
 
+const guide = { text:"shorter", target:valid, ownerHandle:"me", before:features };
+ok(m.sanitizeReplyTypingHandoff(guide)?.before?.words === 6, "typed handoff carries draft statistics");
+ok(!m.sanitizeReplyTypingHandoff({...guide,before:{...features,extra:"edited words"}})?.before, "handoff never transfers arbitrary edit history");
 // Exercise production navigation and confirmation without touching a native composer.
 const copilot = readFileSync(join(here, "../src/content/x-copilot.ts"), "utf8");
 const parsed = ts.createSourceFile("x.ts", copilot, ts.ScriptTarget.Latest, true);
@@ -57,14 +61,19 @@ for (const opened of [true, false]) {
   ok(f.records.length === 0, "opening a challenge never counts a reply");
 }
 {
-  const f = fixture(); f.pending.composedText = "My personal edited reply";
+  const f = fixture(); f.pending.before = features; f.pending.composedText = "My personal edited reply";
   f.api.markPendingManualReplyPosted(); f.api.markPendingManualReplyPosted();
   ok(f.records.length === 1 && f.records[0][0] === "My personal edited reply", "explicit confirmation records actual composer text once");
+  ok(f.records[0][6] === features, "confirmed composer text pairs with generated features");
   ok(f.requests[0].type === "CLEAR_REPLY_TYPING_SESSION", "posted confirmation clears the guide transfer");
 }
 {
   const f = fixture(); f.api.cancelPendingManualReply();
   ok(f.context.pendingManualReply === undefined && !f.records.length, "cancel releases the guide without recording a reply");
+}
+{
+  const f = fixture(); f.context.replyLog.ownerHandle = "other"; f.api.markPendingManualReplyPosted();
+  ok(!f.records.length && !f.context.pendingManualReply, "settings switch during typing cannot credit another ledger");
 }
 {
   const f = fixture(); f.context.getSelf = () => "other"; f.api.markPendingManualReplyPosted();

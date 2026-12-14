@@ -109,18 +109,27 @@ export function isDuplicateReply(norm: string, recent: string[]): boolean {
   return recent.some((r) => r === norm || jaccard(norm, r) >= 0.7);
 }
 
-/** Empty-praise / low-effort reply gate. X down-weights "great post! 🔥" filler and the big
- *  account never notices you — so a reply must add something only you would say. Returns null
- *  when it's fine, or a reason to surface (the caller nudges; it never hard-blocks the insert).
- *  Tuned to fire only on the unambiguous cases — false positives on a sharp short reply annoy. */
-export function replyQualityWarning(text: string): string | null {
-  const t = (text || "").trim();
-  if (!t) return null;
-  const words = t.replace(/https?:\/\/\S+/g, "").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
-  if (words.length === 0) return "An emoji-only reply adds nothing — X buries it and the author won't notice you.";
-  if (words.length < 4) return "Too short to add value. Say something only you would — a point, a question, or a quick example.";
-  const PRAISE = /^(great|love( this| it)?|nice|awesome|amazing|so (good|true)|facts|exactly|well said|good (post|point|stuff|thread|take)|fire|based|agreed?|100|preach|gold|incredible|legend|king|queen|w )\b/i;
-  if (words.length <= 6 && PRAISE.test(t)) return "Reads as empty praise. Add a specific point, question, or example so the reply earns a look (and a reply back).";
+// Match the whole reply. “love this” is generic, “love this rollback button” is specific.
+const EMPTY_REACTION = new Set([
+  "great", "love", "love this", "love it", "nice", "awesome", "amazing", "so good", "so true",
+  "facts", "exactly", "well said", "fire", "based", "agree", "agreed", "100", "preach", "gold",
+  "incredible", "legend", "king", "queen", "w", "this", "same", "same question", "wondering the same thing", "spot on", "nailed it",
+  "couldn t agree more", "can t agree more", "thanks for sharing", "this is so true",
+]);
+const EMPTY_PRAISE = /^(?:good|great|nice|awesome|amazing|incredible|excellent|fantastic) (?:post|point|stuff|thread|take|insight|breakdown|advice)$/;
+const GENERIC_QUESTION = /^(?:thoughts|what do you think|can you elaborate|tell me more|what s next|any tips|how so)$/;
+
+/** Advisory only. A short answer or a two-word question can be the whole point. */
+export function replyQualityWarning(text: string, postText?: string): string | null {
+  if (!text?.trim()) return null;
+  const reply = normalizeReply(text);
+  if (!reply) return "Add a few words about the part that caught your eye.";
+  const reaction = reply.replace(/^(?:i )?(?:really |absolutely |totally )?/, "").replace(/ (?:here|man|bro)$/, "");
+  if (EMPTY_REACTION.has(reaction) || EMPTY_PRAISE.test(reaction)) return "What caught your eye? Name the detail you liked.";
+  if (GENERIC_QUESTION.test(reply)) return "Ask about the specific detail you're curious about.";
+  if (postText && reply.split(" ").length >= 3 && reply === normalizeReply(postText)) {
+    return "This repeats the post. Add your own reaction or a question.";
+  }
   return null;
 }
 
@@ -131,6 +140,6 @@ export function pickReplyNudge(opts: { duplicate: boolean; repliesThisHour: numb
   const pressure = opts.pacePressure ?? opts.repliesThisHour;
   if (pressure >= REPLY_PACE_EASEOFF) return `${opts.repliesThisHour} replies recorded this hour · ${pressure.toFixed(1)} pace pressure. Goobi's adaptive guard is reached, so take a real break or reset the local meter if it no longer reflects your session.`;
   if (pressure >= REPLY_PACE_CAUTION && pressure < REPLY_PACE_CAUTION + 1) return `${opts.repliesThisHour} replies recorded this hour · ${pressure.toFixed(1)} pace pressure. X publishes no guaranteed safe pace; slow down and favor warm conversations.`;
-  if (opts.repeatAuthor) return `You already replied to @${opts.repeatAuthor} recently. Spreading across new accounts grows faster and avoids the reply-spam pattern.`;
+  if (opts.repeatAuthor) return `You already replied to @${opts.repeatAuthor} recently. Keep going if there's a real conversation to pick up.`;
   return null;
 }
