@@ -1,5 +1,6 @@
 import { CONFIG } from "../lib/config";
-import { shouldShowXOnboarding } from "../lib/x-onboarding";
+import { initialPage, setupKeys, type PanelPage } from "../lib/x-onboarding";
+import { renderFree, bindFree } from "./free";
 import { renderXOnboarding, handleXOnboardingAction } from "./x-onboarding";
 import { mountGoobi, type GoobiHandle } from "../lib/goobi";
 import { IS_EXT, esc, ICON, normalizeUrl, toast } from "./popup-shared";
@@ -36,11 +37,11 @@ function renderPlayground(d: ViewData): string {
 function render(d: ViewData): string {
   if (playground) return renderPlayground(d);
   const { setupReady, liSetupReady } = xReadiness(d);
-  const readyPlatforms = [d.xEnabled && setupReady ? "X" : "", d.liEnabled && liSetupReady ? "LinkedIn" : ""].filter(Boolean);
+  const readyPlatforms = [d.xEnabled && !d.xPaused && setupReady ? "X" : "", d.liEnabled && liSetupReady ? "LinkedIn" : ""].filter(Boolean);
   return `
   <header class="row-flex between">
-    <div class="row-flex gap10"><button class="sq" id="goobi-face" data-action="open-playground" aria-label="Open Goobi's playground" title="Open Goobi's playground">${ICON.layout}</button><div class="wordmark"><div class="brand">Goobi</div><div class="tagline">Find the conversation. Draft the contribution. You post.</div></div></div>
-    <span class="pill"><span class="dot" style="background:${readyPlatforms.length ? "var(--green)" : "var(--t3)"}"></span>${readyPlatforms.length ? `Ready for ${readyPlatforms.join(" + ")}` : "Finish setup"}</span>
+    <div class="row-flex gap10"><button class="sq" id="goobi-face" data-action="open-playground" aria-label="Open Goobi's playground" title="Open Goobi's playground">${ICON.layout}</button><div class="wordmark"><div class="brand">Goobi</div><div class="tagline">Copilot settings</div></div></div>
+    <span class="pill"><span class="dot" style="background:${readyPlatforms.length ? "var(--green)" : "var(--t3)"}"></span>${readyPlatforms.length ? `Ready for ${readyPlatforms.join(" + ")}` : d.xEnabled && d.xPaused ? "X paused" : setupReady ? "Copilot off" : "Finish setup"}</span>
   </header>
 
   ${renderXTab(d)}`;
@@ -48,20 +49,64 @@ function render(d: ViewData): string {
 
 const app = document.getElementById("app") as HTMLDivElement;
 
-let onboardingDismissed = false;
+let page: PanelPage | undefined;
 let onboardingActionPending = false;
+let panelGoobi: GoobiHandle | undefined;
+let refreshRevision = 0;
 
-async function refresh() {
-  if (IS_EXT && !onboardingDismissed && !playground) {
-    const store = await chrome.storage.local.get(null);
-    if (shouldShowXOnboarding(store)) {
-      app.innerHTML = renderXOnboarding(store);
-      const face = document.getElementById("onboarding-goobi");
-      if (face) mountGoobi(face).setMood("idle");
-      return;
-    }
+async function openDailyFive() {
+  const tabs = await chrome.tabs.query({ url: "https://x.com/home*", currentWindow: true });
+  for (const tab of tabs) {
+    if (!tab.id || !tab.url || new URL(tab.url).pathname !== "/home") continue;
+    try {
+      const response = await chrome.tabs.sendMessage(tab.id, { type: "OPEN_DAILY_FIVE" });
+      if (response?.ok) {
+        await chrome.tabs.update(tab.id, { active: true });
+        return;
+      }
+    } catch { /* stale tabs can predate the extension or its most recent update */ }
   }
-  const d = await getData();
+  await chrome.tabs.create({ url: "https://x.com/home#goobi-daily-five" });
+}
+
+async function showPage(next: PanelPage) {
+  page = next;
+  await refresh();
+  window.scrollTo(0, 0);
+  const heading = app.querySelector<HTMLElement>("h1");
+  if (heading) { heading.tabIndex = -1; heading.focus(); }
+}
+
+async function refresh(ambient = false) {
+  const revision = ++refreshRevision;
+  const store = IS_EXT ? await chrome.storage.local.get(setupKeys) : {};
+  if (revision !== refreshRevision) return;
+  page ??= IS_EXT ? initialPage(store) : "settings";
+  const d = page === "settings" || playground ? await getData() : undefined;
+  if (revision !== refreshRevision) return;
+  // A dock update must never wipe a pasted key, a free-mode post, or a half-written focus.
+  if (ambient && (page !== "settings" || playground || app.querySelector("details[open] :is(textarea,input,select):focus, [data-edited]"))) return;
+  const openSections = [...app.querySelectorAll<HTMLDetailsElement>("details[open][id]")].map(node => node.id);
+  panelGoobi?.destroy();
+  pgGoobi?.destroy();
+  panelGoobi = undefined;
+  pgGoobi = null;
+  if (page === "local") {
+    const configured = initialPage(store) === "settings";
+    const active = (store[CONFIG.X_COPILOT_KEY] !== false && store[CONFIG.X_DATA_CONSENT_KEY] === "v1"
+      && store[CONFIG.ANTHROPIC_KEY_KEY] && store[CONFIG.X_PAUSED_KEY] !== true) || store[CONFIG.LI_COPILOT_KEY] === true;
+    app.innerHTML = renderFree(configured);
+    if (active) app.querySelector("#free-home .fr-hero")?.insertAdjacentHTML("beforebegin",
+      '<div class="local-settings">Your enabled copilots can still use paid APIs on their sites. <button class="act" data-action="x-onboarding-exit">Back to settings</button></div>');
+    bindFree(app, () => { void showPage(configured ? "settings" : "setup"); });
+    return;
+  }
+  if (!d) {
+    app.innerHTML = renderXOnboarding(store);
+    const face = document.getElementById("onboarding-goobi");
+    if (face) { panelGoobi = mountGoobi(face); panelGoobi.setMood("idle"); }
+    return;
+  }
   app.innerHTML = render(d);
   if (playground) {
     pgTotal = d.replyStats.today;
@@ -69,32 +114,35 @@ async function refresh() {
     if (stage) { pgGoobi = mountGoobi(stage, { cell: 4, playful: true }); pgGoobi.setMood("idle"); }
     return;
   }
+  for (const id of openSections) {
+    const node = document.getElementById(id);
+    if (node instanceof HTMLDetailsElement) node.open = true;
+  }
   hydrateProductIcons();
   const face = document.getElementById("goobi-face");
-  if (face) mountGoobi(face).setMood(d.safety.level === "easeoff" ? "worn" : "idle"); // header Goobi mirrors your pace
+  if (face) { panelGoobi = mountGoobi(face); panelGoobi.setMood(d.safety.level === "easeoff" ? "worn" : "idle"); }
 }
 
 async function dispatch(el: HTMLElement) {
   const onboardingAction = el.dataset.action || "";
+  if (onboardingAction === "local-mode") {
+    if (!onboardingActionPending) await showPage("local");
+    return;
+  }
   if (onboardingAction.startsWith("x-onboarding-")) {
     if (onboardingActionPending) return;
     if (onboardingAction === "x-onboarding-exit") {
-      onboardingDismissed = true;
-      await refresh();
+      await showPage("settings");
       return;
     }
     onboardingActionPending = true;
     try {
       const result = await handleXOnboardingAction(onboardingAction, document);
       if (!result.handled || result.error) return;
-      onboardingDismissed = false;
-      await refresh();
+      await showPage(result.completed ? "settings" : "setup");
       if (result.launchX) {
-        await chrome.tabs.create({ url: "https://x.com/home" });
-        toast("Goobi is ready. Browse X and open the Goobi dock to draft your first reply.");
-      } else {
-        const heading = app.querySelector<HTMLElement>("h1");
-        if (heading) { heading.tabIndex = -1; heading.focus(); }
+        await openDailyFive();
+        toast("Daily Five opens in the Goobi dock on X.");
       }
     } catch {
       const error = document.getElementById("x-onboarding-error");
@@ -112,6 +160,12 @@ async function dispatch(el: HTMLElement) {
         await chrome.storage.local.set({ [CONFIG.X_COPILOT_KEY]: false, [CONFIG.LI_COPILOT_KEY]: false });
         await refresh();
         toast("Key removed — both copilots are now off.");
+        break;
+      }
+      case "resume-x":
+      case "open-daily-five": {
+        if (action === "resume-x") await chrome.storage.local.set({ [CONFIG.X_PAUSED_KEY]: false });
+        await openDailyFive();
         break;
       }
       case "open-url": {
@@ -196,6 +250,9 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 app.addEventListener("click", onClick);
+app.addEventListener("input", e => {
+  if (page === "settings" && e.target instanceof HTMLElement && e.target.id !== "xon" && e.target.id !== "lion") e.target.dataset.edited = "true";
+});
 app.addEventListener("change", onChange);
 app.addEventListener("keydown", onKeydown);
 
@@ -204,9 +261,10 @@ app.addEventListener("keydown", onKeydown);
 if (IS_EXT) {
   let replyRefreshTimer: number | undefined;
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local" || (!changes[CONFIG.X_REPLY_LOG_KEY] && !changes[CONFIG.LI_COMMENT_LOG_KEY] && !changes[CONFIG.X_PACE_RESET_KEY])) return;
+    if (area !== "local" || (!changes[CONFIG.X_REPLY_LOG_KEY] && !changes[CONFIG.LI_COMMENT_LOG_KEY] && !changes[CONFIG.X_PACE_RESET_KEY] && !changes[CONFIG.X_PAUSED_KEY] && !Object.keys(changes).some(key => key.startsWith("xDailyFive:")))) return;
+    if (onboardingActionPending || page !== "settings" || playground) return;
     if (replyRefreshTimer) clearTimeout(replyRefreshTimer);
-    replyRefreshTimer = window.setTimeout(() => { replyRefreshTimer = undefined; void refresh(); }, 60);
+    replyRefreshTimer = window.setTimeout(() => { replyRefreshTimer = undefined; if (!onboardingActionPending && page === "settings" && !playground) void refresh(true); }, 60);
   });
 }
 

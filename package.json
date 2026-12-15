@@ -1,12 +1,13 @@
 {
   "name": "goobi-workspace",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Goobi draft-only X reply and LinkedIn comment copilots with a pixel pet",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
+    "package:chrome": "npm run verify && node extension/scripts/package-chrome.mjs",
     "setup": "npm --prefix extension ci",
     "build": "npm --prefix extension run build",
     "dev": "npm --prefix extension run dev",

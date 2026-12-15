@@ -1,6 +1,6 @@
 {
   "name": "tab-butler-extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Goobi — MV3 draft-only X reply and LinkedIn comment copilots with a pet mascot and opt-in Claude layer.",
   "type": "module",

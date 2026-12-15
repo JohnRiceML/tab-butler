@@ -1,26 +1,19 @@
-# External release checklist
+# GitHub handoff checklist
 
-## Controlled private-use build (not public-distribution clearance)
+The GitHub download is an unpacked Chrome beta. Keep release preparation separate from publishing a tag, GitHub Release or store listing.
 
-- A fresh clone can run `npm run setup` followed by `npm run verify`; the gate covers
-  TypeScript, every zero-cost regression suite, the production build, and MV3 artifact validation.
-- Shipping extension uses only direct, user-keyed Anthropic, TypeSafe (Jev), and RapidAPI hosts; dead localhost and placeholder-proxy permissions are removed.
-- X content processing is off until the user accepts the in-product data disclosure. The disclosure names automatic public-post scoring, on-demand drafting context, RapidAPI queries, and local storage.
-- LinkedIn processing has its own opt-in disclosure and separate comment ledger. Its focused v1 has no API enrichment, private-message access, reactions, connection/follow actions, or composer automation.
-- Claude output remains draft-only. Reply handoffs are copy-only: Goobi never clicks Reply, fills the composer, likes, submits replies, posts, or sends DMs.
-- The explicit user-clicked **+ Follow** action still scripts X's menu and clicks Follow. Keep that DOM helper to controlled private use. User initiation and pacing reduce surprise but do not make non-API browser scripting ready for public distribution.
-- Pure test suites, TypeScript, and production build are required before every shared build.
+## Check every download
 
-## Required before a Chrome Web Store listing
+1. In a clean checkout, run `npm run setup` and `npm run verify`. The check includes typechecking, the zero-key test suites, an MV3 build and permission checks.
+2. With zip and unzip installed, run `npm run package:chrome`. Review the version in the manifest, packages and changelog. Inspect `downloads/goobi-chrome.zip` and its SHA-256 file. The archive must contain only the allowlisted production files with the manifest at the root. Never package a working directory or watch build.
+3. Run `node extension/scripts/package-chrome.mjs --check` after a clean build to compare every file and the checksum. Check staged files and scan both the outgoing commits and extracted ZIP for secrets. Exclude personal data and account screenshots.
+4. To check the actual ZIP, set `CHROME_FOR_TESTING` to your Chrome for Testing executable and run `node extension/scripts/smoke-chrome.mjs`. The script creates an offline temporary profile. Verify the welcome tab, Try a sample, a batch of fictional links, one pick per author, stars across reload, skip, undo, completion and missing-key validation. Quit the temporary browser to dispose of its profile.
+5. Check the upgrade path with a previously configured install. Refresh existing X and LinkedIn tabs. Confirm saved settings survive, disabled integrations stay off, and Daily Five opens from the toolbar. Use only authorized test accounts for provider testing. Confirm the actual account, billing and disclosure state before enabling any paid provider. See [the maintainer test plan](../HANDOFF.md).
+6. Check the README download URL from an unauthenticated client after pushing. Compare the downloaded SHA-256 to the local archive. Verify CI for the pushed commit.
 
-- **Resolve X platform-policy risk.** Composer activation/prefill and scripted Like have been removed. A public build must still remove/replace non-API browser scripting and scraping—including ambient DOM harvesting and scripted Follow—and use an approved official interface unless X grants written authorization. Unofficial X-data access likewise needs documented X authorization; a third-party provider subscription alone is not proof of it.
-- **Resolve LinkedIn platform-policy risk.** The private prototype reads visible feed DOM and adds an overlay. Draft-only behavior reduces automation risk, but does not itself provide public-distribution authorization. Obtain authorization or replace the DOM integration with an approved interface before a public listing.
-- **Confirm one store purpose.** The tab manager has been removed, so the package is now one product: a draft-only X reply and LinkedIn comment copilot with Goobi the pet. Before listing, confirm the store description and single-purpose statement describe exactly that, and review whether X and LinkedIn together still read as one purpose under current policy.
-- **Host the privacy notice.** Replace the contact placeholder in `PRIVACY.md`, publish it on a stable HTTPS page, and add that URL in the Developer Dashboard.
-- **Complete listing disclosures.** The listing and Privacy practices tab must match the in-product disclosure: website/public-post content, user-generated voice context, authentication/API keys, local activity records, and the Anthropic/TypeSafe/RapidAPI transfers.
-- **Permission audit.** The manifest requests only `tabs` (onboarding tab, typing handoff, reusing an open X tab), `alarms` (idea-reminder badge), `storage`, `favicon` and `sidePanel`; `npm run check:dist` fails if that list changes. Re-justify each one in the Privacy practices tab, and confirm `tabs` is still needed or narrow it before submission.
-- **Stable support identity.** Add a publisher name, support email/site, versioned privacy contact, and support instructions.
-- **Clean-profile smoke test.** Install into a fresh Chrome profile and verify each disclosure separately, then key → focus → LinkedIn comment thesis → platform reload → scan → draft → copy-only/manual-post flow. On LinkedIn, verify person/post/contribution explanations, limited-author-context fallback, repeat-author spacing, author portrait/initial fallbacks, Copy & review → immediate Commented label + queue removal, exact undo, and legacy in-review dismissal. Confirm LinkedIn and X activity never cross ledgers, plus removal of keys and uninstall data behavior.
-- **Provider review.** Confirm both that the chosen X-data provider plan permits the intended distribution and that its access is authorized by X; make provider naming/cost expectations clear to beta users.
+## Boundaries
 
-This checklist is an engineering readiness aid, not legal advice.
+- Free mode accepts user-supplied links and notes. New users can try it without a provider or social account. Previously enabled integrations keep their own settings.
+- The optional social integrations read rendered website content. They can send post text to external providers after opt-in. They must never click a social action, fill a composer or submit a post. Review [X’s automation rules](https://help.x.com/en/rules-and-policies/x-automation) and [LinkedIn’s extension restrictions](https://www.linkedin.com/help/linkedin/answer/a1341387/prohibited-software-and-extensions). A RapidAPI subscription alone does not establish platform authorization.
+- Browser permissions cover tabs for tab reuse and typing handoff, local storage, the side panel, reminder alarms and product favicons. The allowed API hosts are Anthropic, TypeSafe and twitter241 on RapidAPI. Check [the privacy notice](../PRIVACY.md) whenever scopes change.
+- Before a store submission, resolve platform and provider permissions, replace unsupported integrations with approved interfaces or omit them, review minimum permissions and single purpose, supply the publisher and support details, and match the listing and dashboard disclosures to a stable hosted privacy notice. This checklist conveys no store or platform approval.

@@ -264,7 +264,7 @@ console.log("✓ comment broker: both platforms validate inputs and consent, iso
     return {ok:true,data:{items:[]}};
   });
   f.state.twttrKey="fake-candidate-secret-value";
-  const search=query=>f.request({type:"TWTTR_GET",path:"search-v3",intent:true,query:{type:"Latest",query}}, {id:"goobi",url:"https://x.com/home"});
+  const search=query=>f.request({type:"TWTTR_GET",path:"search-v3",intent:true,query:{type:"Latest",query}}, senders.x);
   assert.equal((await search("from:john OR something")).ok,false);
   assert.equal((await search("from:John")).ok,true);
   assert.deepEqual(paths,["search-v3","search-v3","user","user-tweets"]);
@@ -332,4 +332,45 @@ console.log("✓ comment broker: both platforms validate inputs and consent, iso
   assert.equal((await late.request(req,settings)).ok,false);
   assert.equal(late.state.xReplyVoiceV1,undefined);
   console.log("✓ Verified authored style refresh, explicit Ask, owner isolation, pause and unchanged manual notes");
+}
+
+// Discovery and idea generation are subject to the same X permission and pause
+// choices as drafting. Only the two settings pages may run manual X-data checks.
+{
+  const calls = [];
+  const f = fixture(async (_host, _key, path) => { calls.push(path); return { ok: true }; });
+  f.state.twttrKey = "fake-candidate-secret-value";
+  const data = { type: "TWTTR_GET", path: "user", query: { username: "builder" }, intent: true };
+  const ideas = { type: "POST_IDEAS", posts: [] };
+  const rewrite = { type: "POST_IDEA_REWRITE", text: "Draft", steer: "shorter" };
+  for (const msg of [data, ideas, rewrite]) {
+    assert.equal((await f.request(msg, senders.linkedin)).error, "unsupported-x-sender");
+    for (const [key, value] of [["xDataConsentV1", undefined], ["xCopilotEnabled", false], ["xPaused", true]]) {
+      const old = f.state[key];
+      f.change({ [key]: value });
+      assert.equal((await f.request(msg, senders.x)).error, "x-disabled");
+      f.change({ [key]: old });
+    }
+  }
+  assert.deepEqual(calls, []);
+  for (const page of ["popup.html", "community.html"]) {
+    const sender = { id: "goobi", url: "chrome-extension://goobi/" + page };
+    assert.equal((await f.request(data, sender)).ok, true);
+    assert.equal((await f.request({ ...data, intent: false }, sender)).error, "unsupported-x-sender");
+    assert.equal((await f.request(ideas, sender)).error, "unsupported-x-sender");
+  }
+  assert.equal((await f.request(ideas, senders.x)).error, undefined);
+  assert.equal((await f.request(rewrite, senders.x)).error, undefined);
+  assert.deepEqual(calls, ["user", "user"]);
+  let count = 0;
+  const late = fixture(async () => {
+    count++;
+    late.change({ xPaused: true });
+    return { ok: false, error: "endpoint-disabled" };
+  });
+  late.state.twttrKey = f.state.twttrKey;
+  const search = { ...data, path: "search-v3", query: { type: "Latest", query: "from:builder" } };
+  assert.equal((await late.request(search, senders.x)).error, "x-disabled");
+  assert.equal(count, 1, "no fallback after pause");
+  console.log("✓ X enrichment and ideas: sender, manual settings access, pause, consent and fallback checks");
 }

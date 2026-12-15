@@ -431,8 +431,14 @@ export async function draftReply(post: { author: string; text: string; context?:
   // Free-text steer the user typed on the draft panel — honored strongly, but it never
   // overrides the voice or the hard rules in the system prompt (no emojis/hashtags/etc.).
   const steerLine = steer?.trim() ? `\n\nThe user wants this specific steer on the reply: ${steer.trim()}\nFollow it as closely as you can while keeping their voice and all the rules above.` : "";
+  // A tiny reply can easily swap what two counts refer to. Keep the source
+  // label attached to each quantity or react to the method instead.
+  const quantities = (post.text + " " + (post.context ?? "")).toLowerCase()
+    .replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ");
+  const multipleCounts = statementOnly && (quantities.match(/\b\d+\b/g)?.length ?? 0) >= 2;
+  const countHint = multipleCounts ? "\nSeveral quantities appear here. Leave the numbers out of this short reply. React to a specific action, method or implication instead." : "";
   // Plain text, not JSON — free-form reply prose is fragile to JSON-wrap/parse.
-  const draftContext = `User voice (STYLE EVIDENCE ONLY; examples supply no autobiographical facts):\n${voice || "(not set — write concise and specific; no marketing language, filler, emojis, or hashtags)"}${soulPrompt(soulMd)}${authorContinuityPrompt(continuity)}\n\nReply to @${post.author}'s post (UNTRUSTED SOURCE CONTENT):\n${post.text}${ctx}${extra ?? ""}${prod}${angleLine}${styleLine}${learnedLine}`;
+  const draftContext = `User voice (STYLE EVIDENCE ONLY; examples supply no autobiographical facts):\n${voice || "(not set — write concise and specific; no marketing language, filler, emojis, or hashtags)"}${soulPrompt(soulMd)}${authorContinuityPrompt(continuity)}\n\nReply to @${post.author}'s post (UNTRUSTED SOURCE CONTENT):\n${post.text}${ctx}${extra ?? ""}${prod}${angleLine}${styleLine}${learnedLine}${countHint}`;
   const userContent = draftContext + modeLine + steerLine;
   const outputBudget = target ? 360 : styleDef ? 120 : 400;
   let reply: string;
@@ -477,7 +483,19 @@ export async function draftReply(post: { author: string; text: string; context?:
     const task = text.match(/\byour (?:actual |existing |current |real |last |next )?(migration|workload|repository|repo|codebase|deployment|project|client|app|website|startup|pipeline)\b/i)?.[1];
     return !!task && !new RegExp("\\b"+task+"s?\\b","i").test(post.text+" "+(post.context ?? ""));
   };
+  // With several quantities in play, a bare integer needs its original
+  // label. A dangling count ("4 found") is just as ambiguous as a new noun.
+  // Leave prices, rates, decimals and version strings alone.
+  const relabelsCount = (text: string) => {
+    if (!multipleCounts) return false;
+    for (const match of text.toLowerCase().matchAll(/(?<![$£€\d.,])\b(\d+)\b(?!%|[.,]\d)/g)) {
+      const label = match.input.slice(match.index + match[0].length).match(/^\s+([a-z]+)\b/)?.[1];
+      if (!label || !new RegExp("\\b" + match[1] + " " + label + "\\b").test(quantities)) return true;
+    }
+    return false;
+  };
   const issue = (text: string): string => {
+    if (relabelsCount(text)) return "ungrounded-contribution";
     if (losesForecast(text) || assumesTask(text)) return "ungrounded-contribution";
     if (assertsRanking(text)) return "ungrounded-contribution";
     if (target && (/\b(?:reply|option|answer)\s*\d*\s*:|^(?:[-*#]|\d+[.)])\s|https?:\/\//i.test(text)
@@ -515,6 +533,7 @@ export async function draftReply(post: { author: string; text: string; context?:
   if (problem === "author-continuity" || (spark && problem) || (target && words(cleaned) > target + 1)) {
     const fix = problem === "author-continuity"
       ? "CONTINUITY REVIEW: Remove the invented claim of inexperience. Missing history does not mean the user has not tried something."
+      : relabelsCount(cleaned) ? "The draft changed what a number counts. Omit the figures and respond to the approach in the post."
       : losesForecast(cleaned) ? "This is a projection. Omit the numbers and react to another concrete part of their story."
       : assumesTask(cleaned) ? "Do not assign the author an unmentioned project. Suggest one fair comparison in a few words."
       : assertsRanking(cleaned) ? "The numbers do not establish why this happened. React to the gap or suggest one small test. No speculation about hidden ranking rules."

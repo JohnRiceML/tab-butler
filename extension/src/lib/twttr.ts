@@ -241,21 +241,27 @@ function collectEntries(json: any): any[] {
   return out;
 }
 
+/** Ad labels can sit on the enclosing entry and disappear after flattening. */
+function promoted(node: any): boolean {
+  return !!(node?.promotedMetadata || node?.promoted_metadata || node?.promotedContent || node?.promoted_content ||
+    /^promoted[-_]/i.test(node?.entryId ?? node?.entry_id ?? ""));
+}
+
 /** The tweet result(s) carried by one entry: the top-level item plus any
  *  conversation-module items. Handles new (content.content) and legacy
  *  (content.itemContent) item nesting, and module items[] of either form. */
-function entryTweetResults(entry: any): any[] {
+function entryTweetResults(entry: any, skipPromoted: boolean): any[] {
   const out: any[] = [];
   const content = entry?.content;
-  if (!content) return out;
+  if (!content || (skipPromoted && (promoted(entry) || promoted(content)))) return out;
   const item = content.content ?? content.itemContent;
   const r = item?.tweet_results?.result;
-  if (r) out.push(r);
+  if (r && !(skipPromoted && (promoted(item) || promoted(r)))) out.push(r);
   if (Array.isArray(content.items)) {
     for (const it of content.items) {
       const ic = it?.item?.content ?? it?.item?.itemContent;
       const rr = ic?.tweet_results?.result;
-      if (rr) out.push(rr);
+      if (rr && !(skipPromoted && (promoted(it) || promoted(it?.item) || promoted(ic) || promoted(rr)))) out.push(rr);
     }
   }
   return out;
@@ -263,11 +269,11 @@ function entryTweetResults(entry: any): any[] {
 
 /** All tweets in a timeline response (search results, user replies, etc.),
  *  deduped by id, in document order. */
-export function parseTimelineTweets(json: any): TwttrTweet[] {
+export function parseTimelineTweets(json: any, { skipPromoted = false } = {}): TwttrTweet[] {
   const seen = new Set<string>();
   const out: TwttrTweet[] = [];
   for (const entry of collectEntries(json)) {
-    for (const r of entryTweetResults(entry)) {
+    for (const r of entryTweetResults(entry, skipPromoted)) {
       const t = flattenTweet(r);
       if (t && !seen.has(t.id)) {
         seen.add(t.id);

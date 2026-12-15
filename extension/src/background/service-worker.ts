@@ -206,10 +206,25 @@ async function fetchFavicons(hosts: string[]): Promise<Record<string, string>> {
  *  search). The host is fixed (CONFIG.TWTTR_HOST); only the BYO key lives in
  *  storage (popup settings) and is never bundled. Routed through the governor
  *  (local safety meter + adaptive shared queue + provider headers + degradation + coalescing). */
-async function twttrFetch(path: string, query?: Record<string, string>, intent = false): Promise<GovResult> {
+async function twttrFetch(sender: chrome.runtime.MessageSender, path: string, query?: Record<string, string>, intent = false): Promise<GovResult> {
+  const manual = intent && sender.id === chrome.runtime.id && ["popup.html", "community.html"].some(page =>
+    sender.url?.split(/[?#]/)[0] === chrome.runtime.getURL(page));
+  if (!manual && !supportedXSender(sender)) return { ok: false, error: "unsupported-x-sender" };
   if (!allowedTwttrPath(path)) return { ok: false, error: "endpoint-not-allowed" };
-  const store = await chrome.storage.local.get(CONFIG.TWTTR_KEY_KEY);
+  // Re-check permission before each fallback. A lookup may still be finishing
+  // when the user pauses X, revokes consent, or replaces the provider key.
+  const readGate = async () => chrome.storage.local.get([
+    CONFIG.X_DATA_CONSENT_KEY, CONFIG.X_COPILOT_KEY, CONFIG.X_PAUSED_KEY, CONFIG.TWTTR_KEY_KEY,
+  ]);
+  const permitted = (state: Record<string, unknown>) => state[CONFIG.X_DATA_CONSENT_KEY] === "v1"
+    && state[CONFIG.X_COPILOT_KEY] !== false && state[CONFIG.X_PAUSED_KEY] !== true;
+  const store = await readGate();
+  if (!permitted(store)) return { ok: false, error: "x-disabled" };
   const raw = store[CONFIG.TWTTR_KEY_KEY];
+  const current = async () => {
+    const gate = await readGate();
+    return permitted(gate) && gate[CONFIG.TWTTR_KEY_KEY] === raw;
+  };
   const key = rapidKey(raw);
   if (!key) return { ok: false, error: raw ? "invalid-twttr-key" : "no-twttr-config" };
   const result = await governedFetch(CONFIG.TWTTR_HOST, key, path, query, intent);
@@ -218,10 +233,12 @@ async function twttrFetch(path: string, query?: Record<string, string>, intent =
   const author = path === "search-v3" && query?.type === "Latest" && typeof query.query === "string"
     ? /^from:([a-z0-9_]{1,15})$/i.exec(query.query)?.[1]?.toLowerCase() : undefined;
   if (result.error !== "endpoint-disabled" || !author) return result;
+  if (!await current()) return { ok: false, error: "x-disabled" };
   const lookup = await governedFetch(CONFIG.TWTTR_HOST,key,"user",{username:author},intent);
   if (!lookup.ok) return lookup;
   const user = parseUser(lookup.data);
   if (!user || user.handle.toLowerCase() !== author || !/^\d+$/.test(user.id)) return result;
+  if (!await current()) return { ok: false, error: "x-disabled" };
   const posts = await governedFetch(CONFIG.TWTTR_HOST,key,"user-tweets",{user:user.id,count:"40"},intent);
   return {...posts,network:!!(result.network || lookup.network || posts.network),
     networkAttempts:(result.networkAttempts ?? 0)+(lookup.networkAttempts ?? 0)+(posts.networkAttempts ?? 0)};
@@ -749,14 +766,14 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         catch { sendResponse({ok:false,error:"provider"}); }
         break;
       case "TWTTR_GET":
-        sendResponse(await twttrFetch(msg.path, msg.query, msg.intent));
+        sendResponse(await twttrFetch(sender, msg.path, msg.query, msg.intent));
         break;
       case "GET_TWTTR_METER":
         sendResponse(await readMeter());
         break;
       case "POST_IDEAS":
         try {
-          const profile = await chrome.storage.local.get([CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_POSTING_MODEL_KEY]);
+          const profile = await xBrokerProfile(sender);
           const voice = (profile[CONFIG.X_VOICE_KEY] as string) || "";
           const soul = (profile[CONFIG.X_SOUL_KEY] as string) || "";
           const niche = (profile[CONFIG.X_NICHE_KEY] as string) || "";
@@ -771,7 +788,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         break;
       case "POST_IDEA_REWRITE":
         try {
-          const profile = await chrome.storage.local.get([CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY]);
+          const profile = await xBrokerProfile(sender);
           const voice = (profile[CONFIG.X_VOICE_KEY] as string) || "";
           const soul = (profile[CONFIG.X_SOUL_KEY] as string) || "";
           sendResponse({ text: await generatePostIdeaRewrite(msg.text, msg.steer, voice, msg.source, msg.pattern, soul) });

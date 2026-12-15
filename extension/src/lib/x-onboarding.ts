@@ -14,6 +14,7 @@ export interface XOnboardingInput {
   typesafeKey?: string;
   xConsent?: boolean;
   jevConsent?: boolean;
+  handle?: string;
   focus?: string;
   voice?: string;
 }
@@ -54,6 +55,22 @@ export function isXOnboardingConfigured(store: OnboardingStore): boolean {
 export function shouldShowXOnboarding(store: OnboardingStore): boolean {
   const progress = onboardingProgress(store);
   return Boolean(progress && !progress.completed) || !isXOnboardingConfigured(store);
+}
+
+// Only the local navigation and provider settings are needed for routing.
+// Avoid loading the full post and reply history before the user starts setup.
+export const setupKeys = [
+  CONFIG.X_ONBOARDING_KEY, CONFIG.ANTHROPIC_KEY_KEY, CONFIG.TYPESAFE_KEY_KEY,
+  CONFIG.ANALYSIS_PROVIDER_KEY, CONFIG.JEV_ANALYSIS_CONSENT_KEY,
+  CONFIG.X_COPILOT_KEY, CONFIG.X_PAUSED_KEY, CONFIG.X_DATA_CONSENT_KEY,
+  CONFIG.LI_COPILOT_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_VOICE_KEY,
+];
+
+export type PanelPage = "local" | "setup" | "settings";
+export function initialPage(store: OnboardingStore): PanelPage {
+  const progress = onboardingProgress(store);
+  if (!shouldShowXOnboarding(store) || (!progress && store[CONFIG.LI_COPILOT_KEY] === true)) return "settings";
+  return progress && !progress.completed && progress.stage !== "welcome" ? "setup" : "local";
 }
 
 export function onboardingStage(store: OnboardingStore): OnboardingStage {
@@ -104,11 +121,15 @@ export function transitionXOnboarding(store: OnboardingStore, action: string, in
   if (action === "x-onboarding-focus") {
     if (stage !== "focus" || !onboardingProvidersReady(store)) return { error: "Finish connecting your providers first." };
     const focus = text(input.focus);
+    const handle = text(input.handle).replace(/^@/, "");
+    if (handle && !/^[a-z0-9_]{1,15}$/i.test(handle)) return { error: "Use your X handle, like @alex, or leave it blank. Don’t paste a profile link." };
     if (!focus) return { error: "Add at least one topic or kind of conversation you want to join." };
     if (focus.length > 2000) return { error: "Keep your focus under 2,000 characters." };
     if ((input.voice ?? "").length > 6000) return { error: "Keep your voice notes under 6,000 characters." };
     return { patch: {
       [CONFIG.X_NICHE_KEY]: focus,
+      ...(input.handle !== undefined && text(store[CONFIG.X_MY_HANDLE_KEY]).toLowerCase() !== handle.toLowerCase()
+        ? { [CONFIG.X_MY_HANDLE_KEY]: handle, [CONFIG.X_MY_FOLLOWERS_KEY]: 0 } : {}),
       ...(input.voice !== undefined ? { [CONFIG.X_VOICE_KEY]: input.voice.trim() } : {}),
       [CONFIG.X_ONBOARDING_KEY]: progress("finish"),
     } };

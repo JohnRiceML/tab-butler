@@ -27,3 +27,6 @@ jobs:
 
       - name: Verify extension
         run: npm run verify
+
+      - name: Compare the public ZIP and checksum with this build
+        run: node extension/scripts/package-chrome.mjs --check

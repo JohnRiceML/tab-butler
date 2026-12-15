@@ -202,6 +202,17 @@ for (const [steer, reply] of [["We cut approval time by 30%. Could you make this
   assert.match(unknownChoice.requests[0].messages[0].content,/Name what to measure/);
   const comparison=fixture(["REPLY: compare your actual migration\nREPLY: time the same task"]);
   assert.equal(await run(comparison.api,shortPrefs,"value",undefined,{author:"peer",text:"Is it worth choosing one over the other?"}),"time the same task");
+  const research={author:"peer",text:"An agent checked 15 claims. 1 broke. It found at least 4 examples."};
+  const mixed=fixture(["REPLY: 4 holes found here\nREPLY: keep the skeptical agent"]);
+  assert.equal(await run(mixed.api,shortPrefs,"connect",undefined,research),"keep the skeptical agent");
+  assert.equal(mixed.requests.length,1);
+  const corrected=fixture(["4 holes found is rough","keep the skeptical agent"]);
+  assert.equal(await run(corrected.api,shortPrefs,"connect",undefined,research),"keep the skeptical agent");
+  assert.equal(corrected.requests.length,2);
+  const ambiguous=fixture(["REPLY: 4 found is rough\nREPLY: keep the skeptical agent"]);
+  assert.equal(await run(ambiguous.api,shortPrefs,"connect",undefined,research),"keep the skeptical agent");
+  const accurate=fixture(["4 examples settle it"]);
+  assert.equal(await run(accurate.api,shortPrefs,"connect",undefined,research),"4 examples settle it");
   const projection=fixture(["REPLY: two years to 80k\nREPLY: contracts over video calls"]);
   assert.equal(await run(projection.api,shortPrefs,"connect",undefined,{author:"peer",text:"Our remote team is on track for $80K this year."}),"contracts over video calls");
   const qualified=fixture(["almost at 80k already"]);

@@ -1899,7 +1899,7 @@ function renderReadyBody(container: HTMLElement): void {
 }
 
 function renderDock(): void {
-  if (invalidated || !enabled || !isSupportedLinkedInUrl(location.href)) {
+  if (invalidated || !enabled || !consented || !isSupportedLinkedInUrl(location.href)) {
     liGoobiHandle?.destroy();
     liGoobiHandle = null;
     dockHost?.remove();
@@ -2361,7 +2361,7 @@ async function reconcileGate(): Promise<void> {
   focusReady = Boolean(typeof store[CONFIG.X_NICHE_KEY] === "string" && (store[CONFIG.X_NICHE_KEY] as string).trim()) || linkedInStrategyConfigured(store[CONFIG.LI_STRATEGY_KEY]);
   paused = store[CONFIG.LI_PAUSED_KEY] === true;
   relationshipRules = normalizeLinkedInStrategy(store[CONFIG.LI_STRATEGY_KEY]).relationship;
-  if (!enabled) {
+  if (!enabled || !consented) {
     deactivateScanning(true);
     if (urlPoll !== undefined) window.clearInterval(urlPoll);
     urlPoll = undefined;

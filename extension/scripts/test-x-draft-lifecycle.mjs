@@ -33,6 +33,7 @@ function fixture() {
   const context = {
     module: { exports: {} }, CONFIG, assessXContribution, inboundOwner: "me", targetSources: new Map(), draftSource: () => ({}),
     enabled: true, paused: false, invalidated: false, scoreGeneration: 0, draftRequestSeq: 0,
+    dockHost: null, dockRoot: null, dailyFive: { reset() {}, sync() {} },
     xDataConsent: true, hasAnthropicKey: true, requestedOn: true,
     contextOK: () => true, account: "me", getSelf: () => context.account,
     pendingManualReply: null, lastDraft: null, draftOppId: null, draftOppAuthor: "", xProducts: [], goobiDrafting: false,

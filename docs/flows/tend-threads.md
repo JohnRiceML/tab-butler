@@ -1,10 +1,10 @@
 # Showed up
 
-The dock opens here when a recent conversation needs attention. The launcher counts distinct people. The tab counts open posts. Start with up to three different people, read their posts, and choose the ones where you have something specific to say. The shortlist is a time-saving suggestion. You can stop after one.
+Choose **Showed up** next to **Daily Five** in the dock to review recent conversations. The launcher counts distinct people. The tab counts open posts. Start with up to three different people, read their posts, and choose the ones where you have something specific to say. The shortlist is a time-saving suggestion. You can stop after one.
 
-- **Draft reply** drafts from a visible post. If the post is off the page, Goobi opens it in the same tab so you can read the full context first.
-- **Reply back** opens the exact post in a new tab. You write and send the reply yourself.
-- **✓** clears that post on this device without claiming you posted. The relationship record stays intact.
+- **Draft reply** appears when the full post is on the current page. It opens an editable draft in Goobi.
+- **Read on X** or **Open post** opens the exact thread in a new tab so you can check its context and reply there. Your queue stays open. Select the avatar to visit that person’s profile.
+- **Done** clears that post on this device without claiming you posted. The relationship record stays intact.
 
 ## How posts get here
 
@@ -16,7 +16,7 @@ With a saved handle and RapidAPI key, the daily learning pass can also request u
 
 The three-day window uses a six-hour freshness half-life. Direct replies have a higher base weight than mentions. For a direct reply, each additional observed reply day adds 10%, capped at 30%. Account size has no effect here. The [concentration check](reciprocity.md) pauses the return-visit lift. These are local choices. See [X ranking evidence](../INTEL.md) for the separate platform mechanics.
 
-Goobi shows up to 20 rows, at most two per handle. The first group gives each person one place. Exact reciprocal solicitations and obvious keyword promotions are excluded. Simple reactions remain visible below open conversations without adding urgency. A later confirmed reply to the same handle within 48 hours puts an item under “likely tended”. It may have been on another post, so the item stays available.
+Goobi shows up to 20 rows, at most two per handle. The first group gives each person one place. Exact reciprocal solicitations and obvious keyword promotions are excluded. Simple reactions remain visible below open conversations without adding urgency. A later confirmed reply to the same handle within 48 hours puts an item under “Possibly answered”. It may have been on another post, so the item stays available.
 
 An exact parent ID from your recent RapidAPI reply history or an explicit **Mark as posted** on that status clears only that post for the matching account. Drafting, typing or copying never clears it. If the post had no scored feed card, Goobi records the observed source, age, available audience data and direct-reply lane without inventing a fit score.
 

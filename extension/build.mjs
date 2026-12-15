@@ -32,6 +32,8 @@ const iifeOpts = {
 
 function copyStatic(includeLocalSeed = false) {
   cpSync("manifest.json", "dist/manifest.json");
+  cpSync("src/icons", "dist/icons", { recursive: true });
+  cpSync("../LICENSE", "dist/LICENSE");
   cpSync("src/popup/popup.html", "dist/popup.html");
   cpSync("src/popup/community.html", "dist/community.html");
   // Optional, GITIGNORED local settings seed (keys/voice/products) — the SW restores empty settings

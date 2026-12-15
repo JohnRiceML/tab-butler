@@ -1,3 +1,4 @@
+import { dailyFiveKey, readDailyFive, type DailyFiveState } from "../lib/daily-five";
 import { rapidKey } from "../lib/twttr-connection";
 import { CONFIG } from "../lib/config";
 import { replyPaceStatus, type RepLevel, type ReplyPaceLane } from "../lib/reply-hygiene";
@@ -18,6 +19,7 @@ export interface ViewData {
   hasKey: boolean;
   xConsent: boolean;
   xEnabled: boolean;
+  xPaused: boolean;
   liConsent: boolean;
   liEnabled: boolean;
   liActivity: { pending: number; today: number; total: number; recent: { author: string; at: number }[] };
@@ -31,7 +33,8 @@ export interface ViewData {
   products: ProductItem[];
   xDefaultAngle: string;
   xDefaultProduct: string;
-  twttrKey: string;
+  hasTwttrKey: boolean;
+  dailyFive?: DailyFiveState;
   xMyHandle: string;
   xPremium: string;
   twttrMeter: {
@@ -107,6 +110,7 @@ export const MOCK: ViewData = {
   hasKey: false,
   xConsent: false,
   xEnabled: false,
+  xPaused: false,
   liConsent: false,
   liEnabled: false,
   liActivity: { pending: 0, today: 0, total: 0, recent: [] },
@@ -120,7 +124,7 @@ export const MOCK: ViewData = {
   products: [],
   xDefaultAngle: "",
   xDefaultProduct: "",
-  twttrKey: "",
+  hasTwttrKey: false,
   xMyHandle: "",
   xPremium: "",
   twttrMeter: { requests: 1240, bytes: 142 * 1024 * 1024, providerRequestLimit: 10_000, providerRequestsRemaining: 8_760, providerObservedAt: Date.now() },
@@ -141,11 +145,14 @@ export async function getData(): Promise<ViewData> {
   if (!IS_EXT) return MOCK;
   const now = Date.now();
 
-  const store = await chrome.storage.local.get([CONFIG.ANTHROPIC_KEY_KEY, CONFIG.X_COPILOT_KEY, CONFIG.X_DATA_CONSENT_KEY, CONFIG.LI_COPILOT_KEY, CONFIG.LI_DATA_CONSENT_KEY, CONFIG.LI_COMMENT_LOG_KEY, CONFIG.LI_VOICE_KEY, CONFIG.LI_STRATEGY_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_DAILY_GOALS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_DEFAULT_ANGLE_KEY, CONFIG.X_DEFAULT_PRODUCT_KEY, CONFIG.TWTTR_KEY_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_PREMIUM_KEY, CONFIG.X_REPLY_LOG_KEY, CONFIG.X_PACE_RESET_KEY, CONFIG.X_LEARN_STATS_KEY, CONFIG.X_LEARN_LOOP_KEY, CONFIG.X_SUPPORTERS_KEY, CONFIG.X_PROFILE_KEY, CONFIG.X_MY_POSTS_KEY, CONFIG.X_AUTHOR_REACH_KEY, CONFIG.X_HEAVY_HITTERS_KEY, CONFIG.X_POSTING_MODEL_KEY]);
+  const store = await chrome.storage.local.get([CONFIG.ANTHROPIC_KEY_KEY, CONFIG.X_PAUSED_KEY, CONFIG.X_COPILOT_KEY, CONFIG.X_DATA_CONSENT_KEY, CONFIG.LI_COPILOT_KEY, CONFIG.LI_DATA_CONSENT_KEY, CONFIG.LI_COMMENT_LOG_KEY, CONFIG.LI_VOICE_KEY, CONFIG.LI_STRATEGY_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_DAILY_GOALS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_DEFAULT_ANGLE_KEY, CONFIG.X_DEFAULT_PRODUCT_KEY, CONFIG.TWTTR_KEY_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_PREMIUM_KEY, CONFIG.X_REPLY_LOG_KEY, CONFIG.X_PACE_RESET_KEY, CONFIG.X_LEARN_STATS_KEY, CONFIG.X_LEARN_LOOP_KEY, CONFIG.X_SUPPORTERS_KEY, CONFIG.X_PROFILE_KEY, CONFIG.X_MY_POSTS_KEY, CONFIG.X_AUTHOR_REACH_KEY, CONFIG.X_HEAVY_HITTERS_KEY, CONFIG.X_POSTING_MODEL_KEY]);
   const jevStore = await chrome.storage.local.get([CONFIG.ANALYSIS_PROVIDER_KEY, CONFIG.JEV_ANALYSIS_CONSENT_KEY, CONFIG.TYPESAFE_KEY_KEY, CONFIG.JEV_REVIEW_MODE_KEY, CONFIG.JEV_REVIEW_CONSENT_KEY, CONFIG.JEV_REVIEW_LOG_KEY]);
   const productsArr = (store[CONFIG.X_PRODUCTS_KEY] as ProductItem[]) || [];
   const rawLog = store[CONFIG.X_REPLY_LOG_KEY] as { ownerHandle?: string; daily?: Record<string, number>; total?: number; times?: number[]; sent?: { at: number; author?: string; snippet?: string; score?: number; lane?: ReplyPaceLane; outcome?: { likes?: number; replies?: number; authorReplied?: boolean; frozen?: boolean } }[] } | undefined;
   const configuredReplyOwner = String(store[CONFIG.X_MY_HANDLE_KEY] || "").trim().replace(/^@+/, "").toLowerCase();
+  const dailyKey = dailyFiveKey(configuredReplyOwner);
+  const dailyFive = configuredReplyOwner && store[CONFIG.X_PAUSED_KEY] !== true && store[CONFIG.X_COPILOT_KEY] !== false && store[CONFIG.X_DATA_CONSENT_KEY] === "v1"
+    ? readDailyFive((await chrome.storage.local.get(dailyKey))[dailyKey], configuredReplyOwner, now) : undefined;
   const storedReplyOwner = String(rawLog?.ownerHandle || "").trim().replace(/^@+/, "").toLowerCase();
   const log = !storedReplyOwner || storedReplyOwner === configuredReplyOwner ? rawLog : undefined;
   const dailySum = log?.daily ? Object.values(log.daily).reduce((a, b) => a + (b || 0), 0) : 0;
@@ -166,6 +173,7 @@ export async function getData(): Promise<ViewData> {
   return {
     hasKey: Boolean(store[CONFIG.ANTHROPIC_KEY_KEY]),
     xConsent: store[CONFIG.X_DATA_CONSENT_KEY] === "v1",
+    xPaused: store[CONFIG.X_PAUSED_KEY] === true,
     xEnabled: store[CONFIG.X_DATA_CONSENT_KEY] === "v1" && Boolean(store[CONFIG.ANTHROPIC_KEY_KEY]) && store[CONFIG.X_COPILOT_KEY] !== false,
     liConsent: store[CONFIG.LI_DATA_CONSENT_KEY] === LI_CONSENT_VERSION,
     liEnabled: store[CONFIG.LI_DATA_CONSENT_KEY] === LI_CONSENT_VERSION && Boolean(store[CONFIG.ANTHROPIC_KEY_KEY]) && (Boolean(String(store[CONFIG.X_NICHE_KEY] || "").trim()) || linkedInStrategyConfigured(store[CONFIG.LI_STRATEGY_KEY])) && store[CONFIG.LI_COPILOT_KEY] === true,
@@ -182,7 +190,8 @@ export async function getData(): Promise<ViewData> {
     products: productsArr.length ? productsArr : (store[CONFIG.X_PRODUCT_KEY] ? [{ name: "", blurb: store[CONFIG.X_PRODUCT_KEY] as string }] : []),
     xDefaultAngle: (store[CONFIG.X_DEFAULT_ANGLE_KEY] as string) || "",
     xDefaultProduct: (store[CONFIG.X_DEFAULT_PRODUCT_KEY] as string) || "",
-    twttrKey: rapidKey(store[CONFIG.TWTTR_KEY_KEY]),
+    hasTwttrKey: Boolean(rapidKey(store[CONFIG.TWTTR_KEY_KEY])),
+    dailyFive,
     xMyHandle: (store[CONFIG.X_MY_HANDLE_KEY] as string) || "",
     xPremium: (store[CONFIG.X_PREMIUM_KEY] as string) || "",
     twttrMeter,

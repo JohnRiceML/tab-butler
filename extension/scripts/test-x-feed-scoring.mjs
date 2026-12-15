@@ -20,13 +20,14 @@ const supporters = await import("data:text/javascript;base64," + Buffer.from(sup
 const learnBuild = await esbuild.build({ entryPoints: [join(here, "../src/lib/learn-stats.ts")], bundle: true, format: "esm", write: false });
 const learnStats = await import("data:text/javascript;base64," + Buffer.from(learnBuild.outputFiles[0].text).toString("base64"));
 const parsed = ts.createSourceFile("x-copilot.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set(["visibleOriginalIds", "observeOwnPosts", "historyCheckError", "observeVisibleParent", "inboundEvidence", "refreshInboundScopes", "hydrateReplyLog", "isReplyToOwnPost", "syncInboundOwner", "addInbound", "captureInbound", "scanNotifications", "selectThreadsDone", "hydrateThreadsDone", "hydrateInbound", "completedThreadIds", "normalizeWatchHandle", "backfillInbound", "readFeedPost", "feedInputKey", "feedPostMatches", "scan", "scheduleFlush", "flush", "resetFeedScores", "rescan", "addManual", "postOverlayLabel", "shortStrength", "friendlyErr"]);
-const variableNames = new Set(["lastHistoryCheck", "freshReplyLog", "pendingReplyLog", "pendingLegacyInbound", "inboundStore", "inboundOwner", "inboundKeys", "inbound", "inboundRevision", "threadsDone", "allDone", "legacyInboundOwner", "BATCH", "MAX_SCORE_CALLS", "scoreCalls", "enabled", "paused", "selfHandle", "noKeyNotified", "scanCapNotified", "xProducts", "seen", "opps", "queue", "inFlight", "scoreGeneration", "flushBusy", "scoreRetryAt", "scanErrorNotified", "scoreFailures", "manualScanUntil", "flushTimer", "dockOpen"]);
+const functionNames = new Set(["privateXRoute", "visibleOriginalIds", "observeOwnPosts", "historyCheckError", "observeVisibleParent", "inboundEvidence", "refreshInboundScopes", "hydrateReplyLog", "isReplyToOwnPost", "syncInboundOwner", "addInbound", "captureInbound", "scanNotifications", "selectThreadsDone", "hydrateThreadsDone", "hydrateInbound", "completedThreadIds", "normalizeWatchHandle", "backfillInbound", "readFeedPost", "feedInputKey", "feedPostMatches", "scan", "scheduleFlush", "flush", "resetFeedScores", "rescan", "addManual", "postOverlayLabel", "shortStrength", "friendlyErr"]);
+const variableNames = new Set(["lastHistoryCheck", "freshReplyLog", "pendingReplyLog", "pendingLegacyInbound", "inboundStore", "inboundOwner", "inboundKeys", "inbound", "inboundRevision", "threadsDone", "allDone", "legacyInboundOwner", "BATCH", "MAX_SCORE_CALLS", "scoreCalls", "enabled", "paused", "selfHandle", "noKeyNotified", "scanCapNotified", "xProducts", "seen", "opps", "queue", "inFlight", "scoreGeneration", "flushBusy", "scoreRetryAt", "scanErrorNotified", "scoreFailures", "manualScanUntil", "flushTimer", "dockOpen", "dockView"]);
 const selected = parsed.statements.filter((node) => ts.isFunctionDeclaration(node)
   ? functionNames.has(node.name?.text)
   : ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => variableNames.has(declaration.name.getText(parsed))));
 assert.equal(selected.length, functionNames.size + variableNames.size, "all tested production declarations must be present");
 const harness = esbuild.transformSync(selected.map((node) => node.getText(parsed)).join("\n") + `
+enabled = true; // fixture starts after the production boot consent check
 module.exports = { scan, flush, hydrateReplyLog, ledger: () => replyLog, completedThreadIds, hydrateInbound, hydrateThreadsDone, backfillInbound,
   captured: () => inbound,  addManual, rescan, resetFeedScores, seen, opps, queue, inFlight, scoreFailures, readFeedPost, feedInputKey, postOverlayLabel,
   setProducts: (products) => { xProducts = products; }, get busy() { return flushBusy; } };
@@ -48,7 +49,7 @@ function fixture() {
     getSelf: () => account, currentReplyPace: () => ({ level: "steady" }),
     engagement: (row) => row.stats || {}, snapStats: (row) => row.stats || {},
     avatarUrl: () => undefined, displayName: () => undefined, isVerified: () => false,
-    contextOK: () => true, teardown: () => {}, refreshGoobi: () => {}, touchGoobi: () => {}, renderDock: () => {},
+    dockInputFocused: () => false, contextOK: () => true, teardown: () => {}, refreshGoobi: () => {}, touchGoobi: () => {}, renderDock: () => {},
     foldRelationshipMemory: () => {}, schedulePersistInbound: () => {}, postedAtMs: (row) => row.at, authorReach: new Map(),
     clearPostOverlay: (row) => { row.overlay = undefined; },
     badge: (row) => { row.overlay = "surfaced"; paints.push(row.id); },
@@ -401,4 +402,15 @@ console.log("✓ X feed scoring: batch/manual consistency, late content, retries
   f.scan(); assert(!f.captured()[0].replyToId);
   focus.at--; f.scan(); assert.equal(f.captured()[0].replyScope,"original");
   assert(!f.captured()[0].legacy);
+}
+
+for (const path of ["/messages", "/messages/123", "/i/chat", "/chat/777", "/settings/account", "/compose/post", "/drafts"]) {
+  const f = fixture();
+  f.location.pathname = path;
+  f.row("101", "A post-shaped row on a private page");
+  f.scan();
+  await f.start();
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.queue.length, 0);
+  assert.equal(f.captured().length, 0);
 }

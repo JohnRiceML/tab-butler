@@ -16,12 +16,9 @@ npm run verify
 ```
 
 Then load `extension/dist/` as an unpacked extension from `chrome://extensions`.
-Fresh installs open Guided X setup. Choose the recommended Jev + Claude setup,
-add user-owned TypeSafe and Anthropic keys, accept the separate disclosures, and
-save a focus. Review the first-reply walkthrough, then enable Goobi and open X.
-The side panel resumes unfinished setup; Conversations can reopen the guide.
-Jev analysis also applies to LinkedIn if separately enabled; Claude-only analysis
-remains supported. Optional Jev comment review has a separate consent control.
+New installs start in Free mode. Try the sample, then test real link parsing with fictional handles. **Set up AI** starts optional provider setup. Claude only uses one key. Jev analysis requires its own TypeSafe key and consent, and also applies to LinkedIn if separately enabled.
+
+Read the [journey review](docs/UX-REVIEW.md) and [ZIP release checklist](docs/RELEASE-CHECKLIST.md). Build the download via `npm run package:chrome` with zip and unzip installed. The checksum and archive belong together under `downloads/`.
 
 No secrets are required to compile or run the zero-cost tests. Never commit
 `extension/goobi.local.json`; it is an optional local settings seed and is ignored.
@@ -58,8 +55,8 @@ pull request (`.github/workflows/verify.yml`).
 - `docs/flows/README.md`: index of end-to-end feature flows.
 - `docs/flows/reply-spots.md`: the primary scan → score → draft → insert loop.
 - `docs/flows/account-safety.md`: pace, duplicate, and same-author protections.
-- `docs/RELEASE-CHECKLIST.md`: private-beta and public-store gates.
-- `PRIVACY.md`: current private-beta data notice.
+- `docs/RELEASE-CHECKLIST.md`: GitHub beta and public-store gates.
+- `PRIVACY.md`: current GitHub beta data notice.
 
 Primary implementation entry points:
 
@@ -81,8 +78,7 @@ extension commit, and result in the handoff/release notes.
    Jev + Claude and Claude-only paths. Existing configured profiles bypass setup.
 2. Confirm the first-run gates block both platforms before their separate consent/key setup.
 3. Accept each disclosure under test, save an Anthropic key and focus, then refresh X/LinkedIn.
-4. Confirm feed scanning produces explainable reply spots. Verify Replies and Comments
-   are the main dock views, Scan this page works without RapidAPI, and More tools
+4. Confirm feed scanning produces explainable reply spots. Verify Daily Five opens first, Replies and Showed up remain accessible, Scan page works without RapidAPI, and More tools
    still reaches search, post ideas, and target accounts. Verify each
    secondary view can return to Replies. Expand today's pace details for goals.
 5. Confirm a visible `Replying to @you` post is labeled **Comment on your post**.
@@ -115,10 +111,10 @@ Refresh or reopen every X and LinkedIn tab before diagnosing behavior from a new
 
 ## Data and secrets
 
-- Anthropic and RapidAPI keys live in `chrome.storage.local` and call providers directly.
-- Public X post text is sent to Claude for enabled ambient scoring; richer drafting context
+- Anthropic, TypeSafe and RapidAPI keys live in `chrome.storage.local` and call providers directly.
+- Public X post text is sent to the selected analysis provider for enabled ambient scoring. richer drafting context
   is sent only after a user asks for a draft.
-- LinkedIn feed post text visible to the user, displayed author names, bounded visible headline/kind/connection-label context, saved focus, and the user-written LinkedIn comment thesis are sent to Claude only when that separate copilot is enabled; drafting also sends the selected post, fit guidance, voice/SOUL, and any explicit Real detail.
+- LinkedIn feed post text visible to the user, displayed author names, bounded visible headline/kind/connection-label context, saved focus, and the user-written LinkedIn comment thesis are sent to the selected analysis provider only when that separate copilot is enabled. drafting also sends the selected post, fit guidance, voice/SOUL, and any explicit Real detail.
 - Native X DMs, LinkedIn messages, browser cookies, and platform passwords are never read.
 - `extension/dist/`, `node_modules/`, `.env*`, logs, and `goobi.local.json` are ignored.
 
@@ -135,8 +131,7 @@ See `PRIVACY.md` for the complete disclosure and retention description.
   Goobi. Re-check the single-purpose statement and the five remaining permissions before a Chrome
   Web Store submission. Old `archive`/`lastArchiveBatch`/`smartEnabled`/`autoDedupe` storage and any
   "Goobi" bookmark folder from earlier builds are intentionally left untouched.
-- No open-source license has been selected. The owner must choose one before inviting
-  unrestricted public reuse; private collaborators can still clone and run the repository.
+- Code is licensed under [MIT](LICENSE). Third-party services retain their own terms.
 
 ## Definition of handoff-ready
 

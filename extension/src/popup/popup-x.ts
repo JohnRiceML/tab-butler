@@ -330,7 +330,7 @@ export function xReadiness(d: ViewData) {
 }
 
 export function renderXTab(d: ViewData): string {
-  const { analysisReady, providersReady, setupReady, liStrategyConfigured, liProfileReady, liSetupReady } = xReadiness(d);
+  const { analysisReady, setupReady, liStrategyConfigured, liProfileReady, liSetupReady } = xReadiness(d);
   const providerObservedAge = d.twttrMeter?.providerObservedAt != null ? Math.max(0, Date.now() - d.twttrMeter.providerObservedAt) : undefined;
   const providerObservedLabel = providerObservedAge == null ? "" : providerObservedAge < 60 * 60_000
     ? `${Math.max(1, Math.round(providerObservedAge / 60_000))}m ago`
@@ -340,51 +340,38 @@ export function renderXTab(d: ViewData): string {
   const schedulerPausedFor = d.twttrMeter?.schedulerPausedUntil != null
     ? Math.max(0, Math.ceil((d.twttrMeter.schedulerPausedUntil - Date.now()) / 1000))
     : 0;
+  const done = d.dailyFive?.done.length ?? 0;
+  const picks = d.dailyFive?.picks ?? [];
+  const intro = d.xPaused ? "Resume to check posts. Scans may use paid API calls."
+    : done === 5 ? "You’re done for today. Your next five start tomorrow."
+    : picks.length ? "Select a post to read it. Open the list on X to draft or skip."
+    : d.dailyFive?.refreshedAt ? "No fresh matches yet. Browse a little further on X and scan again."
+    : d.xMyHandle ? "Start with the posts on your feed. As your history grows, returning commenters get priority."
+    : "Open X to find up to five posts on your feed. Save your handle under X data &amp; history to see the list here too.";
   return `<div id="view-x">
-  <div class="actions" style="margin-top:12px"><button class="act" data-action="x-onboarding-reopen">Guided X setup</button></div>
+  ${setupReady && d.xEnabled ? `<section class="setup" aria-label="Daily Five">
+    <div class="row-flex between"><h1 class="setup-title">Daily Five</h1><span class="pill">${d.xPaused ? "Paused" : `${done} of 5 done`}</span></div>
+    <div class="setup-sub">${intro}</div>
+    ${picks.length ? `<ol class="panel-picks" start="${done + 1}">${picks.map(p => `<li><a href="https://x.com/${esc(p.author)}/status/${p.id}" target="_blank" rel="noopener noreferrer"><strong>@${esc(p.author)}</strong><span dir="auto">${esc(p.text)}</span></a></li>`).join("")}</ol>` : ""}
+    <button class="btn primary onboarding-next" data-action="${d.xPaused ? "resume-x" : "open-daily-five"}">${d.xPaused ? "Resume and open Daily Five" : "Open Daily Five on X"}</button>
+    ${d.hasTwttrKey && !d.xPaused && done < 5 ? `<p class="field-hint">One Daily Five check can use up to 24 X data lookups and score up to 18 additional posts.</p>` : ""}
+  </section>` : `<div class="setup">
+    <h1 class="setup-title">${setupReady ? "X copilot is off" : "Set up Daily Five"}</h1>
+    <div class="setup-sub">${setupReady ? "Turn on the X copilot below to find posts and request drafts. Your providers charge for API usage." : !analysisReady ? "Review your Jev settings or switch to Claude only." : "Connect your own Anthropic API key and set your focus. API usage is billed separately."}</div>
+    ${!setupReady ? `<button class="btn primary onboarding-next" data-action="x-onboarding-reopen">Guided X setup</button>` : ""}
+  </div>`}
+  <div class="panel-tools"><button class="act" data-action="local-mode">Free mode</button>${setupReady ? `<button class="act" data-action="x-onboarding-reopen">Guided X setup</button>` : ""}</div>
   <div class="sec"><h2>X reply copilot</h2><label class="switch" title="${d.xConsent ? "Turn the X copilot on or off" : "Review and accept the data disclosure first"}"><input type="checkbox" id="xon" aria-label="X reply copilot" ${d.xEnabled ? "checked" : ""} ${d.xConsent ? "" : "disabled"}/><span class="track"><span class="knob"></span></span></label></div>
-  <div class="setup">
-    <div class="setup-title">${setupReady ? "Your X copilot is ready" : "Find a conversation worth joining"}</div>
-    <div class="setup-sub">${setupReady ? "Open X, choose a conversation, and ask Claude for a reply. Edit it, choose Start typing, and type into X's reply box at your own pace. You review and post yourself." : !analysisReady ? d.jev.fastAnalysis ? "Add your TypeSafe key below to reconnect Jev analysis." : "Review and accept Jev data use below to resume feed analysis." : "Connect Claude for drafts, add Jev for feed analysis, and tell Goobi what interests you. Keys stay in this browser."}</div>
-    <div class="setup-steps">
-      <div class="setup-step${providersReady && d.xConsent ? " done" : ""}">${providersReady && d.xConsent ? "✓" : "1"} Connect providers</div>
-      <div class="setup-step${d.xNiche.trim() ? " done" : ""}">${d.xNiche.trim() ? "✓" : "2"} Set your focus</div>
-      <div class="setup-step">3 Open X</div>
-    </div>
-    ${setupReady ? `<div class="actions" style="margin-top:12px"><button class="btn primary" data-action="open-url" data-url="https://x.com/home">Open X</button>${d.xEnabled ? "" : `<span class="field-hint">Turn on the X copilot above to see suggestions.</span>`}</div>` : ""}
-  </div>
-  <details class="fold" id="jev-analysis-settings"${d.jev.fastAnalysis && d.jev.hasKey ? "" : " open"}>
-    <summary>1 · Jev analysis <span class="field-hint">${d.jev.selected ? !d.jev.fastAnalysis ? "review data use" : d.jev.hasKey ? "connected · Claude drafts" : "key needed" : "recommended · opt in"}</span></summary>
-    <div class="list"><div class="li" style="display:block">
-      <div class="data-disclosure"><b>Jev finds conversations. Claude writes your replies.</b> Enable Jev to analyze your feed with TypeSafe. Analysis sends visible X/LinkedIn post text, quoted context, displayed author details, your shared focus, and LinkedIn thesis to TypeSafe while the copilot scans. Jev selects opportunities; Claude writes comments when you click Draft. Jev errors stay visible; there is no automatic Claude fallback. This toggle does not send SOUL.md, personal facts, drafts, voice, or own-post history to Jev.
-        <label class="data-consent"><input id="jevanalysis" type="checkbox" ${d.jev.fastAnalysis ? "checked" : ""}/> <span>Use Jev only for analysis. I agree to this TypeSafe data use.</span></label>
-      </div>
-      <label class="field" for="jevkey">TypeSafe API key <span class="field-hint">${d.jev.hasKey ? "— saved locally" : ""}</span></label>
-      <input class="control" id="jevkey" type="password" autocomplete="off" placeholder="${d.jev.hasKey ? "Leave blank to keep saved key" : "Paste your TypeSafe key"}"/>
-      <details class="fold" id="jev-review-settings"><summary>Optional draft review <span class="field-hint">${d.jev.enabled ? "on" : "off"}</span></summary>
-      <p>Optional comment review is separate. Jev checks requested X replies and LinkedIn comments for unsupported experience, conflicts with your POV, and empty contributions. Observation mode records potential issues without changing or blocking drafts. Its judgments can be wrong.</p>
-      <div class="data-disclosure" style="margin-top:10px">When enabled, each requested comment draft sends the selected post/context, final draft, SOUL.md, supplied personal facts (including a LinkedIn Real detail when provided), and bounded own-post history to TypeSafe. Comment review does not send ambient feed scans, DMs, voice samples, or browser history. Goobi keeps only the latest 50 review summaries locally, with no post, draft, or personal-detail text. Review may add up to four seconds; provider failures leave the draft unchanged.
-        <label class="data-consent"><input id="jevconsent" type="checkbox" ${d.jev.enabled ? "checked" : ""}/> <span>I agree to this TypeSafe data use and want observation mode enabled.</span></label>
-      </div>
-      <div class="field-hint" style="margin-top:8px">${d.jev.observations.length ? `${d.jev.observations.filter(o => o.status === "reviewed").length} completed · ${d.jev.observations.filter(o => o.status === "reviewed" && o.flags?.length).length} with potential issues · ${d.jev.observations.filter(o => o.status === "unavailable").length} unavailable. These are model observations, not verified mistakes.` : "No reviews recorded yet."}</div>
-      ${d.jev.observations.slice(-5).reverse().map(o => `<div class="field-hint" style="margin-top:5px">${o.platform === "linkedin" ? "LinkedIn" : "X"} · ${Number.isFinite(o.at) ? esc(new Date(o.at).toLocaleString()) : "Unknown time"} · ${o.status === "reviewed" ? `${Math.max(0, Math.round(o.latencyMs || 0))} ms · ${o.flags?.length ? esc(o.flags.join(", ")) : "No high confidence flags"}` : `Unavailable (${esc(o.error || "unknown")})`}</div>`).join("")}
-      <button class="act" data-action="clear-jev-reviews" style="margin-top:8px">Clear summaries</button>
-      </details>
-      <div class="actions" style="margin-top:10px"><button class="btn primary" data-action="save-jev">Save Jev settings</button>${d.jev.hasKey ? `<button class="act" data-action="remove-jev">Disconnect Jev</button>` : ""}</div>
-      <div class="field-hint" style="margin-top:6px">${d.jev.selected ? analysisReady ? "Feed analysis uses Jev. Claude is still required for drafts." : "Jev is selected, but analysis is paused until its key and consent are saved." : "Claude is selected for analysis and drafts. Jev starts only after you agree and save."}</div>
-    </div></div>
-  </details>
-
   <details class="fold" id="claude-setup"${d.hasKey && d.xConsent ? "" : " open"}>
-    <summary>Claude drafts + X data use <span class="field-hint">${d.hasKey && d.xConsent ? "connected" : "required"}</span></summary>
+    <summary>Claude &amp; X data use <span class="field-hint">${d.hasKey && d.xConsent ? "key saved" : "required"}</span></summary>
     <div class="list"><div class="li" style="display:block">
-    ${d.xConsent ? "" : `<div class="data-disclosure"><b>Before Goobi reads X</b>While the copilot is on, public post text, author handles, your saved focus, and saved product names/descriptions are sent to Anthropic automatically as you scroll. With separately enabled Jev fast analysis, post/context, author details, and focus go to TypeSafe instead; products are excluded so Goobi can score reply opportunities. Reply drafts and Ideas send the selected public content plus your voice, SOUL.md, and context only when you click;<details class="fold"><summary>Optional tools and local storage</summary>Optional X-data features send handles and search queries to RapidAPI. An imported analytics CSV is parsed locally and its raw rows are discarded; only aggregate pattern/length evidence is sent to Claude when you click Ideas or draft with Community Spark enabled (the default; it can be turned off in the draft panel). Activity, drafts, goals, SOUL.md, and the aggregate model stay in Chrome local storage; Goobi has no analytics or production server.</details><label class="data-consent"><input type="checkbox" id="xdataconsent"/> <span>I agree to this data use.</span></label>${d.hasKey ? `<button class="btn primary" data-action="accept-x-data" style="margin-top:9px">Agree and enable</button>` : ""}</div>`}
-    ${d.hasKey ? `<div class="ready-line"><span class="ready-check">✓ Claude connected for drafts</span><button class="act danger" data-action="clear-key">Remove key</button></div>` : `<label class="field" for="xkeyinput" style="margin-top:12px">Claude for drafts <span class="field-hint">— Anthropic API key</span></label><div class="input-action"><input class="control" id="xkeyinput" type="password" placeholder="sk-ant-..." autocomplete="off" aria-describedby="xkeyhelp"/><button class="btn primary" data-action="save-x-key">Connect Claude + enable X</button></div><div class="field-hint" id="xkeyhelp" style="display:block;margin-top:6px">Stored locally in Chrome. Goobi never sends it to its own server.</div>`}
+    ${d.xConsent ? "" : `<div class="data-disclosure"><b>Before Goobi reads X</b>Goobi reads posts from the X website. X may restrict accounts using third-party tools. Enable only if authorized. Scans and drafts use your paid API access. While the copilot is on, public post text, author handles, your saved focus, and saved product names/descriptions are sent to Anthropic automatically as you scroll. With X data connected, Daily Five can also check up to 12 public timelines on RapidAPI and send up to 18 recent posts to your analysis provider. With separately enabled Jev fast analysis, post/context, author details, and focus go to TypeSafe instead; products are excluded so Goobi can score reply opportunities. Reply drafts and Ideas send the selected public content plus your voice, SOUL.md, and context only when you click;<details class="fold"><summary>Optional tools and local storage</summary>Optional X-data features send handles and search queries to RapidAPI. An imported analytics CSV is parsed locally and its raw rows are discarded; only aggregate pattern/length evidence is sent to Claude when you click Ideas or draft with Community Spark enabled (the default; it can be turned off in the draft panel). Activity, drafts, goals, SOUL.md, and the aggregate model stay in Chrome local storage; Goobi has no analytics or production server.</details><label class="data-consent"><input type="checkbox" id="xdataconsent"/> <span>I agree to this data use.</span></label>${d.hasKey ? `<button class="btn primary" data-action="accept-x-data" style="margin-top:9px">Agree and enable</button>` : ""}</div>`}
+    ${d.hasKey ? `<div class="ready-line"><span class="ready-check">✓ Anthropic API key saved</span><button class="act danger" data-action="clear-key">Remove key</button></div>` : `<label class="field" for="xkeyinput" style="margin-top:12px">Claude for drafts <span class="field-hint">— Anthropic API key</span></label><div class="input-action"><input class="control" id="xkeyinput" type="password" placeholder="sk-ant-..." autocomplete="off" aria-describedby="xkeyhelp"/><button class="btn primary" data-action="save-x-key">Connect Claude + enable X</button></div><div class="field-hint" id="xkeyhelp" style="display:block;margin-top:6px">Stored locally in Chrome. Only Anthropic receives it.</div>`}
     </div></div>
   </details>
 
   <details class="fold profile-fold" id="shared-conversation-profile"${setupReady ? "" : " open"}>
-    <summary>2 · Set your focus <span class="field-hint">${d.xNiche.trim() ? "saved" : "which conversations matter to you?"}</span></summary>
+    <summary>Focus and voice <span class="field-hint">${d.xNiche.trim() ? "saved" : "which conversations matter to you?"}</span></summary>
   <div class="list">
     <div class="li" style="display:block">
       <label class="field" for="xniche">Your topics <span class="field-hint">— also available to LinkedIn if you enable it</span></label>
@@ -405,13 +392,72 @@ export function renderXTab(d: ViewData): string {
   </div>
   </details>
 
+  <details class="fold" id="x-data-settings">
+    <summary>X data &amp; history <span class="field-hint">${d.hasTwttrKey ? "key saved" : "optional"}</span></summary>
+    <div class="list">
+    <div class="li" style="display:block">
+      <label class="field" for="twttrkey">RapidAPI key <span class="field-hint">— for reach, search &amp; voice learning</span></label>
+      <input class="control" id="twttrkey" type="password" autocomplete="off" placeholder="${d.hasTwttrKey ? "Stored — leave blank to keep, or paste a new key" : "x-rapidapi-key from RapidAPI"}" value=""/>
+      ${d.hasTwttrKey ? `<div class="dim" style="font-size:10.5px;margin-top:4px;color:var(--green)">✓ Key stored. The field stays blank for safety — leave it blank to keep the saved key.</div>` : ""}
+      <div class="dim" style="font-size:10.5px;margin-top:6px">Optional service from twitter241 on RapidAPI. Save X data with a key to verify your handle and allow automatic paid lookups of public profiles, timelines and replies. This third-party access may risk account restrictions. Use only with authorization. The handle alone is free to save.</div>
+      ${d.twttrMeter ? `<div class="dim" style="font-size:10.5px;margin-top:6px">Local safety meter (UTC month): <b style="color:var(--t1)">${fmtData(d.twttrMeter.bytes)}</b> observed response-byte estimate · ${d.twttrMeter.requests.toLocaleString()} network calls.</div>
+      <div class="dim" style="font-size:10.5px;margin-top:3px">${d.twttrMeter.providerRequestLimit != null && d.twttrMeter.providerRequestsRemaining != null
+        ? `Provider plan last observed${providerObservedLabel ? ` ${providerObservedLabel}` : ""}: <b style="color:var(--t1)">${d.twttrMeter.providerRequestsRemaining.toLocaleString()}</b> / ${d.twttrMeter.providerRequestLimit.toLocaleString()} requests remaining.`
+        : "Provider quota headers have not been observed yet."} See your RapidAPI dashboard for current request limits and bandwidth fees.</div>
+      <div class="dim" style="font-size:10.5px;margin-top:3px">Smart throttle: <b style="color:var(--t1)">${schedulerRateLabel} req/s</b> now · ${d.twttrMeter.schedulerActive ?? 0} active · ${d.twttrMeter.schedulerQueueDepth ?? 0} waiting${schedulerPausedFor ? ` · provider reset wait ${schedulerPausedFor}s` : ""}. Every X-data read shares this queue; clicks jump ahead, background work still gets a fair lane, and concurrency is capped at 8.${d.twttrMeter.providerRateLimit != null && d.twttrMeter.providerRateRemaining != null ? ` Provider window: ${d.twttrMeter.providerRateRemaining.toLocaleString()} / ${d.twttrMeter.providerRateLimit.toLocaleString()} remaining.` : ""}</div>` : ""}
+    </div>
+    <div class="li" style="display:block">
+      <label class="field" for="xmyhandle">Your X handle <span class="field-hint">— for reach ranking &amp; voice learning</span></label>
+      <div class="input-action">
+        <input class="control" id="xmyhandle" placeholder="@yourhandle" autocomplete="off" spellcheck="false" value="${esc(d.xMyHandle)}"/>
+        <button class="btn primary" data-action="save-x-data">Save X data</button>
+      </div>
+      <div class="actions"><a class="btn" href="community.html" target="_blank" rel="noopener">Best bets · Who comes back ↗</a>${d.hasTwttrKey ? `<button class="act danger" data-action="remove-x-data">Remove RapidAPI key</button>` : ""}</div>
+      ${d.hasTwttrKey && d.xMyHandle && d.xEnabled && !d.xPaused ? `<div class="field-hint">Learn your style from up to 200 public X replies. Refreshes weekly when you open Goobi on X. You can pause in Best bets.</div>
+      <button class="btn" data-action="learn-voice">Learn my voice</button>` : ""}
+      <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+        <label class="field-hint" for="xpremium" style="white-space:nowrap">X Premium tier</label>
+        <select class="control" id="xpremium" style="flex:1">
+          <option value="" ${d.xPremium === "" ? "selected" : ""}>(not set)</option>
+          <option value="free" ${d.xPremium === "free" ? "selected" : ""}>Free</option>
+          <option value="premium" ${d.xPremium === "premium" ? "selected" : ""}>Premium</option>
+          <option value="premium+" ${d.xPremium === "premium+" ? "selected" : ""}>Premium+</option>
+        </select>
+      </div>
+      <div class="dim" style="font-size:10.5px;margin-top:4px">Optional context for your account.</div>
+    </div>
+    </div>
+  </details>
+
+  <details class="fold" id="jev-analysis-settings"${d.jev.selected && !analysisReady ? " open" : ""}>
+    <summary>Jev analysis <span class="field-hint">${d.jev.selected ? !d.jev.fastAnalysis ? "review data use" : d.jev.hasKey ? "connected · Claude drafts" : "key needed" : "optional"}</span></summary>
+    <div class="list"><div class="li" style="display:block">
+      <div class="data-disclosure"><b>Jev finds conversations. Claude writes your replies.</b> Enable Jev to analyze your feed with TypeSafe. Analysis sends visible X/LinkedIn post text, public X posts retrieved for Daily Five, quoted context, displayed author details, your shared focus, and LinkedIn thesis to TypeSafe while the copilot scans. Jev selects opportunities; Claude writes comments when you click Draft. Jev errors stay visible; there is no automatic Claude fallback. This toggle does not send SOUL.md, personal facts, drafts, voice, or own-post history to Jev.
+        <label class="data-consent"><input id="jevanalysis" type="checkbox" ${d.jev.fastAnalysis ? "checked" : ""}/> <span>Use Jev only for analysis. I agree to this TypeSafe data use.</span></label>
+      </div>
+      <label class="field" for="jevkey">TypeSafe API key <span class="field-hint">${d.jev.hasKey ? "— saved locally" : ""}</span></label>
+      <input class="control" id="jevkey" type="password" autocomplete="off" placeholder="${d.jev.hasKey ? "Leave blank to keep saved key" : "Paste your TypeSafe key"}"/>
+      <details class="fold" id="jev-review-settings"><summary>Optional draft review <span class="field-hint">${d.jev.enabled ? "on" : "off"}</span></summary>
+      <p>Optional comment review is separate. Jev checks requested X replies and LinkedIn comments for unsupported experience, conflicts with your POV, and empty contributions. Observation mode records potential issues without changing or blocking drafts. Its judgments can be wrong.</p>
+      <div class="data-disclosure" style="margin-top:10px">When enabled, each requested comment draft sends the selected post/context, final draft, SOUL.md, supplied personal facts (including a LinkedIn Real detail when provided), and bounded own-post history to TypeSafe. Comment review does not send ambient feed scans, DMs, voice samples, or browser history. Goobi keeps only the latest 50 review summaries locally, with no post, draft, or personal-detail text. Review may add up to four seconds; provider failures leave the draft unchanged.
+        <label class="data-consent"><input id="jevconsent" type="checkbox" ${d.jev.enabled ? "checked" : ""}/> <span>I agree to this TypeSafe data use and want observation mode enabled.</span></label>
+      </div>
+      <div class="field-hint" style="margin-top:8px">${d.jev.observations.length ? `${d.jev.observations.filter(o => o.status === "reviewed").length} completed · ${d.jev.observations.filter(o => o.status === "reviewed" && o.flags?.length).length} with potential issues · ${d.jev.observations.filter(o => o.status === "unavailable").length} unavailable. These are model observations, not verified mistakes.` : "No reviews recorded yet."}</div>
+      ${d.jev.observations.slice(-5).reverse().map(o => `<div class="field-hint" style="margin-top:5px">${o.platform === "linkedin" ? "LinkedIn" : "X"} · ${Number.isFinite(o.at) ? esc(new Date(o.at).toLocaleString()) : "Unknown time"} · ${o.status === "reviewed" ? `${Math.max(0, Math.round(o.latencyMs || 0))} ms · ${o.flags?.length ? esc(o.flags.join(", ")) : "No high confidence flags"}` : `Unavailable (${esc(o.error || "unknown")})`}</div>`).join("")}
+      <button class="act" data-action="clear-jev-reviews" style="margin-top:8px">Clear summaries</button>
+      </details>
+      <div class="actions" style="margin-top:10px"><button class="btn primary" data-action="save-jev">Save Jev settings</button>${d.jev.hasKey ? `<button class="act" data-action="remove-jev">Disconnect Jev</button>` : ""}</div>
+      <div class="field-hint" style="margin-top:6px">${d.jev.selected ? analysisReady ? "Feed analysis uses Jev. Claude is still required for drafts." : "Jev is selected, but analysis is paused until its key and consent are saved." : "Claude is selected for analysis and drafts. Jev starts only after you agree and save."}</div>
+    </div></div>
+  </details>
+
   <details class="fold" id="linkedin-setup">
     <summary>Add LinkedIn <span class="field-hint">${d.liEnabled ? "enabled" : "optional"}</span></summary>
   <div class="sec"><h2>LinkedIn comment copilot</h2><label class="switch" title="${!d.liConsent ? "Review and accept the LinkedIn data disclosure first" : !liProfileReady ? "Set the LinkedIn comment thesis or shared focus before turning on LinkedIn" : "Turn the LinkedIn copilot on or off"}"><input type="checkbox" id="lion" aria-label="LinkedIn comment copilot" ${d.liEnabled ? "checked" : ""} ${d.liConsent ? "" : "disabled"}/><span class="track"><span class="knob"></span></span></label></div>
   <div class="setup" style="background:linear-gradient(145deg,rgba(10,102,194,.14),rgba(214,154,92,.035));border-color:rgba(67,137,202,.35)">
     <div class="setup-title" style="display:flex;align-items:center;gap:8px"><span aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:5px;background:#0a66c2;color:white;font:700 13px system-ui">in</span>${liSetupReady ? "LinkedIn is ready" : !liProfileReady ? "Set your LinkedIn thesis" : "Add LinkedIn comments"}</div>
     <div class="setup-sub">${liSetupReady ? "Open LinkedIn to find worthwhile professional conversations. Goobi drafts from your LinkedIn voice first, copies comments, and leaves every Comment control and composer untouched." : !liProfileReady ? "Define who matters, which posts are worth joining, and what you can add—or use the shared focus as a fallback." : d.hasKey ? "LinkedIn uses its comment thesis, shared focus/SOUL when available, and optional comment voice. Its consent and activity ledger stay separate from X." : "Connect Claude here or in the X setup above. Your key stays in this browser and calls Anthropic directly."}</div>
-    ${d.liConsent ? `<div class="ready-line"><span class="ready-check">✓ LinkedIn data use accepted</span><span class="field-hint">draft + copy only</span></div>` : `<div class="data-disclosure"><b>Before Goobi reads LinkedIn</b>While this copilot is on, post text visible in your LinkedIn feed, the displayed author name, bounded visible headline/person-or-company/connection-label context, your saved focus, and your LinkedIn comment thesis are sent to Anthropic automatically as you scroll (or TypeSafe when you separately enable Jev fast analysis) so Goobi can score post fit, person fit, and a truthful contribution. When you request a draft, the selected feed post, the same author context and thesis, Goobi's fit guidance, your shared focus, shared voice, LinkedIn voice, SOUL.md, and steer are sent to Anthropic; redrafting also sends your edited draft. If you add a Real detail, it is sent only for that draft and is not stored. Saved thesis and LinkedIn voice stay in Chrome local storage. Clicking Copy &amp; review immediately records a local Commented activity mark and removes the opportunity; Goobi cannot verify that LinkedIn received the comment, and Undo remains available. LinkedIn activity stays in its own Chrome local ledger. Goobi does not fetch profiles, read messages, click Comment, fill a composer, submit, react, connect, or follow.<label class="data-consent"><input type="checkbox" id="lidataconsent"/> <span>I agree to this LinkedIn data use.</span></label>${d.hasKey ? `<button class="btn primary" data-action="accept-li-data" style="margin-top:9px">${liProfileReady ? "Agree and enable" : "Agree + set thesis"}</button>` : `<label class="field" for="likeyinput" style="margin-top:10px">Anthropic API key</label><div class="input-action"><input class="control" id="likeyinput" type="password" placeholder="sk-ant-..." autocomplete="off"/><button class="btn primary" data-action="save-li-key">${liProfileReady ? "Connect + enable" : "Connect + set thesis"}</button></div>`}</div>`}
+    ${d.liConsent ? `<div class="ready-line"><span class="ready-check">✓ LinkedIn data use accepted</span><span class="field-hint">draft + copy only</span></div>` : `<div class="data-disclosure"><b>Before Goobi reads LinkedIn</b>Goobi reads the LinkedIn website and adds a panel. LinkedIn may restrict accounts using third-party tools. Enable only if authorized. Scans and drafts use your paid API access. While this copilot is on, post text visible in your LinkedIn feed, the displayed author name, bounded visible headline/person-or-company/connection-label context, your saved focus, and your LinkedIn comment thesis are sent to Anthropic automatically as you scroll (or TypeSafe when you separately enable Jev fast analysis) so Goobi can score post fit, person fit, and a truthful contribution. When you request a draft, the selected feed post, the same author context and thesis, Goobi's fit guidance, your shared focus, shared voice, LinkedIn voice, SOUL.md, and steer are sent to Anthropic; redrafting also sends your edited draft. If you add a Real detail, it is sent only for that draft and is not stored. Saved thesis and LinkedIn voice stay in Chrome local storage. Clicking Copy &amp; review immediately records a local Commented activity mark and removes the opportunity; Goobi cannot verify that LinkedIn received the comment, and Undo remains available. LinkedIn activity stays in its own Chrome local ledger. Goobi does not fetch profiles, read messages, click Comment, fill a composer, submit, react, connect, or follow.<label class="data-consent"><input type="checkbox" id="lidataconsent"/> <span>I agree to this LinkedIn data use.</span></label>${d.hasKey ? `<button class="btn primary" data-action="accept-li-data" style="margin-top:9px">${liProfileReady ? "Agree and enable" : "Agree + set thesis"}</button>` : `<label class="field" for="likeyinput" style="margin-top:10px">Anthropic API key</label><div class="input-action"><input class="control" id="likeyinput" type="password" placeholder="sk-ant-..." autocomplete="off"/><button class="btn primary" data-action="save-li-key">${liProfileReady ? "Connect + enable" : "Connect + set thesis"}</button></div>`}</div>`}
     <div class="ready-line"><span class="${liProfileReady ? "ready-check" : "field-hint"}">${liStrategyConfigured ? "✓ LinkedIn thesis set" : d.xNiche.trim() ? "✓ Shared focus available as fallback" : "LinkedIn thesis or shared focus required"}</span><button class="${liProfileReady ? "act" : "btn primary"}" data-action="focus-li-strategy" aria-controls="linkedin-comment-thesis">${liStrategyConfigured ? "Edit thesis" : "Set LinkedIn thesis"}</button></div>
     ${linkedInActivityHTML(d.liActivity)}
   </div>
@@ -510,41 +556,6 @@ export function renderXTab(d: ViewData): string {
     <div class="list">${personalPostingModelHTML(d)}</div>
   </details>
 
-  <details class="fold">
-    <summary>X data features <span class="field-hint">optional · reach, search &amp; learning</span></summary>
-    <div class="list">
-    <div class="li" style="display:block">
-      <label class="field" for="twttrkey">RapidAPI key <span class="field-hint">— for reach, search &amp; voice learning</span></label>
-      <input class="control" id="twttrkey" type="password" autocomplete="off" placeholder="${d.twttrKey ? "Stored — leave blank to keep, or paste a new key" : "x-rapidapi-key from RapidAPI"}" value=""/>
-      ${d.twttrKey ? `<div class="dim" style="font-size:10.5px;margin-top:4px;color:var(--green)">✓ Key stored. The field stays blank for safety — leave it blank to keep the saved key.</div>` : ""}
-      <div class="dim" style="font-size:10.5px;margin-top:6px">Uses a third-party X data provider (twitter241 on RapidAPI), not X's official API. Programmatic X data access is outside X's API terms, so opt in knowingly. Stays off until you add a key.</div>
-      ${d.twttrMeter ? `<div class="dim" style="font-size:10.5px;margin-top:6px">Local safety meter (UTC month): <b style="color:var(--t1)">${fmtData(d.twttrMeter.bytes)}</b> observed response-byte estimate · ${d.twttrMeter.requests.toLocaleString()} network calls.</div>
-      <div class="dim" style="font-size:10.5px;margin-top:3px">${d.twttrMeter.providerRequestLimit != null && d.twttrMeter.providerRequestsRemaining != null
-        ? `Provider plan last observed${providerObservedLabel ? ` ${providerObservedLabel}` : ""}: <b style="color:var(--t1)">${d.twttrMeter.providerRequestsRemaining.toLocaleString()}</b> / ${d.twttrMeter.providerRequestLimit.toLocaleString()} requests remaining.`
-        : "Provider quota headers have not been observed yet."} RapidAPI's dashboard and your billing cycle are authoritative; the platform includes 10 GB per billing cycle before bandwidth fees.</div>
-      <div class="dim" style="font-size:10.5px;margin-top:3px">Smart throttle: <b style="color:var(--t1)">${schedulerRateLabel} req/s</b> now · ${d.twttrMeter.schedulerActive ?? 0} active · ${d.twttrMeter.schedulerQueueDepth ?? 0} waiting${schedulerPausedFor ? ` · provider reset wait ${schedulerPausedFor}s` : ""}. Every X-data read shares this queue; clicks jump ahead, background work still gets a fair lane, and concurrency is capped at 8.${d.twttrMeter.providerRateLimit != null && d.twttrMeter.providerRateRemaining != null ? ` Provider window: ${d.twttrMeter.providerRateRemaining.toLocaleString()} / ${d.twttrMeter.providerRateLimit.toLocaleString()} remaining.` : ""}</div>` : ""}
-    </div>
-    <div class="li" style="display:block">
-      <label class="field" for="xmyhandle">Your X handle <span class="field-hint">— for reach ranking &amp; voice learning</span></label>
-      <div class="input-action">
-        <input class="control" id="xmyhandle" placeholder="@yourhandle" value="${esc(d.xMyHandle)}"/>
-        <button class="btn" data-action="learn-voice">Learn my voice</button>
-      </div>
-      <div class="dim" style="font-size:10.5px;margin-top:6px">Save your handle first. Learn the style of up to 200 recent public X replies. Refreshes weekly when you open Goobi on X. Your shared voice notes stay unchanged.</div>
-      <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
-        <label class="field-hint" for="xpremium" style="white-space:nowrap">X Premium tier</label>
-        <select class="control" id="xpremium" style="flex:1">
-          <option value="" ${d.xPremium === "" ? "selected" : ""}>(not set)</option>
-          <option value="free" ${d.xPremium === "free" ? "selected" : ""}>Free</option>
-          <option value="premium" ${d.xPremium === "premium" ? "selected" : ""}>Premium</option>
-          <option value="premium+" ${d.xPremium === "premium+" ? "selected" : ""}>Premium+</option>
-        </select>
-      </div>
-      <div class="dim" style="font-size:10.5px;margin-top:4px">An honest context flag — never changes any score. X documents only a slight verified-reply preference in conversation ranking and says the tier levels are still being tested. It is not an impressions guarantee.</div>
-    </div>
-    </div>
-  </details>
-
   <details class="fold"${d.safety.level !== "healthy" ? " open" : ""}>
     <summary>X progress &amp; account safety <span class="field-hint">${d.replyStats.week} replies this week · ${esc(d.safety.label)}</span></summary>
     <div class="list">${replyShowcaseHTML(d.replyStats)}${accountSafetyHTML(d.safety)}</div>
@@ -552,7 +563,7 @@ export function renderXTab(d: ViewData): string {
 
   <details class="fold">
     <summary>X measured outcomes <span class="field-hint">${d.outcomes.state !== "ready" ? "still learning · min-N gated" : d.outcomes.settled > 0 ? `angles · sources · lanes · accounts · timing, from ${d.outcomes.settled} settled ${d.outcomes.settled === 1 ? "reply" : "replies"}` : "replies mapped · settled outcomes pending"}</span></summary>
-    <div class="list"><a class="btn" href="community.html" target="_blank" rel="noopener">Best bets · Who comes back ↗</a>${measuredOutcomesHTML(d.outcomes)}</div>
+    <div class="list">${measuredOutcomesHTML(d.outcomes)}</div>
   </details>
 
   <div class="dim" style="font-size:10.5px;margin:6px 2px 2px">Honesty gate: every learning panel stays silent below its minimum sample size — Goobi shows nothing rather than guessing.</div>
@@ -729,35 +740,53 @@ export async function handleXAction(action: string, el: HTMLElement, refresh: ()
       });
       const defAngle = (document.getElementById("xdefangle") as HTMLSelectElement | null)?.value ?? "";
       const defProduct = (document.getElementById("xdefproduct") as HTMLSelectElement | null)?.value ?? "";
-      const typedKey = ((document.getElementById("twttrkey") as HTMLInputElement | null)?.value ?? "").trim();
-      const myHandle = ((document.getElementById("xmyhandle") as HTMLInputElement | null)?.value ?? "").trim().replace(/^@+/, "");
-      const premium = (document.getElementById("xpremium") as HTMLSelectElement | null)?.value ?? "";
-      const prev = await chrome.storage.local.get([CONFIG.X_MY_HANDLE_KEY, CONFIG.TWTTR_KEY_KEY, CONFIG.LI_STRATEGY_KEY]);
-      const prevHandle = ((prev[CONFIG.X_MY_HANDLE_KEY] as string) || "").toLowerCase();
-      const storedKey = (prev[CONFIG.TWTTR_KEY_KEY] as string) || "";
-      const set: Record<string, unknown> = { [CONFIG.X_NICHE_KEY]: niche, [CONFIG.X_VOICE_KEY]: voice, [CONFIG.LI_VOICE_KEY]: liVoice, [CONFIG.X_SOUL_KEY]: soul, [CONFIG.X_DAILY_GOALS_KEY]: dailyGoals, [CONFIG.X_DEFAULT_ANGLE_KEY]: defAngle, [CONFIG.X_DEFAULT_PRODUCT_KEY]: defProduct, [CONFIG.X_MY_HANDLE_KEY]: myHandle, [CONFIG.X_PREMIUM_KEY]: premium };
-      if (!niche.trim() && !linkedInStrategyConfigured(prev[CONFIG.LI_STRATEGY_KEY])) set[CONFIG.LI_COPILOT_KEY] = false;
-      if (typedKey) {
-        const result = await send<ConnectionResult>({type:"CHECK_TWTTR", candidate:typedKey, username:myHandle || prevHandle});
-        if (!result?.ok) { toast(connectionMessage(result) + " Settings unchanged."); return true; }
+      const prev = await chrome.storage.local.get(CONFIG.LI_STRATEGY_KEY);
+      const set: Record<string, unknown> = { [CONFIG.X_NICHE_KEY]: niche, [CONFIG.X_VOICE_KEY]: voice, [CONFIG.LI_VOICE_KEY]: liVoice, [CONFIG.X_SOUL_KEY]: soul, [CONFIG.X_DAILY_GOALS_KEY]: dailyGoals, [CONFIG.X_DEFAULT_ANGLE_KEY]: defAngle, [CONFIG.X_DEFAULT_PRODUCT_KEY]: defProduct };
+      if (!niche.trim()) {
+        set[CONFIG.X_COPILOT_KEY] = false;
+        if (!linkedInStrategyConfigured(prev[CONFIG.LI_STRATEGY_KEY])) set[CONFIG.LI_COPILOT_KEY] = false;
       }
-      if (!myHandle || myHandle.toLowerCase() !== prevHandle) set[CONFIG.X_MY_FOLLOWERS_KEY] = 0; // drop a stale follower base for a new/cleared handle
       await chrome.storage.local.set(set);
       const products = await saveProducts();
       toast(`${niche.trim() ? "Conversation settings saved" : linkedInStrategyConfigured(prev[CONFIG.LI_STRATEGY_KEY]) ? "Settings saved. LinkedIn uses its comment thesis" : "Settings saved. LinkedIn stays off until you add a comment thesis"}${products.length ? ` (${products.length} X product${products.length === 1 ? "" : "s"})` : ""}.`);
-      if (myHandle && (typedKey || storedKey)) void resolveMyFollowers(myHandle); // best-effort, sizes the reach sweet-spot
       await refresh(); // re-render so the product favicon previews update
+      break;
+    }
+    case "remove-x-data": {
+      await chrome.storage.local.remove(CONFIG.TWTTR_KEY_KEY);
+      await refresh();
+      toast("RapidAPI key removed. Your local history is unchanged.");
+      break;
+    }
+    case "save-x-data": {
+      const key = (document.getElementById("twttrkey") as HTMLInputElement).value.trim();
+      const handle = (document.getElementById("xmyhandle") as HTMLInputElement).value.trim().replace(/^@/, "");
+      const premium = (document.getElementById("xpremium") as HTMLSelectElement).value;
+      if (handle && !/^[a-z0-9_]{1,15}$/i.test(handle)) { toast("Enter an X handle such as @alex, without a profile link."); return true; }
+      const prev = await chrome.storage.local.get([CONFIG.X_MY_HANDLE_KEY, CONFIG.TWTTR_KEY_KEY, CONFIG.X_DATA_CONSENT_KEY, CONFIG.X_COPILOT_KEY, CONFIG.X_PAUSED_KEY]);
+      const enabled = prev[CONFIG.X_DATA_CONSENT_KEY] === "v1" && prev[CONFIG.X_COPILOT_KEY] !== false && prev[CONFIG.X_PAUSED_KEY] !== true;
+      const changed = handle.toLowerCase() !== String(prev[CONFIG.X_MY_HANDLE_KEY] || "").toLowerCase();
+      if (key && !handle) { toast("Enter your X handle to check the RapidAPI key."); return true; }
+      if (key && !enabled) { toast("Enable and resume the X copilot before connecting RapidAPI."); return true; }
+      if (key) {
+        const result = await send<ConnectionResult>({ type: "CHECK_TWTTR", candidate: key, username: handle });
+        if (!result?.ok) { toast(connectionMessage(result) + " Settings unchanged."); return true; }
+      }
+      await chrome.storage.local.set({
+        [CONFIG.X_MY_HANDLE_KEY]: handle, [CONFIG.X_PREMIUM_KEY]: premium,
+        ...(changed ? { [CONFIG.X_MY_FOLLOWERS_KEY]: 0 } : {}),
+      });
+      if (enabled && handle && (key || (changed && prev[CONFIG.TWTTR_KEY_KEY]))) void resolveMyFollowers(handle);
+      await refresh();
+      toast(key ? "X data connected. Open Best bets to check reply history." : "X data settings saved.");
       break;
     }
     case "learn-voice": {
       const btn = el as HTMLButtonElement;
-      const handle = ((document.getElementById("xmyhandle") as HTMLInputElement | null)?.value ?? "").trim().replace(/^@+/, "");
-      if (!handle) { toast("Type your X handle in the field first, then Learn my voice."); return true; }
-      // Persist any just-typed key first, so the SW sees it without a separate Save.
-      const liveKey = ((document.getElementById("twttrkey") as HTMLInputElement | null)?.value ?? "").trim();
-      if (liveKey) {
-        const result = await send<ConnectionResult>({type:"CHECK_TWTTR", candidate:liveKey, username:handle});
-        if (!result?.ok) { toast(connectionMessage(result)); return true; }
+      const handle = (document.getElementById("xmyhandle") as HTMLInputElement).value.trim().replace(/^@/, "");
+      const saved = await chrome.storage.local.get(CONFIG.X_MY_HANDLE_KEY);
+      if (!handle || handle !== saved[CONFIG.X_MY_HANDLE_KEY] || (document.getElementById("twttrkey") as HTMLInputElement).value.trim()) {
+        toast("Save X data before learning your voice."); return true;
       }
       const orig = btn.textContent;
       btn.disabled = true; btn.textContent = "Reading…";
@@ -827,6 +856,7 @@ export async function handleXChange(target: HTMLInputElement, refresh: () => Pro
       }
     }
     await chrome.storage.local.set({ [CONFIG.X_COPILOT_KEY]: target.checked });
+    await refresh();
     toast(target.checked ? "X copilot on — reload x.com to apply." : "X copilot off — reload x.com.");
   } else if (target.id === "lion") {
     if (target.checked) {
@@ -845,6 +875,7 @@ export async function handleXChange(target: HTMLInputElement, refresh: () => Pro
       }
     }
     await chrome.storage.local.set({ [CONFIG.LI_COPILOT_KEY]: target.checked });
+    await refresh();
     toast(target.checked ? "LinkedIn copilot on." : "LinkedIn copilot off.");
   } else return false;
   return true;

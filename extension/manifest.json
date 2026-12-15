@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Goobi",
-  "version": "0.1.0",
-  "description": "Goobi, a cute blob pet, helps you find good X and LinkedIn conversations and drafts replies. You post. Local-first, opt-in.",
+  "version": "0.2.0",
+  "description": "Organize five conversations a day for free. Optional AI finds public posts and drafts replies. You decide what to post.",
+  "icons": { "16": "icons/goobi-16.png", "32": "icons/goobi-32.png", "48": "icons/goobi-48.png", "128": "icons/goobi-128.png" },
   "permissions": ["tabs", "alarms", "storage", "favicon", "sidePanel"],
   "host_permissions": [
     "https://api.anthropic.com/*",
@@ -14,7 +15,8 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Goobi"
+    "default_title": "Open Goobi",
+    "default_icon": { "16": "icons/goobi-16.png", "32": "icons/goobi-32.png" }
   },
   "side_panel": {
     "default_path": "popup.html"

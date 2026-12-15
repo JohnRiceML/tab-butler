@@ -2,7 +2,13 @@
 
 Last updated: December 14, 2026
 
-Goobi is a local-first browser extension for finding and drafting contributions to public conversations on X and LinkedIn, with Goobi the pixel pet. Goobi drafts; the user always posts. This notice describes what the extension handles in its current private-beta build.
+Goobi is a local-first browser extension for finding and drafting contributions to public conversations on X and LinkedIn, with Goobi the pixel pet. Goobi drafts; the user always posts. This notice covers the unpacked GitHub beta.
+
+## Free mode
+
+Free mode works without an account, API key, or social integration. It stores the list of X handles, post IDs, optional notes, completion state and up to 200 starred handles in extension-origin local storage. Only the current local day’s list is shown. Saving a new list replaces the old one. Stars persist across days. Use **Manage local data → Clear list and stars** to reset this list. Sample changes are temporary. Opening a link visits X in the browser.
+
+Free mode makes no provider requests. Switching to it does not turn off previously enabled site integrations. Disable those separately in Settings to stop their scans. The extension declares access to supported X and LinkedIn pages so that opted-in features can run. On a new install neither copilot reads posts before setup and consent.
 
 ## What stays in the browser
 
@@ -37,7 +43,7 @@ The extension does not send browser cookies, X or LinkedIn passwords, native X d
 
 ## Optional data sent to TypeSafe (Jev)
 
-**Jev-only analysis** is off by default and has its own disclosure opt-in. When enabled, visible X/LinkedIn posts, quoted context, displayed author metadata, shared conversation focus, and LinkedIn thesis go to `api.typesafe.ai` during opportunity scans. Jev chooses fit, risk, an observed excerpt, and a predefined contribution direction; it does not write comments. This analysis does not send SOUL.md, personal facts, drafts, voice samples, own-post history, product descriptions, DMs, or browser history. Analysis errors do not fall back to Anthropic. Turn the toggle off to return analysis to Claude.
+**Jev-only analysis** is off by default and has its own disclosure opt-in. When enabled, visible X/LinkedIn posts, public X posts retrieved for Daily Five, quoted context, displayed author metadata, shared conversation focus, and LinkedIn thesis go to `api.typesafe.ai` during opportunity scans. Jev chooses fit, risk, an observed excerpt, and a predefined contribution direction; it does not write comments. This analysis does not send SOUL.md, personal facts, drafts, voice samples, own-post history, product descriptions, DMs, or browser history. Analysis errors do not fall back to Anthropic. Turn the toggle off to return analysis to Claude.
 
 Jev comment review requires its own TypeSafe API key and a separate disclosure opt-in. It is off by default. In observation mode, each explicitly requested X reply or LinkedIn comment draft/redraft sends the selected post and context, final draft, SOUL.md, explicitly supplied personal facts (including a transient LinkedIn Real detail when supplied), and bounded own-post history to `api.typesafe.ai`. It does not receive voice samples, ambient feed scans, DMs, or browser history. TypeSafe processes this data under the user's API account terms; see [TypeSafe's policies](https://docs.typesafe.ai/legal).
 
@@ -51,11 +57,13 @@ When you open **Latest posts from repeat commenters**, X receives a search query
 
 The optional Best bets history check can send a handle, public account ID, date range, page cursors and public post IDs to Twttr to look up older replies. Checking a replacement key verifies it with the provider before saving it locally. The alternative X search opens a public query on X and records visibly addressed replies in local history.
 
+**Connected Daily Five** can check up to 12 returning commenters’ public profiles and timelines on opening Goobi on X, using up to 24 governed lookups per run. It sends up to 18 recent public posts to the configured analysis provider for scoring. The list is reused for the local day. Refresh or reopening a partial list after 30 minutes may run another check. Skip uses reviewed posts and does not start new data lookups. Chrome local storage retains the current list per account, including public post excerpts, author details, scoring evidence and progress. The next day’s list replaces it. Marking a slot done does not post or record a verified reply.
+
 With a RapidAPI key and saved handle, opening the dock can trigger a daily search for public replies and mentions of that handle and checks of recent public reply history. When these checks or other X-data features run, Goobi sends public X handles, search queries, and endpoint parameters to the configured `twitter241` RapidAPI provider. Returned public profile and post data is used for follower counts, recommendation context, Targets, own-post measurements, and outcome learning. The feature is optional and governed by the user's RapidAPI subscription and the provider's terms.
 
 ## How the data is used
 
-Goobi uses data only to provide the visible extension features the user enables: X recommendations and learning, LinkedIn comment recommendations and drafting, and account-safety feedback. It does not sell data, use it for advertising, build unrelated profiles, or allow the developer to read private user content.
+Goobi uses data for the local list and the features you enable, including X recommendations, learning, LinkedIn comment drafting and account feedback. It does not sell data, use it for advertising, build unrelated profiles, or allow the developer to read private user content.
 
 Goobi's use of information obtained through Chrome APIs is limited to providing and improving its disclosed user-facing features and follows the Chrome Web Store User Data Policy's Limited Use requirements.
 
@@ -69,6 +77,6 @@ Removing the Anthropic or RapidAPI key stops future calls to that provider. Turn
 
 External requests use HTTPS. API keys are stored in Chrome local extension storage and are sent only to the provider they authenticate. Keys are not bundled in the extension or placed in an X or LinkedIn page.
 
-## Contact and publication note
+## Contact
 
-Private-beta users should contact the person or organization that supplied their build. Before a public store listing, the publisher must replace this paragraph with a stable support/privacy contact and host this notice at the URL entered in the Chrome Web Store Developer Dashboard.
+[JohnRiceML](https://github.com/JohnRiceML) maintains Goobi. Use [GitHub Issues](https://github.com/JohnRiceML/tab-butler/issues/new) for general questions about data use or to request a private contact. Issues are public. Never include credentials, private messages or account exports. Follow [the security reporting guide](SECURITY.md) for sensitive concerns.

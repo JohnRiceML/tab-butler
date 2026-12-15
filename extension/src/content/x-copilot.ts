@@ -1,3 +1,5 @@
+import { buildDailyFive } from "./daily-five-view";
+import { createDailyFive } from "./daily-five-controller";
 import { dockStyles } from "./x-dock-styles";
 import { draftStyles } from "./x-draft-styles";
 import { mountReplyTyping } from "./x-reply-typing";
@@ -27,7 +29,6 @@ import { rankThreads, TEND_WINDOW_MS } from "../lib/threads";
 import { AUTHOR_REACH_TTL_MS, HEAVY_HITTER_TTL_MS } from "../lib/twttr-policy";
 import { rankSuggestions, suggestionReason, type SuggestionInput } from "../lib/suggest-targets";
 import { isDuplicateReply, normalizeReply, pickReplyNudge, replyPaceStatus, replyQualityWarning, REPLY_PACE_EASEOFF, type ReplyPaceEvent, type ReplyPaceStatus } from "../lib/reply-hygiene";
-import { humanDelayMs, jitterGap } from "../lib/human-pacing";
 import { mountGoobi, type GoobiMood, type GoobiHandle } from "../lib/goobi";
 import { builderTier } from "../lib/community";
 import { freshOpportunityMetricStore, observeMany, momentumFor, applyMomentum, adjustedTargetTime, mergeOpportunityMetricStores, pruneStore as pruneOpportunityMetrics, type OpportunityMetricStore } from "../lib/opportunity-momentum";
@@ -58,7 +59,7 @@ const MAX_SCORE_CALLS = 40; // per page-session cost/ToS guard
 const BATCH = 12;
 
 let scoreCalls = 0;
-let enabled = true;
+let enabled = false; // boot must validate consent and a key before reading X content
 let paused = false; // temporary "take a break" — halts scanning/surfacing/API until resumed
 export let selfHandle = "";
 let noKeyNotified = false;
@@ -322,6 +323,7 @@ function isPromoted(el: HTMLElement): boolean {
   });
 }
 export function getSelf(): string {
+  if (!enabled || paused || invalidated) return "";
   const a = document.querySelector<HTMLAnchorElement>('[data-testid="AppTabBar_Profile_Link"]');
   return (a?.getAttribute("href") || "").replace(/^\//, "").toLowerCase();
 }
@@ -555,10 +557,17 @@ function harvestOwnProfile(): void {
 
 /** Manual-scan override window: an explicit ⟳ Rescan lets one pass run even at ease-off. */
 let manualScanUntil = 0;
+// Do not treat messages, private chat, settings or draft pages as a public feed.
+function privateXRoute(): boolean {
+  return /^\/(?:i\/)?(?:messages|chat|settings|compose|drafts)(?:\/|$)/i.test(location.pathname);
+}
+
 function scan() {
-  if (!enabled || paused) return;
+  if (!enabled || paused || invalidated || privateXRoute()) return;
+  const previousSelf = selfHandle;
   selfHandle = getSelf() || selfHandle;
   syncInboundOwner();
+  if (dockOpen && dockView === "daily" && selfHandle !== previousSelf) renderDock();
   // On the notifications route, harvest who engaged with ME instead of scoring posts to reply to.
   if (location.pathname.startsWith("/notifications")) { scanNotifications(); return; }
   if (location.pathname === "/search" && inboundOwner && getSelf() === inboundOwner) {
@@ -644,6 +653,7 @@ function scheduleFlush() {
 async function flush() {
   if (invalidated || !contextOK()) { teardown(); return; }
   if (!enabled || paused || flushBusy || scoreCalls >= MAX_SCORE_CALLS) return;
+  if (privateXRoute()) { queue.length = 0; return; }
   const batch: Queued[] = [];
   const ids = new Set<string>();
   while (queue.length && batch.length < BATCH) {
@@ -741,10 +751,11 @@ async function flush() {
         }
       }
     }
-    if (changed) renderDock();
+    if (changed && (!dockOpen || (dockView !== "daily" && dockView !== "replies"))) renderDock();
   } finally {
     batch.forEach((b) => inFlight.delete(b.id));
     flushBusy = false;
+    if (dockOpen && (dockView === "daily" || dockView === "replies") && !dockInputFocused()) renderDock();
     refreshGoobi();
     requestScan();
     if (queue.length) scheduleFlush();
@@ -1480,13 +1491,6 @@ function catId(id?: string): string | undefined {
 function catLabel(id?: string): string {
   return REPLY_ANGLES.find((a) => a.id === id)?.label || "Reply";
 }
-/** "3 Value · 2 Promote · 1 Ask" — top categories across the collected opps. */
-function catSummary(): string {
-  const counts = new Map<string, number>();
-  for (const o of opps.values()) if (o.category) counts.set(o.category, (counts.get(o.category) || 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, c]) => `${c} ${catLabel(id)}`).join(" · ");
-}
-
 type PostOverlayKind = "surfaced" | "passed";
 interface PostOverlayModel {
   kind: PostOverlayKind;
@@ -1791,6 +1795,7 @@ async function addManual(el: HTMLElement) {
   if (!info) { toast("Couldn't read that post."); return; }
   if (paused || !enabled || invalidated || !contextOK()) return;
   clearPostOverlay(el);
+  dockView = "replies";
   if (opps.has(info.id)) { dockOpen = true; renderDock(); toast("That post is already in your list."); return; }
   const stat = snapStats(el);
   const inputKey = feedInputKey(info);
@@ -2029,42 +2034,6 @@ function preferredReplyStyle(): ReplyStyleId | undefined {
   return communitySparkOn ? REPLY_STYLES[0].id : undefined;
 }
 
-/** Authors we've followed (or confirmed already-followed) this session. */
-const followed = new Set<string>();
-/** Follow pacing: rapid/bulk follows are a classic spam flag, so cap velocity. */
-const FOLLOW_MIN_GAP_MS = 20_000; // no rapid-fire follows
-const FOLLOW_HOUR_CAP = 15;       // ceiling per rolling hour
-let followTimes: number[] = [];
-
-function closeMenu(): void {
-  document.querySelector<HTMLElement>('[data-testid="mask"]')?.click();
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-}
-
-/** Follow the OUTER post's author via its "•••" menu (the only reliable in-DOM
- *  path on a timeline post). The menu shows "Follow @x" ONLY when not already
- *  following — so this can only follow, never unfollow. User initiation plus a local
- *  min-gap/hourly cap reduces rapid repeated actions; it is not an X safety guarantee. */
-async function followAuthor(el: HTMLElement | null): Promise<"followed" | "already" | "failed" | "paced"> {
-  if (!el?.isConnected) return "failed";
-  const now = Date.now();
-  followTimes = followTimes.filter((t) => now - t < HOUR_MS);
-  // Jitter the floor so consecutive follows aren't a clockwork interval.
-  if ((followTimes.length && now - followTimes[followTimes.length - 1] < jitterGap(FOLLOW_MIN_GAP_MS)) || followTimes.length >= FOLLOW_HOUR_CAP) return "paced";
-  const caret = Array.from(el.querySelectorAll<HTMLElement>('[data-testid="caret"]')).find((c) => !c.closest('[role="link"]'));
-  if (!caret) return "failed";
-  caret.click();
-  const menu = await waitFor('[role="menu"]', 1500);
-  if (!menu) return "failed";
-  await sleep(humanDelayMs("menu")); // a beat to "read" the menu before clicking
-  const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-  const follow = items.find((it) => /^follow\b/i.test(it.textContent?.trim() || ""));
-  if (follow) { follow.click(); followTimes.push(Date.now()); return "followed"; }
-  const already = items.some((it) => /^unfollow\b/i.test(it.textContent?.trim() || ""));
-  closeMenu();
-  return already ? "already" : "failed";
-}
-
 /** Locate a post by status id. Falls back to matching its first 60 chars ONLY
  *  for an element whose status id can't be read yet (its permalink anchor isn't
  *  painted). An element with a DIFFERENT extractable id is a different tweet and
@@ -2095,21 +2064,6 @@ function repaintReplyPost(id: string): void {
   if (opp || el.querySelector("[data-tbx-badge]")) badge(el, opp?.reason || cached?.reason || "Reply opportunity", opp?.category || cached?.category, opp?.score ?? cached?.score);
   else addButton(el);
 }
-
-function waitFor(sel: string, ms: number): Promise<HTMLElement | null> {
-  return new Promise((res) => {
-    const now = document.querySelector<HTMLElement>(sel);
-    if (now) return res(now);
-    const obs = new MutationObserver(() => {
-      const f = document.querySelector<HTMLElement>(sel);
-      if (f) { clearTimeout(t); obs.disconnect(); res(f); }
-    });
-    const t = setTimeout(() => { obs.disconnect(); res(document.querySelector<HTMLElement>(sel)); }, ms);
-    obs.observe(document.body, { childList: true, subtree: true });
-  });
-}
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 let inserting = false;
 interface PendingManualReply {
@@ -2645,8 +2599,9 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
     const row = document.createElement("div"); row.className = "row";
     const regen = document.createElement("button"); regen.className = "b"; regen.textContent = "↻ Regenerate";
     regen.title = "Re-draft — applies the steer above if you've typed one";
-    regen.onclick = () => { if (lastDraft) void draftFor({ ...lastDraft, steer: steer.value.trim() || undefined }); };
-    steer.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); regen.click(); } };
+    const regenerate = () => { if (lastDraft) void draftFor({ ...lastDraft, steer: steer.value.trim() || undefined }); };
+    regen.onclick = regenerate;
+    steer.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); regenerate(); } };
     row.append(regen);
     const foot = document.createElement("div"); foot.className = "foot";
     foot.id = "goobi-reply-hint";
@@ -2729,48 +2684,15 @@ function ensureDock(): ShadowRoot {
   return dockRoot;
 }
 
-/** Keep Goobi discoverable before consent/key setup without reading the page or starting any
- * observers. The only action opens the extension side panel from this explicit user gesture. */
-function renderSetupGate(reason: string): void {
-  const root = ensureDock(); root.replaceChildren();
-  const button = document.createElement("button"); button.className = "l";
-  button.setAttribute("aria-label", "Finish setting up Goobi");
-  const face = document.createElement("span"); face.className = "lgoobi"; face.setAttribute("aria-hidden", "true");
-  face.textContent = "●"; Object.assign(face.style, { width: "28px", height: "28px", borderRadius: "10px", background: ACCENT, color: INK, alignItems: "center", justifyContent: "center", fontSize: "12px" });
-  const copy = document.createElement("span"); copy.className = "ltext";
-  const title = document.createElement("span"); title.className = "ll1"; title.textContent = "Goobi · Finish setup";
-  const sub = document.createElement("span"); sub.className = "ll2"; sub.textContent = reason;
-  copy.append(title, sub); button.append(face, copy);
-  button.onclick = async () => {
-    const result = await send<{ ok?: boolean }>({ type: "OPEN_SIDE_PANEL" });
-    if (!result?.ok) toast("Click the Goobi toolbar icon to finish setup.");
-  };
-  root.append(button);
-}
-
-let setupGateListener: ((changes: Record<string, chrome.storage.StorageChange>, area: string) => void) | undefined;
+/** Free mode stays in the side panel. Until setup is complete, listen only for
+ * a change to the gate. No post reads, page observers or injected setup UI. */
 function watchSetupGate(): void {
-  if (setupGateListener) return;
-  setupGateListener = (changes, area) => {
-    if (area !== "local" || (!changes[CONFIG.X_DATA_CONSENT_KEY] && !changes[CONFIG.ANTHROPIC_KEY_KEY] && !changes[CONFIG.X_COPILOT_KEY])) return;
-    void (async () => {
-      let requestedOn = (await getLocal(CONFIG.X_COPILOT_KEY)) !== false;
-      const consent = (await getLocal(CONFIG.X_DATA_CONSENT_KEY)) === "v1";
-      const hasKey = Boolean(await getLocal(CONFIG.ANTHROPIC_KEY_KEY));
-      if (!requestedOn) {
-        dockHost?.remove(); dockHost = null; dockRoot = null;
-        return;
-      }
-      if (!consent || !hasKey) {
-        renderSetupGate(!consent ? "Consent still needed · open side panel" : "Anthropic key still needed · open side panel");
-        return;
-      }
-      if (setupGateListener) chrome.storage.onChanged.removeListener(setupGateListener);
-      setupGateListener = undefined;
-      await boot(); // setup completed in another extension surface; activate without another X refresh
-    })();
+  const change = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area !== "local" || ![CONFIG.X_DATA_CONSENT_KEY, CONFIG.ANTHROPIC_KEY_KEY, CONFIG.X_COPILOT_KEY].some(k => changes[k])) return;
+    chrome.storage.onChanged.removeListener(change);
+    void boot();
   };
-  chrome.storage.onChanged.addListener(setupGateListener);
+  chrome.storage.onChanged.addListener(change);
 }
 
 /* ---------- author reach (Twttr X-data API, best-effort enrichment) ---------- */
@@ -2999,8 +2921,8 @@ function easyScore(o: Opp): number {
 
 type DockSort = "best" | "recent" | "reach" | "easy";
 let dockSort: DockSort = "best";
-type DockView = "replies" | "comments" | "ideas" | "targets"; // replies/comments are primary; the rest open through More
-let dockView: DockView = "replies";
+type DockView = "daily" | "replies" | "comments" | "ideas" | "targets";
+let dockView: DockView = "daily";
 interface IdeaSource { handle: string; id: string; text: string; likes?: number; reposts?: number; views?: number; } // the real over-performing post we remixed
 interface IdeaGrade { tier: "strong" | "ok" | "weak"; lever?: string; callout?: string; fixable?: boolean; } // per-idea quality call-out from the judge (distinct from the virality band = source reach)
 interface IdeaRecord {
@@ -3313,7 +3235,19 @@ function renderList(list: HTMLElement) {
   if (!items.length) {
     const e = document.createElement("div");
     e.className = "empty";
-    e.textContent = opps.size ? "No posts match that filter." : "Scroll your feed — posts worth replying to collect here.";
+    e.setAttribute("role", "status");
+    if (dockFilter) {
+      e.textContent = "No posts match your search.";
+      const reset = document.createElement("button"); reset.className = "gx-btn secondary";
+      reset.textContent = "Clear search"; reset.onclick = () => { dockFilter = ""; renderDock(); };
+      e.append(reset);
+    } else {
+      e.textContent = flushBusy || queue.length ? "Checking posts on this page…"
+        : currentReplyPace().level === "easeoff" ? "Taking a break from automatic scans. You can still review your Daily Five."
+        : scanErrorNotified && scoreFailures.size ? "Goobi couldn’t check these posts. Check your analysis settings and choose Rescan."
+        : seen.size ? "No more matches on this page. Try your Daily Five or a different conversation."
+        : "Open your X feed to find conversations that fit your focus.";
+    }
     list.appendChild(e);
     return;
   }
@@ -3479,21 +3413,21 @@ function renderList(list: HTMLElement) {
       const action = (label: string, run: () => void, remove = false) => { const b = document.createElement("button"); b.className = "reply-action" + (remove ? " remove" : ""); b.textContent = label; b.onclick = run; return b; };
       const openX = document.createElement("a");
       openX.className = "reply-action";
-      openX.textContent = "Open on X ↗";
+      openX.textContent = "Post ↗";
+      openX.setAttribute("aria-label", `Open @${o.author}’s post on X in a new tab`);
       openX.href = `https://x.com/${encodeURIComponent(o.author)}/status/${encodeURIComponent(o.id)}`;
       openX.target = "_blank";
       openX.rel = "noopener noreferrer";
-      const follow = action(followed.has(o.author) ? "✓ Following" : "+ Follow", () => { void (async () => {
-        if (followed.has(o.author)) return; follow.disabled = true; follow.textContent = "Following…";
-        const result = await followAuthor(findPost(o.id, o.source === "feed" ? o.text : undefined));
-        if (result === "followed") { followed.add(o.author); follow.textContent = "✓ Following"; toast(`Followed @${o.author}.`); touchGoobi(); goobiReact("happy", "New friend!", `following @${o.author}`, 2000); }
-        else if (result === "already") { followed.add(o.author); follow.textContent = "✓ Following"; toast(`Already following @${o.author}.`); }
-        else if (result === "paced") { follow.disabled = false; follow.textContent = "+ Follow"; toast("Slow down on follows — give it a minute."); }
-        else { follow.disabled = false; follow.textContent = "+ Follow"; toast("Couldn't follow here — open the post and follow from X."); }
-      })(); }); follow.disabled = followed.has(o.author);
+      const profile = document.createElement("a");
+      profile.className = "reply-action";
+      profile.textContent = "Profile ↗";
+      profile.href = `https://x.com/${encodeURIComponent(o.author)}`;
+      profile.target = "_blank";
+      profile.rel = "noopener noreferrer";
+      profile.setAttribute("aria-label", `Open @${o.author}’s profile on X in a new tab`);
       const replied = action("Mark replied", () => { if (!canMarkReply()) return; expandedReplyCards.delete(o.id); opps.delete(o.id); recordSentReply("", o, undefined, Date.now(), "manual"); toast("Marked as replied — counted as manually verified."); }); replied.title = "Manual record only: counts this toward today's replies and removes it from the queue.";
       const skip = action("Skip", () => { expandedReplyCards.delete(o.id); opps.delete(o.id); renderDock(); }, true); skip.title = "Remove from the queue without counting a reply.";
-      actions.append(openX, follow, replied, skip); detail.append(actions); card.append(detail);
+      actions.append(openX, profile, replied, skip); detail.append(actions); card.append(detail);
     }
     list.appendChild(card);
   }
@@ -4275,9 +4209,11 @@ function renderThreadsPanel(d: HTMLElement, queue: ReturnType<typeof threadQueue
         more.textContent = "Other recent conversations"; body.append(more);
       }
       const row = document.createElement("div"); row.className = "ins-row";
-      const av = avatarChip(r.handle, r.avatar); av.style.cursor = "pointer"; av.title = `Open @${r.handle}`;
-      av.onclick = () => window.open(`https://x.com/${r.handle}`, "_blank", "noopener");
-      row.append(av);
+      const profile = document.createElement("a");
+      profile.href = `https://x.com/${encodeURIComponent(r.handle)}`;
+      profile.target = "_blank"; profile.rel = "noopener noreferrer";
+      profile.setAttribute("aria-label", `Open @${r.handle}’s profile on X in a new tab`);
+      profile.append(avatarChip(r.handle, r.avatar)); row.append(profile);
       const mid = document.createElement("div"); mid.className = "ins-mid";
       const top = document.createElement("div"); top.className = "ins-top";
       const h = document.createElement("span"); h.className = "ins-h"; h.textContent = "@" + r.handle; top.append(h);
@@ -4301,7 +4237,7 @@ function renderThreadsPanel(d: HTMLElement, queue: ReturnType<typeof threadQueue
       if (r.reaction) {
         const note = document.createElement("span"); note.className = "ins-thin"; note.textContent = "Simple reaction"; top.append(note);
       }
-      if (r.tended) { const b = document.createElement("span"); b.className = "ins-thin"; b.textContent = "likely tended"; b.title = "You sent a Goobi reply to them after they engaged you — a lossy handle+time guess (could be a different post), not a confirmed answer."; top.append(b); }
+      if (r.tended) { const b = document.createElement("span"); b.className = "ins-thin"; b.textContent = "Possibly answered"; b.title = "You replied to this person later. It may have been on a different post."; top.append(b); }
       mid.append(top);
       if (r.text) {
         const meta = document.createElement("div"); meta.className = "ins-meta";
@@ -4310,38 +4246,41 @@ function renderThreadsPanel(d: HTMLElement, queue: ReturnType<typeof threadQueue
         mid.append(meta);
       }
       row.append(mid);
-      const acts = document.createElement("div"); acts.style.cssText = "flex:none;align-self:center;display:flex;gap:5px;align-items:center";
-      const doneBtn = document.createElement("button");
-      doneBtn.textContent = "✓"; doneBtn.setAttribute("aria-label", `Mark @${r.handle}'s thread done`);
-      doneBtn.title = "Mark done — clears it from your tend queue (stays on your device; the reciprocity panel still counts them).";
-      doneBtn.style.cssText = "font:600 12px -apple-system,system-ui,sans-serif;color:#8c7d68;background:none;border:1px solid rgba(214,154,92,.25);border-radius:6px;padding:3px 8px;cursor:pointer";
-      doneBtn.disabled = !r.postId;
-      doneBtn.onclick = () => { if (r.postId) { threadsDone.add(r.postId); persistThreadsDone(); toast(`Marked @${r.handle} done.`); renderDock(); } };
-      const act = document.createElement("button");
-      act.textContent = r.kind === "reply" ? "Reply back →" : "Reply →"; act.setAttribute("aria-label", `Open @${r.handle}'s reply to respond`);
-      act.title = "Open their reply on X so you can respond in-thread (Goobi never posts for you).";
-      act.style.cssText = "font:600 11px -apple-system,system-ui,sans-serif;color:#e89a3c;background:rgba(232,154,60,.12);border:1px solid rgba(232,154,60,.35);border-radius:6px;padding:3px 8px;cursor:pointer";
-      act.onclick = () => { if (r.postId) window.open(`https://x.com/${r.handle}/status/${r.postId}`, "_blank", "noopener"); };
-      // Draft in place when their post is on this page (usually: you're on notifications).
-      // Otherwise open it here, where Goobi's Draft reply works on the post itself.
-      const draft = document.createElement("button");
-      draft.textContent = "Draft reply"; draft.setAttribute("aria-label", `Draft a reply to @${r.handle}`);
-      draft.title = "Goobi drafts a reply to them. You review it and post it yourself.";
-      draft.style.cssText = "font:600 11px -apple-system,system-ui,sans-serif;color:#1a1208;background:#e89a3c;border:1px solid #e89a3c;border-radius:6px;padding:3px 8px;cursor:pointer";
-      draft.disabled = !r.postId;
-      draft.onclick = () => {
-        if (!r.postId) return;
-        const el = findPost(r.postId);
-        if (el) { el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" }); openDraftFromEl(el); return; }
-        toast("Opening their post. Use Goobi's Draft reply on it.");
-        location.assign(`https://x.com/${r.handle}/status/${r.postId}`);
-      };
-      acts.append(draft, act, doneBtn);
-      row.append(acts);
+      if (r.postId && /^\d+$/.test(r.postId)) {
+        const acts = document.createElement("div"); acts.className = "thread-actions";
+        const postId = r.postId;
+        // A historical snippet can omit context. Draft only from the actual
+        // post, and keep the user's queue in place if it needs a new tab.
+        const visible = !!findPost(postId);
+        if (visible) {
+          const draft = document.createElement("button"); draft.className = "gx-btn";
+          draft.textContent = "Draft reply"; draft.setAttribute("aria-label", `Draft a reply to @${r.handle}`);
+          draft.onclick = () => {
+            if (!enabled || paused || invalidated) return;
+            const el = findPost(postId);
+            if (!el) { toast("That post moved. Open it on X to read and draft there."); renderDock(); return; }
+            el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+            openDraftFromEl(el);
+          };
+          acts.append(draft);
+        }
+        const link = document.createElement("a");
+        link.href = `https://x.com/${encodeURIComponent(r.handle)}/status/${postId}`;
+        link.target = "_blank"; link.rel = "noopener noreferrer";
+        link.className = visible ? "gx-btn secondary" : "gx-btn";
+        link.textContent = visible ? "Open post ↗" : "Read on X ↗";
+        link.title = "Open the full post in a new tab to read it or draft a reply there.";
+        link.setAttribute("aria-label", `Read @${r.handle}’s post on X in a new tab`);
+        const done = document.createElement("button"); done.className = "gx-btn secondary";
+        done.textContent = "Done"; done.setAttribute("aria-label", `Mark @${r.handle}’s thread done without posting`);
+        done.title = "Hide this conversation without recording a reply.";
+        done.onclick = () => { threadsDone.add(postId); persistThreadsDone(); toast(`Marked @${r.handle} done.`); renderDock(); };
+        acts.append(link, done); row.append(acts);
+      }
       body.append(row);
     }
     const foot = document.createElement("div"); foot.className = "ins-foot";
-    foot.textContent = `Showing ${rows.length} of ${total} recent · Up to two per person. “Likely tended” means you replied to that person later, possibly on another post.`;
+    foot.textContent = `Showing ${rows.length} of ${total} recent conversations. Done hides a thread without recording a reply.`;
     foot.title = "Marking a thread done or confirming a reply to that exact post clears it. An optional history check can also match the parent post.";
     body.append(foot);
     wrap.append(body);
@@ -4355,10 +4294,10 @@ function buildComments(ranked: ReturnType<typeof threadQueue>): HTMLElement {
   const title = document.createElement("div"); title.className = "comments-title"; title.textContent = ranked.firstCount ? `Start with ${ranked.firstCount === 1 ? "this conversation" : `these ${ranked.firstCount} people`}` : "Recent conversations";
   const copy = document.createElement("div"); copy.className = "comments-copy";
   copy.textContent = ranked.firstCount
-    ? "Goobi favors recent replies and people who come back. Skip any thread you can’t add to."
+    ? "Recent replies and returning commenters come first. Open a post on X to see the full thread."
     : "Replies and mentions from the last three days.";
   intro.append(title, copy);
-  if (!twttrUnconfigured && inboundOwner && normalizeWatchHandle(learn.handle) === inboundOwner) {
+  if (dailyDataAvailable && !twttrUnconfigured && inboundOwner && normalizeWatchHandle(learn.handle) === inboundOwner) {
     const refresh = document.createElement("button"); refresh.className = "gx-btn";
     refresh.textContent = learnBusy ? "Checking history…" : "Check recent comments";
     refresh.title = "Checks recent replies. If search is unavailable, Goobi can read your five latest originals using your RapidAPI budget.";
@@ -4387,7 +4326,7 @@ function buildComments(ranked: ReturnType<typeof threadQueue>): HTMLElement {
   if (ranked.total) renderThreadsPanel(wrap, ranked);
   else {
     const empty = document.createElement("div"); empty.className = "comments-empty";
-    const message = document.createElement("div"); message.textContent = "Nothing waiting. Visit X notifications to find more replies, or choose Replies for new conversations.";
+    const message = document.createElement("div"); message.textContent = "No recent replies here yet. Visit X notifications so Goobi can find replies and mentions visible there.";
     const scan = document.createElement("button"); scan.className = "gx-btn"; scan.textContent = "Open X notifications ↗";
     scan.onclick = () => window.open("https://x.com/notifications", "_blank", "noopener");
     empty.append(message, scan); wrap.append(empty);
@@ -4895,12 +4834,6 @@ function sourceBlock(idea: IdeaRecord): HTMLElement {
   return wrap;
 }
 
-/** Open X's composer prefilled with the edited draft. Opening is not proof of
- * posting, so the draft stays working until the user explicitly marks it Posted. */
-function openInComposer(idea: IdeaRecord, _shipped: boolean): void {
-  window.open(`https://x.com/intent/tweet?text=${encodeURIComponent(idea.text)}`, "_blank", "noopener");
-  if (clearReminderFields(idea)) { idea.lastEditedAt = Date.now(); persistIdeas(); renderDock(); } // clicking through serves the reminder
-}
 const firstLine = (s: string): string => s.split("\n").map((l) => l.trim()).find(Boolean) || s;
 
 const TIER_UI: Record<string, { icon: string; color: string; label: string; rank: number }> = {
@@ -5004,12 +4937,27 @@ function ideaCard(idea: IdeaRecord, opts?: { shipped?: boolean }): HTMLElement {
     body.append(details);
   }
   const actions = document.createElement("div"); actions.className = "idea-actions";
-  const openBtn = document.createElement("button"); openBtn.className = "idea-open"; openBtn.textContent = "Open in X ↗";
-  openBtn.title = "Opens X's composer with your edited draft prefilled — you review and post. An exact RapidAPI match can move it to Posted on the next stats refresh.";
-  openBtn.onclick = () => openInComposer(idea, shipped);
-  const copy = document.createElement("button"); copy.className = "idea-copy"; copy.textContent = "Copy";
-  copy.onclick = async () => { try { await navigator.clipboard.writeText(idea.text); copy.textContent = "Copied ✓"; setTimeout(() => (copy.textContent = "Copy"), 1400); } catch { /* ignore */ } };
-  actions.append(openBtn, copy);
+  const copy = document.createElement("button"); copy.className = "idea-open"; copy.textContent = "Copy draft";
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(idea.text);
+      copy.textContent = "Copied ✓";
+      setTimeout(() => (copy.textContent = "Copy draft"), 1400);
+    } catch {
+      ta.select();
+      toast("Copy the selected draft, then open X to paste and review.");
+    }
+  };
+  // Never place draft text in a URL or send it to X on the user's behalf.
+  const openBtn = document.createElement("a"); openBtn.className = "idea-copy"; openBtn.textContent = "Open X ↗";
+  openBtn.href = "https://x.com/compose/post";
+  openBtn.target = "_blank";
+  openBtn.rel = "noopener noreferrer";
+  openBtn.title = "Opens a blank post on X. Paste your draft, review it and post it yourself.";
+  openBtn.onclick = () => {
+    if (clearReminderFields(idea)) { idea.lastEditedAt = Date.now(); persistIdeas(); }
+  };
+  actions.append(copy, openBtn);
   const quiet = document.createElement("div"); quiet.className = "idea-quiet-actions";
   if (shipped) {
     const back = document.createElement("button"); back.className = "idea-pin"; back.textContent = "Move to drafts"; back.title = "Move back to working drafts (didn't post it)";
@@ -5709,6 +5657,77 @@ function buildIdeas(): HTMLElement {
   return wrap;
 }
 
+let dailyDataAvailable = false;
+const dailyFive = createDailyFive({
+  owner: () => inboundOwner && getSelf() === inboundOwner && replyLog.ownerHandle === inboundOwner ? inboundOwner : "",
+  allowed: () => enabled && !paused && !invalidated && contextOK(),
+  available: () => dailyDataAvailable,
+  paceLimited: () => currentReplyPace().level === "easeoff",
+  supporters: supporterSignals,
+  lastReplies: () => replyLog.authors,
+  confirmed: () => new Set(replyLog.sent.filter(isConfirmedReply).flatMap(r => r.postId ? [r.postId] : [])),
+  feed: () => opps.values(),
+  feedStatus: () => flushBusy ? "scanning" : scoreCalls >= MAX_SCORE_CALLS ? "limited" :
+    queue.length ? "scanning" : scanErrorNotified && scoreFailures.size ? "failed" : seen.size ? "ready" : "waiting",
+  rescan,
+  rank: rankScore,
+  read: getLocal,
+  save: safeSet,
+  redraw: () => { if (dockOpen && dockView === "daily") renderDock(); },
+  fetchPage: (path, query) => send<TwttrGetResponse>({ type: "TWTTR_GET", path, query, intent: false }),
+  async score(posts, current) {
+    const picks: Opp[] = [];
+    for (let start = 0; start < posts.length && current(); start += 12) {
+      if (scoreCalls >= MAX_SCORE_CALLS) return { picks, error: "Page scan limit reached. Using the posts already reviewed." };
+      const batch = posts.slice(start, start + 12);
+      const inputs = batch.map((t, i) => ({ i, author: t.author, text: t.text.slice(0, 400), context: t.context?.slice(0, 320) }));
+      scoreCalls++;
+      const result = await send<{ scores?: ScoredPost[]; error?: string }>({ type: "SCORE_POSTS", posts: inputs });
+      if (!current()) break;
+      if (result?.error || !hasCompleteXScores(result?.scores, inputs.map(p => p.i))) {
+        return { picks, error: "Some posts couldn’t be scored. Try Refresh." };
+      }
+      const signals = supporterSignals(Date.now());
+      for (const row of result?.scores ?? []) {
+        const t = batch[row.i];
+        const { text, context } = inputs[row.i];
+        const s = withPeerQuestion(row, text, signals[normalizeWatchHandle(t.author)]);
+        if (!assessXContribution({ ...s, text, context }).eligible) continue;
+        picks.push({
+          id: t.id, author: t.author, name: t.name, avatar: t.avatar, text, context, source: "search",
+          postedAt: t.postedAt, likes: t.likes, views: t.views, replies: t.replies, quotes: t.quotes, reposts: t.reposts, followers: t.followers,
+          score: s.score, category: catId(s.category), reason: s.reason, anchor: s.anchor, replyMove: s.replyMove, replyBrief: s.replyBrief, risk: s.risk,
+        });
+      }
+    }
+    return { picks };
+  },
+  draft(pick) {
+    const o: Opp = opps.get(pick.id) ?? pick;
+    opps.set(o.id, o); // The same grounding, typing handoff and confirmation flow as Replies.
+    void draftFor({ author: o.author, text: o.text, context: o.context, oppId: o.id,
+      angle: initialAngle(o.category), style: preferredReplyStyle(), avatar: o.avatar, products: o.products,
+      name: o.name, isReplyToOwnPost: o.isReplyToOwnPost });
+  },
+});
+
+function openDailyFive() {
+  if (!enabled || invalidated) return;
+  dailyFive.reopen();
+  const alreadyOpen = dockOpen && dockView === "daily";
+  kebabOpen = false;
+  dockOpen = true;
+  dockView = "daily";
+  if (dockPlayOpen) resetPlay();
+  if (goobiWelcomeBack) { goobiWelcomeBack = false; goobiReact("cheer", "Missed you!", "glad you're back", 4000); }
+  touchGoobi();
+  if (!paused && !alreadyOpen) {
+    void refreshOwnStats().catch(() => {}).then(() => { if (!invalidated && enabled && !paused) void maybeRunDailyLearn(); });
+    void ensureTargetOwner();
+  }
+  renderDock();
+}
+
 export function renderDock() {
   if (!enabled || invalidated || isOverlayResizing()) return;
   if (dockPlayOpen && dockRoot?.querySelector(".dplay")) return; // playground is live — ambient re-renders must not tear it down under the user
@@ -5722,32 +5741,19 @@ export function renderDock() {
   root.replaceChildren();
   const n = opps.size;
   if (!dockOpen) {
-    const { mood, line, sub } = goobiStatus();
+    const { mood } = goobiStatus();
     const l = document.createElement("div"); l.className = "l"; l.setAttribute("role", "button"); // div, not button — the pill hosts nested control buttons
     l.tabIndex = 0; // keep keyboard access (it was a <button> before the nested controls)
-    l.onkeydown = (e) => { if (e.target === l && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); l.click(); } };
-    l.title = `${line} — open Goobi`;
-    l.onclick = () => {
-      dockOpen = true;
-      if (dockPlayOpen) resetPlay(); // always open onto the posts list, never a stale playground
-      // Core loop: people who showed up for you come first. Open on their waiting replies and
-      // mentions when any are untended; the cold feed is the fallback, not the landing page.
-      if (dockView === "replies" && threadQueue().people > 0) dockView = "comments";
-      if (goobiWelcomeBack) { goobiWelcomeBack = false; goobiReact("cheer", "Missed you!", "glad you're back", 4000); }
-      touchGoobi();
-      // refreshOwnStats owns the single from:<handle> fetch; run it FIRST so the daily learn
-      // pass reads a warm cache (no double-bill), then the once-a-day trend + measure-pass.
-      void refreshOwnStats().catch(() => {}).then(() => { if (!invalidated) void maybeRunDailyLearn(); });
-      void ensureTargetOwner(); // reset the target list if the account changed
-      renderDock();
-    };
+    l.onkeydown = (e) => { if (e.target === l && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openDailyFive(); } };
+    l.title = "Daily Five — open Goobi";
+    l.onclick = openDailyFive;
     const gh = document.createElement("span"); gh.className = "lgoobi"; l.append(gh); // Goobi IS the launcher icon
     const txt = document.createElement("span"); txt.className = "ltext";
     const waiting = threadQueue().people;
     const l1 = document.createElement("span"); l1.className = "ll1";
-    l1.textContent = waiting ? `${waiting} ${waiting === 1 ? "person" : "people"} showed up` : n ? `${n} reply ${n === 1 ? "spot" : "spots"}` : "Goobi";
+    l1.textContent = "Daily Five";
     txt.append(l1);
-    const summary = waiting ? "Reply to them first" : n ? catSummary() : sub;
+    const summary = paused ? "Paused" : waiting ? `${waiting} showed up` : "Your best bets";
     if (summary) { const l2 = document.createElement("span"); l2.className = "ll2"; l2.textContent = summary; txt.append(l2); }
     l.append(txt);
     if (n && !waiting) { const avs = launcherAvatars(); if (avs) l.append(avs); } // overlapping faces of who to reply to
@@ -5768,7 +5774,7 @@ export function renderDock() {
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(mood);
     return;
   }
-  const d = document.createElement("div"); d.className = "d" + (dockView === "comments" || dockView === "ideas" || dockView === "targets" ? " wide" : "");
+  const d = document.createElement("div"); d.className = "d" + (dockView === "daily" || dockView === "comments" || dockView === "ideas" || dockView === "targets" ? " wide" : "");
   const gstat = goobiStatus();
   const gh = document.createElement("div"); gh.className = "dhgoobi"; gh.title = `${gstat.line} — tap Goobi to play`; gh.setAttribute("role", "button"); gh.tabIndex = 0; gh.setAttribute("aria-label", `${gstat.line}. Open Goobi's playground`); gh.onclick = () => togglePlay();
   gh.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePlay(); } };
@@ -5780,7 +5786,7 @@ export function renderDock() {
   const startToday = new Date(now); startToday.setHours(0, 0, 0, 0);
   const verifiedToday = replyVerificationSummary(replyLog.sent, startToday.getTime(), now);
   const title = document.createElement("div"); title.className = "dtitle";
-  title.textContent = dockView === "replies" ? `${n} reply ${n === 1 ? "spot" : "spots"}` : dockView === "comments" ? "People who showed up for you" : dockView === "ideas" ? "Post ideas" : "Target accounts";
+  title.textContent = dockView === "daily" ? "Your best bets" : dockView === "replies" ? `${n} reply ${n === 1 ? "spot" : "spots"}` : dockView === "comments" ? "People who showed up for you" : dockView === "ideas" ? "Post ideas" : "Target accounts";
   const sub = document.createElement("div"); sub.className = "dsub";
   const cnt = document.createElement("span");
   cnt.textContent = today > 0
@@ -5862,8 +5868,8 @@ export function renderDock() {
     b.onclick = () => { if (dockView !== id) { dockView = id; relationshipsOpen = false; replyToolsOpen = false; renderDock(); } };
     return b;
   };
-  const secondaryView = dockView !== "replies" && dockView !== "comments";
-  modes.append(mkMode("replies", secondaryView ? "← Replies" : "Replies", n), mkMode("comments", "Showed up", commentQueue.untended));
+  const secondaryView = dockView !== "daily" && dockView !== "replies" && dockView !== "comments";
+  modes.append(mkMode("daily", "Daily Five"), mkMode("replies", "Replies", n), mkMode("comments", "Showed up", commentQueue.untended));
   if (secondaryView) {
     const labels: Partial<Record<DockView, string>> = { ideas: "Post ideas", targets: "Target accounts" };
     modes.append(mkMode(dockView, labels[dockView] || "More tools"));
@@ -6027,8 +6033,8 @@ export function renderDock() {
     return;
   }
 
-  if (dockView === "comments") {
-    d.append(buildComments(commentQueue));
+  if (dockView === "daily" || dockView === "comments") {
+    d.append(dockView === "daily" ? buildDailyFive(dailyFive.view()) : buildComments(commentQueue));
     root.appendChild(overlayFrame(d, "dock"));
     goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood);
     return;
@@ -6085,15 +6091,6 @@ export function renderDock() {
   d.append(list);
   renderRelationshipTabs(d); // collapsed summary after the work queue
 
-  const foot = document.createElement("div"); foot.className = "foot";
-  const f1 = document.createElement("div"); f1.className = "foot1";
-  const f2 = document.createElement("div"); f2.className = "foot2";
-  if (!n) { // no spots surfaced — the genuine "nothing to do" / watching state
-    f1.textContent = "No reply spots yet";
-    f2.textContent = "Scroll your feed or scan this page. Goobi collects worthwhile conversations here; you choose what to draft.";
-    foot.append(f1, f2); d.append(foot);
-  }
-
   root.appendChild(overlayFrame(d, "dock"));
   renderList(list);
   goobiDockHandle = mountGoobi(gh, { cell: 3 }); goobiDockHandle.setMood(gstat.mood); // Goobi lives at the top, mood-driven
@@ -6131,18 +6128,17 @@ function installDebugHook(): void {
 /* ---------- boot + SPA route handling ---------- */
 
 async function boot() {
+  const gate = await chrome.storage.local.get([CONFIG.X_DATA_CONSENT_KEY, CONFIG.ANTHROPIC_KEY_KEY, CONFIG.X_COPILOT_KEY]);
+  let xDataConsent = gate[CONFIG.X_DATA_CONSENT_KEY] === "v1";
+  const savedKey = gate[CONFIG.ANTHROPIC_KEY_KEY];
+  let hasAnthropicKey = typeof savedKey === "string" && !!savedKey.trim();
+  let requestedOn = gate[CONFIG.X_COPILOT_KEY] === undefined || gate[CONFIG.X_COPILOT_KEY] === true;
+  if (!requestedOn || !xDataConsent || !hasAnthropicKey) { watchSetupGate(); return; }
   await loadOverlaySizes();
-  let xDataConsent = (await getLocal(CONFIG.X_DATA_CONSENT_KEY)) === "v1";
-  let hasAnthropicKey = Boolean(await getLocal(CONFIG.ANTHROPIC_KEY_KEY));
-  let requestedOn = (await getLocal(CONFIG.X_COPILOT_KEY)) !== false;
-  if (!requestedOn) return;
-  if (!xDataConsent || !hasAnthropicKey) {
-    renderSetupGate(!xDataConsent ? "Review data use in the side panel" : "Add your Anthropic key in the side panel");
-    watchSetupGate();
-    return;
-  }
   enabled = true;
   paused = (await getLocal(CONFIG.X_PAUSED_KEY)) === true; // default not paused
+  dailyDataAvailable = Boolean(await getLocal(CONFIG.TWTTR_KEY_KEY));
+  twttrUnconfigured = !dailyDataAvailable;
   const storedProducts = await getLocal(CONFIG.X_PRODUCTS_KEY);
   xProducts = Array.isArray(storedProducts) ? (storedProducts as ProductItem[]) : [];
   legacyProduct = ((await getLocal(CONFIG.X_PRODUCT_KEY)) as string) || "";
@@ -6201,6 +6197,10 @@ async function boot() {
   void loadFavicons();
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
+    if ([CONFIG.X_DATA_CONSENT_KEY, CONFIG.X_COPILOT_KEY, CONFIG.ANTHROPIC_KEY_KEY, CONFIG.X_MY_HANDLE_KEY,
+      CONFIG.TWTTR_KEY_KEY, CONFIG.X_PAUSED_KEY, CONFIG.X_NICHE_KEY, CONFIG.ANALYSIS_PROVIDER_KEY,
+      CONFIG.JEV_ANALYSIS_CONSENT_KEY, CONFIG.TYPESAFE_KEY_KEY].some(key => changes[key])) dailyFive.reset();
+    dailyFive.sync(changes);
     if (changes[CONFIG.X_DATA_CONSENT_KEY]) xDataConsent = changes[CONFIG.X_DATA_CONSENT_KEY].newValue === "v1";
     if (changes[CONFIG.ANTHROPIC_KEY_KEY]) hasAnthropicKey = typeof changes[CONFIG.ANTHROPIC_KEY_KEY].newValue === "string" && !!changes[CONFIG.ANTHROPIC_KEY_KEY].newValue.trim();
     if (changes[CONFIG.X_COPILOT_KEY]) requestedOn = changes[CONFIG.X_COPILOT_KEY].newValue === undefined || changes[CONFIG.X_COPILOT_KEY].newValue === true;
@@ -6213,7 +6213,12 @@ async function boot() {
       enabled = canUseXBroker(xDataConsent ? "v1" : undefined, requestedOn, hasAnthropicKey ? "configured" : "");
       resetFeedScores(); dismissPanel(); targetDrafts.clear();
       noKeyNotified = false;
-      renderDock(); if (enabled) requestScan();
+      if (!enabled) {
+        opps.clear();
+        dockHost?.remove(); dockHost = null; dockRoot = null;
+      } else {
+        renderDock(); requestScan();
+      }
     }
     if ([CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_MY_POSTS_KEY, CONFIG.X_REPLY_VOICE_KEY, CONFIG.X_EDIT_LEARNING_KEY].some((key) => changes[key])) {
       scoreGeneration++; dismissPanel(); targetDrafts.clear();
@@ -6338,11 +6343,24 @@ async function boot() {
     }
     if (changes[CONFIG.TWTTR_KEY_KEY]) {
       // RapidAPI key changed — let lookups try again and drop the failed-lookup backoff.
-      twttrUnconfigured = false;
+      dailyDataAvailable = Boolean(changes[CONFIG.TWTTR_KEY_KEY].newValue);
+      twttrUnconfigured = !dailyDataAvailable;
+      renderDock();
       for (const [k, v] of authorReach) if (v.failed) authorReach.delete(k);
     }
   });
-  renderDock();
+  // The side panel can bring an already open X home tab back to Daily Five.
+  // Reject page scripts, untrusted senders and tabs with work in progress.
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (msg?.type !== "OPEN_DAILY_FIVE") return false;
+    const ok = sender.id === chrome.runtime.id && sender.url?.split(/[?#]/)[0] === chrome.runtime.getURL("popup.html")
+      && location.pathname === "/home" && enabled && !invalidated && !pendingManualReply && !panelHost && !dockInputFocused();
+    if (ok) openDailyFive();
+    reply({ ok });
+    return false;
+  });
+  if (location.pathname === "/home" && location.hash === "#goobi-daily-five") openDailyFive();
+  else renderDock();
   bodyObs = new MutationObserver(() => requestScan());
   bodyObs.observe(document.body, { childList: true, subtree: true });
 
@@ -6370,9 +6388,10 @@ async function boot() {
   pacePoll = setInterval(() => {
     const pace = currentReplyPace();
     const nextKey = `${pace.level}:${pace.pressure.toFixed(1)}:${pace.resetAt ?? 0}`;
-    if (nextKey === lastPaceKey) return;
+    if (nextKey === lastPaceKey && !(dockOpen && dockView === "daily")) return;
     const wasEaseoff = lastPaceKey.startsWith("easeoff:");
     lastPaceKey = nextKey;
+    if (wasEaseoff && pace.level !== "easeoff") dailyFive.reset();
     if (!dockInputFocused()) renderDock();
     if (wasEaseoff && pace.level !== "easeoff") requestScan();
   }, 30_000);

@@ -14,7 +14,7 @@ const bundled = await build({
   bundle: true, write: false, format: "esm", platform: "node",
 });
 const api = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
-const { CONFIG: K, onboardingProgress, onboardingStage, onboardingProvidersReady,
+const { CONFIG: K, initialPage, onboardingProgress, onboardingStage, onboardingProvidersReady,
   isXOnboardingConfigured, shouldShowXOnboarding, transitionXOnboarding: transition } = api;
 const reviewerKeys = [K.JEV_REVIEW_MODE_KEY, K.JEV_REVIEW_CONSENT_KEY, K.JEV_REVIEW_LOG_KEY];
 const validInputs = { anthropicKey: " claude-test-key ", typesafeKey: " jev-test-key ", xConsent: true, jevConsent: true };
@@ -41,6 +41,12 @@ function blocked(store, action, input) {
 }
 
 assert(shouldShowXOnboarding({}));
+assert.equal(initialPage({}), "local", "fresh installs start in free mode before paid provider setup");
+assert.equal(initialPage({ [K.LI_COPILOT_KEY]: true }), "settings", "LinkedIn-only users can manage their existing setup");
+const choices = api.renderXOnboarding({});
+assert(choices.indexOf("x-onboarding-choose-claude") < choices.indexOf("x-onboarding-choose-jev"));
+assert.match(choices, /charge for scans and drafts/);
+assert.match(choices, /data-action="local-mode"/);
 assert.equal(onboardingStage({}), "welcome");
 assert.equal(onboardingProgress({}), null);
 for (const action of ["providers", "focus", "finish"]) blocked({}, action, validInputs);
@@ -51,6 +57,8 @@ for (const metadata of [null, "secret", { version: 2, stage: "finish" }, { versi
 // Selecting a recommendation is navigation, never implicit consent or activation.
 const selected = advance({}, "choose-jev").next;
 assert.equal(onboardingStage(selected), "providers");
+assert.equal(initialPage(selected), "setup");
+assert.match(api.renderXOnboarding(selected), /X may restrict accounts/);
 assert.equal(selected[K.ANALYSIS_PROVIDER_KEY], undefined);
 assert.equal(selected[K.X_COPILOT_KEY], undefined);
 assert.equal(selected[K.X_DATA_CONSENT_KEY], undefined);
@@ -76,6 +84,13 @@ blocked(connected, "finish");
 for (const input of [{}, { focus: "  " }, { focus: "x".repeat(2001) }, { focus: "Engineering", voice: "x".repeat(6001) }]) blocked(connected, "focus", input);
 const focused = advance(connected, "focus", { focus: " Reliable software ", voice: " Plain and curious " }).next;
 assert.equal(focused[K.X_NICHE_KEY], "Reliable software");
+assert.equal(initialPage(focused), "setup", "pending finish is not activated by success on the focus page");
+assert.match(api.renderXOnboarding(focused), /Enable Goobi and open Daily Five/);
+blocked(connected, "focus", { focus: "founders", handle: "https://x.com/someone" });
+blocked(connected, "focus", { focus: "founders", handle: "longer_than_fifteen" });
+const named = advance(connected, "focus", { focus: "founders", handle: " @a_user " }).next;
+assert.equal(named[K.X_MY_HANDLE_KEY], "a_user");
+assert.equal(named[K.X_MY_FOLLOWERS_KEY], 0);
 assert.equal(focused[K.X_VOICE_KEY], "Plain and curious");
 assert.equal(onboardingStage(JSON.parse(JSON.stringify(focused))), "finish");
 assert.equal(focused[K.X_COPILOT_KEY], false);
@@ -86,6 +101,8 @@ assert.equal(finished.next[K.X_PAUSED_KEY], false);
 assert.equal(finished.result.completed, true);
 assert.equal(finished.result.launchX, true);
 assert(!shouldShowXOnboarding(finished.next));
+assert.equal(initialPage(finished.next), "settings", "configured users keep their current home screen");
+assert.equal(initialPage({ ...finished.next, [K.X_PAUSED_KEY]: true }), "settings");
 
 // Removed credentials/consent or changed providers cannot be bypassed by resumption.
 for (const key of [K.ANTHROPIC_KEY_KEY, K.TYPESAFE_KEY_KEY, K.X_DATA_CONSENT_KEY, K.JEV_ANALYSIS_CONSENT_KEY]) {

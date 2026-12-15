@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
-const required = ["manifest.json", "service-worker.js", "popup.html", "popup.js", "community.html", "community.js", "x-copilot.js", "linkedin-copilot.js"];
+import { files as required } from "./release-files.mjs";
 
 for (const name of required) {
   const path = join(dist, name);
@@ -17,6 +17,12 @@ for (const name of required) {
 
 const manifest = JSON.parse(readFileSync(join(dist, "manifest.json"), "utf8"));
 const failures = [];
+if (manifest.version !== JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version) failures.push("manifest and package versions differ");
+const allowedHosts = ["https://api.anthropic.com/*", "https://api.typesafe.ai/*", "https://twitter241.p.rapidapi.com/*"];
+if (JSON.stringify(manifest.host_permissions) !== JSON.stringify(allowedHosts)) failures.push("unexpected API host permissions");
+if (manifest.content_scripts?.length !== 2 || JSON.stringify(manifest.content_scripts[0].matches) !==
+    JSON.stringify(["https://x.com/*", "https://twitter.com/*"]) || manifest.content_scripts[0].all_frames !== false)
+  failures.push("unexpected social integration scope");
 if (manifest.manifest_version !== 3) failures.push("manifest_version must be 3");
 if (manifest.name !== "Goobi") failures.push("manifest name must be Goobi");
 if (manifest.background?.service_worker !== "service-worker.js") failures.push("service worker path is invalid");

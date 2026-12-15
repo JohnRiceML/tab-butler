@@ -2,7 +2,14 @@
 
 Notable changes + the phase-transition record. The day-to-day lives in git history.
 
-## Unreleased
+## 0.2.0 · GitHub beta build · December 14, 2026
+
+- **Free mode** opens with a working sample and a local Daily Five. Paste links and notes, star regulars, skip, undo and check off picks without an API key.
+- **Connected Daily Five** opens first on X. See up to five different people, with priority for returning commenters and clear reasons. Scans use the configured provider. Skip uses already scored posts.
+- **Installation** now uses an allowlisted ZIP and checksum. Added the MIT license, installation screenshots, troubleshooting, privacy contacts and a clean-profile test launcher.
+- **Manual social actions** replace scripted Follow and prefilled composer links. Setup introduces Claude only first and makes data sharing and costs explicit.
+
+## Earlier development notes
 
 - **Reply in your own style.** Goobi can learn length, capitalization, punctuation and question habits from up to 200 recent public X replies. Community Spark favors one short answer or reaction and reserves questions for Ask or a custom instruction.
 - **Prioritize people who return.** Best fit keeps some credit for comments on different originals even when general visitor bonuses pause. Best bets can open a focused X feed of recent posts by up to 12 repeat commenters.

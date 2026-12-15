@@ -8,8 +8,8 @@ Every doc follows the same template: **What it does for the user → How the use
 
 ## The flows
 
-### Core surfaces — Replies, Comments, and More tools
-- [First-run X onboarding](x-onboarding.md) — resumable provider, consent, and focus setup, followed by a first-reply walkthrough.
+### Core surfaces — Daily Five, Replies, Showed up, and More tools
+- [Daily Five and first run](x-onboarding.md) covers free link lists, optional AI setup, consent and the first-reply walkthrough.
 - [LinkedIn comment opportunities](linkedin-comments.md) — focused LinkedIn v1: scan the feed, score comment fit, draft, and let Copy & review immediately record Commented/remove the opportunity without touching the composer; exact Undo remains available.
 - [Reply spots](reply-spots.md) — the core copilot: scan the feed → Jev or Claude scores reply-worthiness → badge the good ones → Claude drafts a reply in your voice → copy it and open the exact post for a manual paste/review/post.
 - [Comments / Tend your threads](tend-threads.md) — the warmest queue: reply to people who already replied to or mentioned you, freshest first, with exact completion matches and manual done.

@@ -206,7 +206,7 @@ pacing layer are **updated 2026-07-29** (prompt/pacing refresh shipping in paral
 | Thunder/Phoenix OON reach (follower count ≠ ceiling) | `reply-recommendation.ts` `reachableAudience` + discovery lane; `targets.ts` `TARGET_BAND {2,25}` / `MEGA_CAP 500k` / `inReachBand`; `prompts.ts` FOLLOWER TIER | prompts **updated 2026-07-29**; bands are product priors |
 | Multi-action scoring mix | `learn-stats.ts` `W_REPLY=2.0`; `momentum.ts` `POST_BONUS=18`; `prompts.ts` LEVER MAP + PROFILE CLICK | magnitudes are priors; prompts **updated 2026-07-29** |
 | Negative signals (block/mute/report neg-weights) | `prompts.ts` tone-deboost + throttle; `reply-hygiene.ts` dup / ghost-ban deboost | prompts **updated 2026-07-29** |
-| Author-diversity attenuation + pacing | `reply-recommendation.ts` `diversityFactor` (0.58–0.84); `reply-hygiene.ts` per-hour caps; `human-pacing.ts` jitter; `momentum.ts` `dailyShape` spacing | pacing **updated 2026-07-29** |
+| Author-diversity attenuation + pacing | `reply-recommendation.ts` `diversityFactor` (0.58–0.84); `reply-hygiene.ts` local pace guidance, `momentum.ts` `dailyShape` spacing | pacing **updated 2026-07-29** |
 | Integrated spam / policy | `reply-hygiene.ts` `jaccard`/`isDuplicateReply`; `prompts.ts` BANGER SCREEN + bait ≤0.3 | prompts **updated 2026-07-29** |
 | Premium as ranking input | `config.ts` `X_PREMIUM_KEY` — honest covariate, **never** a score input | unchanged — designed omission |
 

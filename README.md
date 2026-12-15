@@ -1,198 +1,73 @@
-# Goobi
+# <img src="extension/src/icons/goobi-48.png" width="38" alt=""> Goobi
 
-A draft-only **X/Twitter reply and LinkedIn comment copilot** with a cute pixel pet. The recommended setup uses **Jev to find
-conversations and Claude to draft replies**, with your own API keys.
+**Five conversations worth your time.** Collect X posts in a Chrome side panel, put the people who keep coming back first, and finish your list for the day.
 
-Start in **Showed up**. Choose one of the first three people, read the thread and answer if you have something to add. Check **Replies → Best** for relevant new conversations. Use **Reach** for wider discovery. Goobi drafts a short reply in your voice. You edit and post it yourself. Basic feed use needs no RapidAPI key.
+**[Download Goobi for Chrome ↓](https://github.com/JohnRiceML/tab-butler/raw/refs/heads/main/downloads/goobi-chrome.zip)** · [First-run guide](docs/flows/x-onboarding.md) · [Privacy](PRIVACY.md) · [Get help](https://github.com/JohnRiceML/tab-butler/issues/new)
 
-Open **Your circle** to see how many people replied to you during the week after you answered them and how many returned on multiple days. This is a local sample. [How Goobi ranks conversations](docs/flows/reciprocity.md) explains the evidence and minimum samples. The [December 2026 X review](docs/INTEL.md) separates X’s For You feed from conversation ranking.
+Free, open source, and usable without an account, API key, or terminal. This is an unpacked desktop Chrome beta. AI features are optional and use paid API accounts.
 
-- **Finds posts worth replying to** — scores your timeline with Claude by default, marks the
-  good ones in-feed with an explainable growth lane, and ranks them in an always-on dock.
-- **Finds LinkedIn comment opportunities** — a separate, focused feed radar evaluates
-  person fit, post fit, and whether you have a truthful contribution; incomplete, generic, and high-risk fits fail closed. It drafts a
-  specific comment from LinkedIn-first voice notes, shared voice, and an optional non-stored real detail,
-  shows the post author's local profile image, and copies it for manual review. **Copy & review**
-  immediately labels the item **Commented**, records a local activity mark, and removes it from
-  the queue; Undo is available. This shortcut is not platform verification. It never clicks Comment, fills a composer, reacts, connects,
-  follows, or submits on your behalf.
-- **Brings warm comments to the top** — the Showed up queue prioritizes
-  recent people who replied to or mentioned you, with reply-history matching and
-  a manual done control. Cold Target discovery stays available one level down.
-- **Turns X replies into a typing challenge** — draft in *your* voice, edit or
-  regenerate, then choose **Start typing**. Click X's Reply control and type into
-  its native composer while Goobi highlights the reference and shows matched
-  characters and current match percentage. Take your time and personalize freely.
-  Off-page results open the exact status in the same tab. You review, post, and
-  mark it posted yourself; completing the challenge never counts as posting.
-- **Builds a Fresh Reach account radar** — every hunt rotates through focused and broad X-data
-  searches, remembers promising accounts for 30 days, and scans a diverse bounded slice
-  of practical and massive accounts for new originals. Massive accounts can enter the
-  radar, but their posts still need an unusually open thread and a specific contribution.
-  A second quality gate requires an exact detail and useful contribution; live cards
-  show the observed age/replies/audience evidence and cool when it expires. On the Reach sort, the strongest
-  live candidate appears as **Best observed reach opening now**, using content fit × live
-  opportunity with only a bounded measured-momentum lift—not simply the biggest account.
-  Premium is conversation context, never a promised For You or impressions boost.
-- **Keeps today's work available** — expand today's pace details for a scorecard of verified replies
-  and posts against your own conservative goals.
-- **Writes from your `SOUL.md`** — a local, user-owned creative brief supplies beliefs,
-  earned experience, recurring themes, and boundaries while learned voice controls style.
-- **Offers Jev-only fast analysis** — one toggle switches X and LinkedIn opportunity
-  analysis to Jev while Claude continues writing comments. Jev selects source excerpts
-  and predefined contribution directions, with brief rubric reasons and no automatic
-  Claude fallback. Enable it in the recommended Jev setup under **Conversations**.
-- **Optionally reviews comments with Jev** — a separately enabled TypeSafe reviewer checks
-  requested X and LinkedIn drafts for unsupported experience, POV conflicts, and empty
-  contributions. Observation mode records potential issues without altering drafts. See
-  [the evaluation and setup notes](docs/flows/jev-comment-review.md).
-- **Keeps reply activity deliberate** — volume / repeat-author / duplicate guards
-  support a manual typing and posting flow. Goobi never clicks Reply, inserts text,
-  or submits for you. Manual typing does not guarantee X will not flag a reply.
-- **Goobi, the pet** — a pixel blob that mirrors your real activity (hunting,
-  thinking, sleeping) and a playground where you feed him the replies you sent.
-- **`tab-butler` CLI** — list / kill / Claude-clean localhost dev servers from the
-  terminal.
+## Install in Chrome
 
-See the [flow docs center](docs/flows/README.md) for how each feature works end to end,
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design,
-[docs/SYSTEM.md](docs/SYSTEM.md) for where things live, [docs/goobi.md](docs/goobi.md)
-for the mascot, [PRIVACY.md](PRIVACY.md) for the private-beta data notice,
-[docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md) for external-release gates,
-[HANDOFF.md](HANDOFF.md) for the maintainer runbook, and [CHANGELOG.md](CHANGELOG.md)
-for what shipped + what's next.
+1. [Download the install ZIP](https://github.com/JohnRiceML/tab-butler/raw/refs/heads/main/downloads/goobi-chrome.zip) and extract it into a folder you’ll keep, such as **Documents → Goobi**. Use this download instead of GitHub’s green **Code** menu.
+2. Paste `chrome://extensions` into Chrome’s address bar. Turn on **Developer mode** in the top right.
+3. Click **Load unpacked**. Choose the extracted folder containing `manifest.json`. Keep the folder in place.
+4. The welcome tab opens in **Free mode**. Click **Try a sample**. To reopen Goobi, click the puzzle piece in Chrome’s toolbar, pin Goobi and click its coral icon.
 
-> Renamed from **Tab Butler** → **Goobi** when the X copilot became the focus. Many
-> internal identifiers + the `cli/` still say "tab-butler" — tracked in the changelog.
-> The original tab manager was removed from the extension in December 2026 (see the changelog).
+If your browser is managed and Developer mode is unavailable, check with your administrator. [Chrome’s installation guide](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) · [ZIP checksum](downloads/goobi-chrome.zip.sha256)
 
-## Layout
+<p>
+  <img src="docs/images/free.png" width="31%" align="top" alt="Free mode with the link box and Try a sample button">
+  <img src="docs/images/sample.png" width="31%" align="top" alt="Daily Five with five fictional posts, stars, Skip and Done">
+  <img src="docs/images/setup.png" width="31%" align="top" alt="Optional provider setup and cost disclosure">
+</p>
 
-```
-extension/    MV3 Chrome/Edge extension (TypeScript, esbuild) — the X and LinkedIn copilots + Goobi
-cli/          Zero-dep Node CLI — list/kill/Claude-clean localhost dev servers
-proxy/        Next.js proxy (parked) — optional hosted Claude tier; not on the live path
-docs/         Architecture, system map, mascot reference
-```
+## Your first five
 
-## Download and run
+Try the sample without connecting anything. Star a person, skip a post, then click **Done**. Choose **Exit sample** to start your own list.
 
-Prerequisites: Git, Chrome or Edge, and Node.js 20 or newer. For the recommended
-setup, bring a TypeSafe API key for Jev analysis and an Anthropic API key for Claude
-drafting. Claude-only analysis remains available. RapidAPI enrichment is optional.
+- **Paste links.** On X, use Share → Copy link. Paste one public post link per line in Goobi. Add a space and a note after a link to remind yourself why it mattered.
+- **Choose who comes first.** Click **Add posts**. Goobi organizes up to 50 links into five spots, one per author. Starred people come first, then newer posts. Open a handle to read and reply on X yourself.
+- **Finish or replace a pick.** Done tracks progress locally. Skip brings in another eligible post. Undo restores your last change. Your list resets at local midnight. Stars stay until removed.
 
-```bash
+## What costs money?
+
+| Feature | What you need |
+| --- | --- |
+| Free Daily Five, stars, notes, progress and sample | Just Chrome. Links stay local until you open them. |
+| Automatic feed scoring and reply drafts | **Set up AI → Claude only** and your own billed Anthropic API key. |
+| Optional Jev analysis with Claude drafts | TypeSafe and Anthropic API keys. |
+| Optional public timeline and reply-history checks | Saved X handle and a compatible twitter241 RapidAPI plan. Provider quotas and charges vary. |
+
+Chat subscriptions don’t cover API usage. With the copilot enabled, feed analysis can spend credits automatically. Drafts run on request. **Returning to Free mode leaves previously enabled integrations active.** Turn them off in Settings to stop scans.
+
+### Automatic Daily Five
+
+After setup, open Goobi on X. It starts with posts already loaded on the page. **Scan page** checks what’s available. With authorized X data access and enough history, Goobi can also check up to 12 returning commenters’ timelines without scrolling. A check can use up to 24 data lookups and score up to 18 additional posts. You may see fewer than five if there aren’t enough good matches.
+
+Choose **Draft** to review and edit a suggestion. You decide what to write and post. Goobi never follows, likes, sends messages or publishes on your behalf. **Showed up** holds replies and mentions. **Replies** opens the wider queue. [How ranking works](docs/flows/reciprocity.md)
+
+**Platform limits** · The optional integrations read website content and add interface elements. They are independent of X and LinkedIn. Only enable integrations you have authorization to use. Review [X’s automation rules](https://help.x.com/en/rules-and-policies/x-automation) and [LinkedIn’s extension restrictions](https://www.linkedin.com/help/linkedin/answer/a1341387/prohibited-software-and-extensions). Account restrictions are possible. A third-party API subscription does not establish permission from a platform. Free mode works with both integrations off.
+
+## Update or troubleshoot
+
+- **Update** by replacing the contents of the same folder with the new ZIP contents. Open `chrome://extensions`, click Goobi’s reload arrow, and refresh open X or LinkedIn tabs. Unpacked builds do not update automatically. Removing the extension can erase local settings and history.
+- **Missing manifest** usually means you selected the ZIP, a parent directory, or the full source download. Select the folder where you can see `manifest.json`.
+- **No suggestions yet?** Use **Try a sample** in Free mode. For automatic picks, check your provider billing, saved focus, signed-in X account and pause state. A new account won’t have returning-commenter history yet.
+- **Questions or bugs** go to [GitHub Issues](https://github.com/JohnRiceML/tab-butler/issues). Omit keys, private messages and identifying screenshots. See [security reporting](SECURITY.md).
+
+## Build from source
+
+Use Node.js 20 or newer and Git. From a terminal run
+
+```sh
 git clone https://github.com/JohnRiceML/tab-butler.git
 cd tab-butler
 npm run setup
 npm run verify
 ```
 
-`npm run setup` performs a locked install from `extension/package-lock.json`.
-`npm run verify` type-checks the source, runs every `test-*.mjs` suite, builds the
-extension, and confirms that `extension/dist/` is a complete MV3 package.
+Load `extension/dist/` in Chrome. Run `npm run package:chrome` with zip and unzip installed to rebuild the download. Development builds can include a local settings seed. Never distribute a watch build or commit your keys.
 
-To install the verified build:
+[Handoff](HANDOFF.md) · [Release checks](docs/RELEASE-CHECKLIST.md) · [Architecture](docs/ARCHITECTURE.md) · [Feature guides](docs/flows/README.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
-1. Open `chrome://extensions` (or `edge://extensions`).
-2. Turn on **Developer mode**.
-3. Click **Load unpacked**.
-4. Select the generated `extension/dist/` folder.
-5. Follow the welcome guide: choose Jev + Claude (recommended) or Claude-only,
-   add your own provider keys, and accept the relevant data disclosures. API usage
-   is billed by your providers; a chat subscription is not an API key.
-6. Set and save your focus. Voice notes are optional. Saved steps resume if you
-   close setup; **Conversations → Guided X setup** reopens it any time.
-7. Review the first-reply walkthrough and choose **Enable Goobi + open X**. Browse
-   a few posts, open Goobi, and use **Scan this page** to refresh reply spots. Request
-   a draft, choose **Start typing**, and type into X's reply box before reviewing and
-   posting yourself. LinkedIn can be enabled separately and keeps its copy flow.
-
-See [the first-run guide](docs/flows/x-onboarding.md) for setup, resumption, and the
-first-reply checklist. Keys are saved locally; setup does not make paid test calls.
-
-X scoring/drafting and LinkedIn
-scoring/drafting each stay off until their own disclosure is accepted and an Anthropic key is stored.
-Selecting Jev changes analysis for both enabled social copilots and requires its
-separate consent and TypeSafe key. Existing provider choices are preserved; nothing
-switches providers merely by updating. Refresh existing social tabs after every rebuild.
-
-## Extension development
-
-```bash
-cd extension
-npm ci
-npm run verify
-```
-
-Useful individual commands:
-
-```bash
-npm run typecheck    # TypeScript only
-npm test             # all zero-cost unit/regression suites
-npm run build        # esbuild → dist/
-npm run check:dist   # validate the generated unpacked package
-```
-
-> After an update, check the extension's permissions and grant any browser-requested
-> additions. Avoid uninstalling an existing setup just to update it: uninstalling can
-> erase its local settings and activity.
-
-## Tests
-
-```bash
-npm test
-```
-
-The root command delegates to the extension's deterministic runner, which discovers
-every `extension/scripts/test-*.mjs` suite. Live provider/model evaluation scripts
-are deliberately excluded because they require credentials and incur usage costs.
-
-## Dev servers — the CLI
-
-A browser extension can't kill a process, and the terminal is the natural home for
-dev-server hygiene anyway:
-
-```bash
-node cli/tab-butler.mjs ls          # list listening dev servers (port, RAM, uptime)
-node cli/tab-butler.mjs kill 6006   # SIGTERM whatever listens on :6006
-ANTHROPIC_API_KEY=sk-ant-... node cli/tab-butler.mjs clean   # Claude picks stale ones; asks first
-cd cli && npm link                  # optional: global `tb ls` / `tb clean`
-```
-
-Zero dependencies. Only touches dev runtimes *listening* on a port. See
-[cli/README.md](cli/README.md).
-
-## Privacy (read before publishing)
-
-Local-first + BYO-key. The extension never sends tab titles, URLs, or browsing history:
-
-- **X copilot** sends **post text** to Claude — that's inherent to scoring + drafting
-  a reply. Author handles also go to the Twttr (RapidAPI) provider for follower
-  counts. Your saved SOUL.md is sent only when you explicitly request a reply draft,
-  Post ideas, or an idea rewrite; it is not sent for ambient scoring.
-  An off-page typing reference stays in per-tab Chrome session storage for up to
-  30 minutes and restores only for the same account and exact target post.
-- **LinkedIn copilot** sends feed post text visible to you, displayed author names, bounded visible headline/person-or-company/connection-label context, your user-written LinkedIn comment thesis, and shared focus when set to Claude for enabled ambient scoring. It does not fetch profiles. The selected post plus the same thesis/author context, shared focus when set, shared and
-  LinkedIn-specific voice, SOUL.md, its fit guidance, steer, and any transient Real detail are sent only
-  when you request a comment draft; redrafting also sends your edited draft. Real detail is not stored.
-  Its activity ledger is separate from X, and it does not
-  read LinkedIn messages.
-- **Personal posting model** parses an optional X account-content CSV in the side panel and
-  discards its raw rows after building an owner-scoped aggregate. Only correlation-labeled
-  structure/length counts and rates go to Claude when you explicitly generate Ideas or select
-  Community Spark; another saved handle cannot use the model.
-
-Claude is gated behind an explicit opt-in / a set key; keys live in `chrome.storage`
-/ the service worker, never bundled or on-page. The Chrome Web Store limited-use
-disclosures + a posted privacy policy must cover public post text from both social surfaces. See the
-[architecture doc](docs/ARCHITECTURE.md) § Privacy and the
-[changelog](CHANGELOG.md) § Before store submission.
-
-## Status
-
-v1, actively iterated. The full X copilot (scan → score → badge → draft, Replies/Comments/Ideas/Targets dock,
-Goobi + playground, account safety, profile/reply/post learning loops), focused
-LinkedIn comment copilot, and CLI all work. Not yet wired: the managed proxy tier (parked and excluded
-from the shipping extension) and a few store-prep items, including the public privacy policy. See
-[CHANGELOG.md](CHANGELOG.md).
+The repository retains its original name, Tab Butler. The legacy [CLI](cli/README.md) and parked proxy are separate from the browser download.
