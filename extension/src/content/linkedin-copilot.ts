@@ -187,6 +187,7 @@ let draft: DraftState | null = null;
 let liGoobiHandle: GoobiHandle | null = null;
 // The pet is created once and moved between renders so its animation never restarts.
 let liGoobiCreature: HTMLElement | null = null;
+let draftExtrasOpen = false;
 let confirmedReactionUntil = 0;
 let confirmedReactionTimer: number | undefined;
 const reducedMotionQuery = matchMedia("(prefers-reduced-motion: reduce)");
@@ -1324,6 +1325,10 @@ const DOCK_CSS = `
   .score { flex:0 0 auto; padding:3px 7px; border-radius:999px; background:var(--li-pale); color:var(--li-blue-deep); font-size:10px; font-weight:850; white-space:nowrap; }
   .review-state { margin-top:8px; display:inline-flex; align-items:center; gap:5px; padding:4px 7px; border-radius:999px; background:var(--li-pale); color:var(--li-blue-deep); font-size:10px; font-weight:850; }
   .review-state::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--li-blue); }
+  .excerpt-link { cursor:pointer; }
+  .draft-extras { margin-top:8px; }
+  .draft-extras > summary { cursor:pointer; color:#52606c; font-size:12px; font-weight:600; }
+  .excerpt-link:hover { color:#0a66c2; }
   .excerpt { display:-webkit-box; margin-top:6px; overflow:hidden; color:#52606c; font-size:12px; line-height:1.42; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
   .reason { margin-top:7px; color:#34495e; font-size:11px; font-weight:700; }
   .guidance { display:grid; gap:5px; margin-top:8px; padding:8px 9px; border-radius:10px; background:#f3f6f8; color:#52606c; font-size:11px; }
@@ -1620,7 +1625,16 @@ function renderDraft(body: HTMLElement): void {
     detailHint.textContent = awaitingRequiredDetail
       ? `${opportunity.missingDetailPrompt || "Add the exact fact or experience Goobi may safely use."} Sent only for this draft and not stored.`
       : "Sent only for this draft and not stored. Without it, Goobi will reason from the post instead of inventing your experience.";
-    panel.append(detailLabel, personalDetail, detailHint);
+    // Optional extras stay folded so the draft and its buttons are what you see.
+    const extras = document.createElement("details");
+    extras.className = "draft-extras";
+    extras.open = awaitingRequiredDetail || draftExtrasOpen || !!draft.personalDetail.trim() || !!draft.steer.trim();
+    extras.addEventListener("toggle", () => { draftExtrasOpen = extras.open; });
+    const extrasSummary = document.createElement("summary");
+    extrasSummary.textContent = "Add a detail or steer the rewrite";
+    if (!awaitingRequiredDetail) extras.appendChild(extrasSummary);
+    extras.append(detailLabel, personalDetail, detailHint);
+    panel.appendChild(extras);
     const steerLabel = document.createElement("label");
     steerLabel.className = "steer-label";
     steerLabel.textContent = awaitingRequiredDetail ? "Draft instruction (optional)" : "Redraft instruction";
@@ -1634,11 +1648,11 @@ function renderDraft(body: HTMLElement): void {
       if (draft?.id === opportunity.id) draft.steer = steer.value;
     });
     steer.addEventListener("keydown", (event) => event.stopPropagation());
-    panel.append(steerLabel, steer);
+    extras.append(steerLabel, steer);
     const steerHint = document.createElement("div");
     steerHint.className = "steer-hint";
     steerHint.textContent = "Uses the edited draft above as the rewrite base and replaces it with a new version.";
-    panel.appendChild(steerHint);
+    extras.appendChild(steerHint);
     const actions = document.createElement("div");
     actions.className = "draft-actions";
     const copy = button("Copy & review", "primary", () => void copyAndReviewDraft(opportunity.id, textarea.value));
@@ -1698,37 +1712,25 @@ function renderOpportunityCard(opportunity: Opportunity): HTMLElement {
   const excerpt = document.createElement("div");
   excerpt.className = "excerpt";
   excerpt.textContent = opportunity.text;
-  const reason = document.createElement("div");
-  reason.className = "reason";
-  reason.textContent = `Post · ${opportunity.postReason}`;
-  main.append(meta, excerpt, reason);
-  const person = document.createElement("div");
-  person.className = "reason person-reason";
-  person.textContent = `Person · ${opportunity.personReason}`;
-  main.appendChild(person);
+  excerpt.classList.add("excerpt-link");
+  excerpt.title = "Show this post in the feed";
+  excerpt.addEventListener("click", () => {
+    selectedId = opportunity.id;
+    renderDock();
+    scrollToOpportunity(opportunity.id);
+  });
+  main.append(meta, excerpt);
   if (inReview) {
     const reviewState = document.createElement("div");
     reviewState.className = "review-state";
     reviewState.textContent = "Copied · waiting for you to post";
     main.appendChild(reviewState);
   }
-  if (opportunity.anchor || opportunity.replyBrief || opportunity.relationshipNote) {
+  // Scorer internals (anchor, lane, brief, fit reasons) feed the drafter, not the user.
+  const needsDetail = opportunity.decision === "needs_detail" && !!opportunity.missingDetailPrompt;
+  if (needsDetail || opportunity.relationshipNote) {
     const guidance = document.createElement("div");
     guidance.className = "guidance";
-    if (opportunity.anchor) {
-      const anchor = document.createElement("div");
-      const label = document.createElement("span");
-      label.textContent = "Engage";
-      anchor.append(label, document.createTextNode(` ${opportunity.anchor}`));
-      guidance.appendChild(anchor);
-    }
-    if (opportunity.replyBrief) {
-      const move = document.createElement("div");
-      const label = document.createElement("span");
-      label.textContent = `Useful move · ${opportunity.commentLane.replace(/_/g, " ")}`;
-      move.append(label, document.createTextNode(` ${opportunity.replyBrief}`));
-      guidance.appendChild(move);
-    }
     if (opportunity.decision === "needs_detail" && opportunity.missingDetailPrompt) {
       const needed = document.createElement("div");
       const label = document.createElement("span");
@@ -1751,19 +1753,14 @@ function renderOpportunityCard(opportunity: Opportunity): HTMLElement {
     ? button("Add your detail", "primary", () => beginDetailDraft(opportunity.id))
     : button("Draft comment", "primary", () => void draftComment(opportunity.id));
   draftButton.disabled = paused || draft?.state === "drafting";
-  const view = button("View", "quiet", () => {
-    selectedId = opportunity.id;
-    renderDock();
-    scrollToOpportunity(opportunity.id);
-  }, "Scroll to and highlight this exact feed post");
-  const posted = button(inReview ? "Mark posted" : "I already commented", inReview ? "danger" : "quiet", () => void markPosted(opportunity.id), "Record this comment only after it is live on LinkedIn");
-  const dismiss = inReview
-    ? button("Not posted", "quiet", () => void dismissReview(opportunity.id), "Remove the in-review receipt without changing confirmed activity")
-    : null;
-  const skip = button("Skip", "quiet", () => skipOpportunity(opportunity.id), "Remove this suggestion for the current session");
-  actions.append(draftButton, view, posted);
-  if (dismiss) actions.appendChild(dismiss);
-  if (!inReview) actions.appendChild(skip);
+  if (inReview) {
+    const posted = button("Mark posted", "danger", () => void markPosted(opportunity.id), "Record this comment only after it is live on LinkedIn");
+    const dismiss = button("Not posted", "quiet", () => void dismissReview(opportunity.id), "Remove the in-review receipt without changing confirmed activity");
+    actions.append(draftButton, posted, dismiss);
+  } else {
+    const skip = button("Skip", "quiet", () => skipOpportunity(opportunity.id), "Remove this suggestion for the current session");
+    actions.append(draftButton, skip);
+  }
   card.append(main, actions);
   return card;
 }
@@ -1831,7 +1828,6 @@ function renderReadyBody(container: HTMLElement): void {
   const readyCount = items.filter((opportunity) => opportunity.decision === "comment").length;
   const detailCount = items.filter((opportunity) => opportunity.decision === "needs_detail").length;
   const diversityHeldCount = Math.max(0, opportunities.size - items.length);
-  const notSelectedCount = skippedPostCount + policyBlockedPostCount + diversityHeldCount;
   const stats = document.createElement("div");
   stats.className = "stats";
   const count = document.createElement("div");
@@ -1840,8 +1836,6 @@ function renderReadyBody(container: HTMLElement): void {
   strong.textContent = String(readyCount);
   count.append(strong, document.createTextNode(" ready"));
   if (detailCount) count.append(document.createTextNode(` · ${detailCount} needs your detail`));
-  if (scoredPostCount) count.append(document.createTextNode(` · ${scoredPostCount} checked`));
-  if (notSelectedCount) count.append(document.createTextNode(` · ${notSelectedCount} not selected`));
   if (inFlight.size || queue.length) count.append(document.createTextNode(` · ${inFlight.size + queue.length} ${scoringError ? "waiting to retry" : "scoring"}`));
   if (pendingIds.size) {
     const pending = document.createElement("span");
