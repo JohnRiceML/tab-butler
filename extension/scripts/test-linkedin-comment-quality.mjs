@@ -27,6 +27,8 @@ ok(m.linkedinCommentIssues("One question? A second question?").some((issue) => i
 ok(m.linkedinCommentIssues("A useful thought with https://example.com").some((issue) => issue.code === "unsolicited_pitch"), "unsolicited links are rejected");
 ok(!m.linkedinCommentIssues("The source is https://example.com", { allowLink: true }).some((issue) => issue.code === "unsolicited_pitch"), "an explicitly invited link can pass");
 ok(m.linkedinCommentIssues("Sentence one. Sentence two. Sentence three. Sentence four.").some((issue) => issue.code === "mini_essay"), "mini-essay shape is flagged for repair");
+ok(m.linkedinCommentIssues("Sentence one. Sentence two. Sentence three.").some((issue) => issue.code === "mini_essay"), "three sentences is now too many");
+ok(m.linkedinCommentIssues("Which team size did this stop working at, and what broke first when you hit that point in the rollout across the wider org this year, and how long did it take the managers on those teams to notice the problem themselves?").some((issue) => issue.code === "too_long"), "comments over 200 characters are sent back for a shorter rewrite");
 ok(m.linkedinCommentIssues("The cross-team handoff needs one owner.").some((issue) => issue.code === "dash_character"), "ordinary hyphens are rejected");
 ok(m.linkedinCommentIssues("The queue — not the prompt — is the constraint.").some((issue) => issue.code === "dash_character"), "long dashes are rejected");
 ok(m.linkedinCommentIssues('The phrase "move faster" hides the approval cost.').some((issue) => issue.code === "quotation_mark"), "double quotation marks are rejected");

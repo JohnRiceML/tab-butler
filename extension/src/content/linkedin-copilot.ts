@@ -185,6 +185,8 @@ let policyBlockedPostCount = 0;
 let noticeTimer: number | undefined;
 let draft: DraftState | null = null;
 let liGoobiHandle: GoobiHandle | null = null;
+// The pet is created once and moved between renders so its animation never restarts.
+let liGoobiCreature: HTMLElement | null = null;
 let confirmedReactionUntil = 0;
 let confirmedReactionTimer: number | undefined;
 const reducedMotionQuery = matchMedia("(prefers-reduced-motion: reduce)");
@@ -800,6 +802,8 @@ function scan(): void {
   }
   pruneLiveReferences();
   const found = postRoots();
+  const priorVisibleCount = visibleRootCount;
+  const priorExtractableCount = extractablePostCount;
   visibleRootCount = found.length;
   let extractedCount = 0;
   let avatarsChanged = false;
@@ -828,7 +832,9 @@ function scan(): void {
   }
   extractablePostCount = extractedCount;
   syncOpportunityRails();
-  if (avatarsChanged || !inFlight.size) renderDock();
+  // LinkedIn mutates the page constantly; only redraw the dock when what it shows changed.
+  const countsChanged = visibleRootCount !== priorVisibleCount || extractablePostCount !== priorExtractableCount;
+  if (avatarsChanged || (!inFlight.size && countsChanged)) renderDock();
   scheduleFlush();
 }
 
@@ -1447,6 +1453,10 @@ function goobiPresentation(): { mood: GoobiMood; status: string } {
 }
 
 function createGoobiCreature(mood: GoobiMood): HTMLElement {
+  if (liGoobiCreature && liGoobiHandle) {
+    liGoobiHandle.setMood(mood);
+    return liGoobiCreature;
+  }
   const creature = document.createElement("span");
   creature.className = "goobi-creature";
   creature.setAttribute("aria-hidden", "true");
@@ -1459,6 +1469,7 @@ function createGoobiCreature(mood: GoobiMood): HTMLElement {
     palette: { body: LI_BLUE, worn: LI_BLUE_DEEP, love: LI_SKY, eye: "#102a43", highlight: "#ffffff" },
   });
   liGoobiHandle.setMood(mood);
+  liGoobiCreature = creature;
   return creature;
 }
 
@@ -1902,6 +1913,7 @@ function renderDock(): void {
   if (invalidated || !enabled || !consented || !isSupportedLinkedInUrl(location.href)) {
     liGoobiHandle?.destroy();
     liGoobiHandle = null;
+    liGoobiCreature = null;
     dockHost?.remove();
     dockHost = null;
     dockRoot = null;
@@ -1921,8 +1933,6 @@ function renderDock(): void {
     ? priorActive.selectionEnd
     : null;
   const style = root.querySelector("style");
-  liGoobiHandle?.destroy();
-  liGoobiHandle = null;
   root.replaceChildren();
   if (style) root.appendChild(style);
   if (!dockExpanded) {
@@ -2472,6 +2482,7 @@ function teardown(): void {
   confirmedReactionTimer = undefined;
   liGoobiHandle?.destroy();
   liGoobiHandle = null;
+  liGoobiCreature = null;
   try { chrome.storage.onChanged.removeListener(onStorageChanged); } catch { /* context already gone */ }
   document.removeEventListener("visibilitychange", onVisibilityChanged);
   window.removeEventListener("scroll", onFeedScroll);

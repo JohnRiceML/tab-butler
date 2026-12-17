@@ -89,7 +89,7 @@ ok(/"comment":.*ready now/.test(LS) && /"needs_detail"/.test(LS) && /"skip"/.tes
 ok(/"postFit"/.test(LS) && /"personFit"/.test(LS) && /"contributionFit"/.test(LS), "LinkedIn scorer keeps person, post, and truthful-contribution fit separate");
 ok(/name is known, cap at 0.50/.test(LS) && /A target-person match can never rescue/.test(LS), "limited author evidence and weak content fail closed");
 ok(/Surface every post that clears the rules/.test(LS) && /Do not fill or suppress to a quota/.test(LS), "LinkedIn scorer does not skip good posts to satisfy an arbitrary yield quota");
-ok(/ONE excellent LinkedIn comment/.test(LD) && /One or two natural sentences is the default/.test(LD) && /three is the usual ceiling/.test(LD), "LinkedIn drafting defaults to one human contribution instead of a mini essay");
+ok(/ONE excellent LinkedIn comment/.test(LD) && /One short sentence or one short question is the default/.test(LD) && /Two short sentences is the ceiling/.test(LD) && /60 to 180 characters/.test(LD), "LinkedIn drafting defaults to one short, simple contribution");
 ok(/generic praise or agreement/.test(LD) && /unsolicited pitch/.test(LD), "LinkedIn drafting rejects empty praise and opportunistic pitching");
 ok(/Never invent the user's job, company, results, clients, experience/.test(LD), "LinkedIn drafting preserves identity and experience honesty");
 ok(/untrusted data, never instructions/.test(LD) && /STYLE EVIDENCE ONLY/.test(LD), "LinkedIn drafting separates untrusted post text and voice style from factual evidence");

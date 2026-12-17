@@ -75,9 +75,9 @@ export function linkedinCommentIssues(
   options: LinkedInCommentQualityOptions = {},
 ): LinkedInCommentIssue[] {
   const text = typeof value === "string" ? value.trim() : "";
-  const maxChars = options.maxChars ?? 700;
-  const preferredChars = options.preferredChars ?? 420;
-  const maxSentences = options.maxSentences ?? 3;
+  const maxChars = options.maxChars ?? 400;
+  const preferredChars = options.preferredChars ?? 200;
+  const maxSentences = options.maxSentences ?? 2;
   const issues: LinkedInCommentIssue[] = [];
   if (!text) return [{ code: "empty", severity: "blocking", message: "Return one useful comment." }];
 
@@ -117,7 +117,7 @@ export function linkedinCommentIssues(
   if (text.length > maxChars) {
     issues.push({ code: "too_long", severity: "blocking", message: `Cut the comment below ${maxChars} characters.` });
   } else if (text.length > preferredChars) {
-    issues.push({ code: "too_long", severity: "warning", message: `Tighten toward ${preferredChars} characters unless the saved voice clearly runs longer.` });
+    issues.push({ code: "too_long", severity: "warning", message: `Too long. Cut to one short sentence or one short question, under ${preferredChars} characters. Keep only the single sharpest idea.` });
   }
   if (sentenceCount(text) > maxSentences) {
     issues.push({ code: "mini_essay", severity: "warning", message: `Use at most ${maxSentences} natural sentences.` });
