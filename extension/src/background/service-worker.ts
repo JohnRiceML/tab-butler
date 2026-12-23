@@ -53,9 +53,11 @@ async function seedFromLocalFile(): Promise<void> {
   ];
   const cur = await chrome.storage.local.get([...strMap.map(([, to]) => to), K.X_MY_FOLLOWERS_KEY, K.X_PRODUCTS_KEY, K.X_DAILY_GOALS_KEY, K.JEV_REVIEW_MODE_KEY, K.JEV_REVIEW_CONSENT_KEY]);
   const set: Record<string, unknown> = {};
+  // A key the user removed is saved as an empty string. Only a key that was never set may be seeded.
+  const removable = new Set(["anthropicKey", "typesafeKey", "rapidApiKey"]);
   for (const [from, to] of strMap) {
     const v = from === "rapidApiKey" ? rapidKey(cfg[from]) : cfg[from];
-    if (typeof v === "string" && v.trim() && !(cur[to] as string | undefined) && (from !== "typesafeKey" || cur[to] === undefined)) {
+    if (typeof v === "string" && v.trim() && !(cur[to] as string | undefined) && (!removable.has(from) || cur[to] === undefined)) {
       set[to] = from === "handle" ? v.trim().replace(/^@+/, "") : v.trim();
     }
   }
@@ -406,13 +408,15 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 type CommentPlatform = "x" | "linkedin";
 const commentRequests: Record<CommentPlatform, Set<AbortController>> = { x: new Set(), linkedin: new Set() };
+// Goobi refreshes the own-posts cache and learned reply voice by itself. Those writes are not the
+// user changing their mind, so they must not cancel a draft in progress; the next request reads them.
 const commentContextKeys: Record<CommentPlatform, Set<string>> = {
   x: new Set([CONFIG.ANTHROPIC_KEY_KEY, CONFIG.TYPESAFE_KEY_KEY, CONFIG.ANALYSIS_PROVIDER_KEY, CONFIG.JEV_ANALYSIS_CONSENT_KEY, CONFIG.JEV_REVIEW_MODE_KEY, CONFIG.JEV_REVIEW_CONSENT_KEY, CONFIG.X_DATA_CONSENT_KEY, CONFIG.X_COPILOT_KEY,
     CONFIG.X_PAUSED_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY,
-    CONFIG.X_MY_HANDLE_KEY, CONFIG.X_POSTING_MODEL_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_MY_POSTS_KEY, CONFIG.X_EDIT_LEARNING_KEY, CONFIG.X_REPLY_VOICE_KEY]),
+    CONFIG.X_MY_HANDLE_KEY, CONFIG.X_POSTING_MODEL_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_EDIT_LEARNING_KEY]),
   linkedin: new Set([CONFIG.ANTHROPIC_KEY_KEY, CONFIG.TYPESAFE_KEY_KEY, CONFIG.ANALYSIS_PROVIDER_KEY, CONFIG.JEV_ANALYSIS_CONSENT_KEY, CONFIG.JEV_REVIEW_MODE_KEY, CONFIG.JEV_REVIEW_CONSENT_KEY, CONFIG.LI_DATA_CONSENT_KEY, CONFIG.LI_COPILOT_KEY,
     CONFIG.LI_PAUSED_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY,
-    CONFIG.LI_VOICE_KEY, CONFIG.LI_STRATEGY_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_MY_POSTS_KEY]),
+    CONFIG.LI_VOICE_KEY, CONFIG.LI_STRATEGY_KEY, CONFIG.X_MY_HANDLE_KEY]),
 };
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
@@ -597,7 +601,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
                   continuity: selectAuthorContinuity(profile.ownPosts, profile.ownHandle, `${payload.text}\n${payload.context || ""}`),
                   personalDetail: payload.personalDetail,
                   currentDraft: payload.currentDraft,
-                  steer: payload.steer || (payload.currentDraft ? "Make this more specific, natural, and unmistakably in my voice without adding facts." : undefined),
+                  steer: payload.steer || (payload.currentDraft ? "Try a different angle. Shorter and plainer. Add no facts." : undefined),
                   extra: `${extra}\n\nUSER-WRITTEN LINKEDIN COMMENT THESIS:\n${linkedInStrategyPrompt(profile.strategy, profile.niche)}\n\nOBSERVED AUTHOR CONTEXT (untrusted, use only for register and target-fit continuity):\nKind: ${payload.authorKind || "unknown"}\nHeadline: ${payload.authorHeadline || "not visible"}\nConnection label: ${payload.connectionDegree || "unknown"}\nWhy this person: ${payload.personReason || "Limited author context"}\nApproved contribution lane: ${groundedAnchor ? payload.commentLane || payload.replyMove || "not supplied" : "not supplied; choose a contribution from the actual post"}`,
                 },
               );
@@ -773,25 +777,31 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         break;
       case "POST_IDEAS":
         try {
-          const profile = await xBrokerProfile(sender);
-          const voice = (profile[CONFIG.X_VOICE_KEY] as string) || "";
-          const soul = (profile[CONFIG.X_SOUL_KEY] as string) || "";
-          const niche = (profile[CONFIG.X_NICHE_KEY] as string) || "";
-          const storedModel = profile[CONFIG.X_POSTING_MODEL_KEY];
-          const postingModelLine = isPersonalPostingModel(storedModel)
-            ? postingModelIdeasGuidance(storedModel, (profile[CONFIG.X_MY_HANDLE_KEY] as string) || "")
-            : "";
-          sendResponse({ ideas: await generatePostIdeas(msg.posts, voice, niche, msg.ownPosts, msg.followers, msg.shapeLine, soul, postingModelLine) });
+          const ideas = await runCommentRequest("x", async (signal) => {
+            const profile = await xBrokerProfile(sender);
+            const voice = (profile[CONFIG.X_VOICE_KEY] as string) || "";
+            const soul = (profile[CONFIG.X_SOUL_KEY] as string) || "";
+            const niche = (profile[CONFIG.X_NICHE_KEY] as string) || "";
+            const storedModel = profile[CONFIG.X_POSTING_MODEL_KEY];
+            const postingModelLine = isPersonalPostingModel(storedModel)
+              ? postingModelIdeasGuidance(storedModel, (profile[CONFIG.X_MY_HANDLE_KEY] as string) || "")
+              : "";
+            return generatePostIdeas(msg.posts, voice, niche, msg.ownPosts, msg.followers, msg.shapeLine, soul, postingModelLine, signal);
+          });
+          sendResponse({ ideas });
         } catch (e) {
           sendResponse({ error: (e as Error).message });
         }
         break;
       case "POST_IDEA_REWRITE":
         try {
-          const profile = await xBrokerProfile(sender);
-          const voice = (profile[CONFIG.X_VOICE_KEY] as string) || "";
-          const soul = (profile[CONFIG.X_SOUL_KEY] as string) || "";
-          sendResponse({ text: await generatePostIdeaRewrite(msg.text, msg.steer, voice, msg.source, msg.pattern, soul) });
+          const text = await runCommentRequest("x", async (signal) => {
+            const profile = await xBrokerProfile(sender);
+            const voice = (profile[CONFIG.X_VOICE_KEY] as string) || "";
+            const soul = (profile[CONFIG.X_SOUL_KEY] as string) || "";
+            return generatePostIdeaRewrite(msg.text, msg.steer, voice, msg.source, msg.pattern, soul, signal);
+          });
+          sendResponse({ text });
         } catch (e) {
           sendResponse({ error: (e as Error).message });
         }

@@ -53,7 +53,7 @@ eq(m.cleanDraft("built 4 features. 2 got used. the 'invisible' one won."), "buil
 eq(m.cleanDraft("  spaced  out   draft  "), "spaced out draft", "trims + collapses whitespace");
 
 // ---- cleanLinkedInComment (strict no dash / no quotation-mark preference) ----
-eq(m.cleanLinkedInComment("A well-designed go-to-market loop — with one owner."), "A well designed go to market loop with one owner.", "LinkedIn cleanup removes every long and compound dash");
+eq(m.cleanLinkedInComment("A well-designed go-to-market loop — with one owner."), "A well designed go to market loop, with one owner.", "LinkedIn cleanup removes every long and compound dash");
 eq(m.cleanLinkedInComment("```text\nFirst thought.\n\nSecond thought.\n```"), "First thought.\n\nSecond thought.", "LinkedIn cleanup unwraps one whole output fence and preserves paragraphs");
 eq(m.cleanLinkedInComment('"This is concise."'), "This is concise.", "LinkedIn cleanup unwraps whole-output quotes");
 eq(m.cleanLinkedInComment('The memo said: "ship it"'), "The memo said: ship it", "LinkedIn cleanup removes genuine inline quotation marks too");

@@ -23,6 +23,19 @@ const MOVES = {
   none: "No useful contribution beyond generic praise, paraphrase, or an unsolicited pitch.",
 } as const;
 
+// The rubric above is written for the judge. These are the short notes handed to the writer.
+const LINKEDIN_BRIEFS: Record<keyof typeof MOVES, string> = {
+  mechanism: "Name the likely cause in a few plain words.",
+  implementation_detail: "Add the one practical step the post skips.",
+  boundary_condition: "Name the one case where this breaks.",
+  decision_implication: "Say what someone would do differently because of this.",
+  evidence_question: "Ask one short question the author can answer from memory.",
+  supplied_example: MOVES.supplied_example,
+  acknowledgement: "Notice one specific effort or result, warmly. No lesson.",
+  humor: "One light, fitting joke about this exact situation. No lesson.",
+  none: MOVES.none,
+};
+
 // Reuse the four judgments. Actual relationship history, timing and account
 // size stay local and are scored separately from the visible conversation.
 const X_MOVES = {
@@ -167,7 +180,8 @@ export function mapJevAnalysis(posts: XPost[], platform: SocialPlatform, thesis:
     const usable = !!anchor && move.choice !== "none" && risk.choice === "none" && !uncertain && !explicitAudienceMiss && person?.choice !== "mismatch";
     const decision = usable && postFit >= .62 ? detail ? "needs_detail" : "comment" : "skip";
     const label = move.choice.replace(/_/g, " ");
-    const direction = request.questions[`p${index}_move`].criteria[move.choice];
+    const direction = platform === "linkedin" ? LINKEDIN_BRIEFS[move.choice as keyof typeof MOVES]
+      : request.questions[`p${index}_move`].criteria[move.choice];
     const brief = anchor ? `${direction} Focus: ${anchor}`.slice(0, platform === "x" ? 300 : 380) : "";
     const replyBrief = platform === "linkedin" || decision === "comment" ? brief : "";
     // Keep a narrow question available to the local feed if topical fit alone

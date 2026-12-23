@@ -39,7 +39,7 @@ export function preflight(origin: string | null): NextResponse {
  * (e.g. the same auth your main app uses) before launch.
  */
 export function isAuthorized(req: Request): boolean {
-  // TODO(prod): verify a real bearer token / signed session here.
-  const auth = req.headers.get("authorization");
-  return Boolean(auth && auth.startsWith("Bearer "));
+  // TODO(prod): replace with per-user sessions. Until then one shared secret; unset means closed.
+  const secret = process.env.PROXY_SHARED_SECRET?.trim();
+  return Boolean(secret) && req.headers.get("authorization") === `Bearer ${secret}`;
 }

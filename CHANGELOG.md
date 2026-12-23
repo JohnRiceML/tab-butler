@@ -2,6 +2,12 @@
 
 Notable changes + the phase-transition record. The day-to-day lives in git history.
 
+## Unreleased
+
+- **LinkedIn is shorter and steadier.** The dock redraws only when something it shows changes, comments default to one short sentence or question, and a failed polish pass no longer throws away a usable draft. Asking for a longer comment works.
+- **Drafts survive.** Moving around X keeps an open draft, a background refresh no longer cancels one in progress, and two X tabs no longer erase each other's new ideas.
+- **Fewer surprise costs and settings.** A failed reply-voice refresh waits a day even if Chrome restarts the worker. Saving a first LinkedIn focus turns LinkedIn on, and saving other settings never flips a switch. Removed keys stay removed.
+
 ## 0.2.0 · GitHub beta build · December 14, 2026
 
 - **Free mode** opens with a working sample and a local Daily Five. Paste links and notes, star regulars, skip, undo and check off picks without an API key.

@@ -59,8 +59,8 @@ ok(
   "scrolling rescans posts that LinkedIn mounted before they entered the viewport",
 );
 ok(
-  copilot.includes("const savedOpportunity = opportunities.has(id)")
-    && !/savedOpportunity[\s\S]{0,220}opportunities\.delete\(id\)/.test(copilot),
+  /function forgetRecycledNode\([\s\S]*?\n}/.test(copilot)
+    && !/(?:opportunities|seen)\.delete\(/.test(copilot.match(/function forgetRecycledNode\([\s\S]*?\n}/)[0]),
   "an approved opportunity survives when LinkedIn recycles its original feed node",
 );
 ok(

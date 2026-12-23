@@ -56,6 +56,7 @@ let refreshRevision = 0;
 
 async function openDailyFive() {
   const tabs = await chrome.tabs.query({ url: "https://x.com/home*", currentWindow: true });
+  let busyTab: number | undefined;
   for (const tab of tabs) {
     if (!tab.id || !tab.url || new URL(tab.url).pathname !== "/home") continue;
     try {
@@ -64,8 +65,11 @@ async function openDailyFive() {
         await chrome.tabs.update(tab.id, { active: true });
         return;
       }
+      if (response) busyTab ??= tab.id;
     } catch { /* stale tabs can predate the extension or its most recent update */ }
   }
+  // A tab that answered but declined has a draft open. Show it rather than opening a second copy of X.
+  if (busyTab !== undefined) { await chrome.tabs.update(busyTab, { active: true }); return; }
   await chrome.tabs.create({ url: "https://x.com/home#goobi-daily-five" });
 }
 
@@ -156,8 +160,7 @@ async function dispatch(el: HTMLElement) {
     if (await handleXAction(action, el, refresh)) return;
     switch (el.dataset.action) {
       case "clear-key": {
-        await chrome.storage.local.remove([CONFIG.ANTHROPIC_KEY_KEY]);
-        await chrome.storage.local.set({ [CONFIG.X_COPILOT_KEY]: false, [CONFIG.LI_COPILOT_KEY]: false });
+        await chrome.storage.local.set({ [CONFIG.ANTHROPIC_KEY_KEY]: "", [CONFIG.X_COPILOT_KEY]: false, [CONFIG.LI_COPILOT_KEY]: false });
         await refresh();
         toast("Key removed — both copilots are now off.");
         break;

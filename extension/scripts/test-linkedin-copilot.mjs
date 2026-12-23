@@ -72,7 +72,7 @@ ok(goobi.includes("opts?.palette?.body ?? CORAL") && goobi.includes("if (reduced
 ok(goobi.includes("ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)"), "Goobi paints at the intended logical size on high-DPI displays");
 ok(source.includes("image.currentSrc") && source.includes("data-delayed-url") && source.includes("data-view-name='feed-actor-image'"), "post avatars cover current, lazy, and legacy LinkedIn image hooks");
 ok(source.indexOf("for (const selector of ACTOR_IMAGE_SELECTORS)") < source.indexOf("const profileImages = Array.from"), "avatar extraction prefers actor-specific containers before profile-link fallbacks");
-ok(source.includes('image.loading = "lazy"') && source.includes('image.decoding = "async"') && source.includes('image.referrerPolicy = "no-referrer"'), "rendered author portraits use privacy-conscious lazy image settings");
+ok(source.includes('image.decoding = "sync"') && source.includes('image.referrerPolicy = "no-referrer"'), "rendered author portraits send no referrer and do not flash on redraw");
 ok(source.includes("avatar: avatarFrom(node, author)") && !/posts:\s*batch\.map\([\s\S]{0,500}avatar/.test(source), "avatars stay local and never enter the scoring payload");
 ok(source.includes("pendingIds.size") && source.includes("in review") && source.includes("Copy & review marks Commented and removes the opportunity"), "new copies use the one-click Commented flow while legacy in-review receipts remain actionable");
 ok(source.includes("Clear all ready") && source.includes("clearAllReadyOpportunities") && source.includes("In-review and confirmed activity were not changed"), "one clear-all action removes ready opportunities without touching either activity state");

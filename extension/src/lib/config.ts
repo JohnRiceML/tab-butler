@@ -7,7 +7,7 @@ export const CONFIG = {
 
   // storage.local keys
   ANTHROPIC_KEY_KEY: "anthropicKey", // BYO key — shipping Claude features call Anthropic directly
-  TYPESAFE_KEY_KEY: "typesafeKey", // optional Jev reviewer; never exposed to content scripts
+  TYPESAFE_KEY_KEY: "typesafeKey", // optional Jev reviewer; only the background worker and settings pages read it
   ANALYSIS_PROVIDER_KEY: "analysisProvider", // "claude" (default) or "jev"; comment writing stays Claude
   JEV_ANALYSIS_CONSENT_KEY: "jevAnalysisConsent", // separate v1 opt-in for ambient feed analysis
   JEV_REVIEW_MODE_KEY: "jevReviewMode", // "off" (default) or "shadow"; never gates drafts
@@ -35,6 +35,7 @@ export const CONFIG = {
   X_MY_HANDLE_KEY: "xMyHandle", // the user's own X handle — powers voice-learning + the reach sweet-spot
   X_MY_FOLLOWERS_KEY: "xMyFollowers", // the user's own follower count, for the reach sweet-spot ratio
   X_REPLY_VOICE_KEY: "xReplyVoiceV1", // opt-in, owner-scoped style counts only
+  X_REPLY_VOICE_ATTEMPT_KEY: "xReplyVoiceAttemptV1", // {owner, at} of the last refresh try; limits paid retries to one a day
   X_EDIT_LEARNING_KEY: "xEditLearning", // use style patterns from confirmed X edits unless explicitly disabled
   X_REPLY_LOG_KEY: "xReplyLog", // cross-session reply-reputation log (rate + repeat-author + duplicate-reply guards)
   X_PACE_RESET_KEY: "xPaceResetAt", // user-set baseline for Goobi's local adaptive pace pressure; never deletes reply history or resets X

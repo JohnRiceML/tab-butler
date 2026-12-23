@@ -217,8 +217,10 @@ for (const platform of ["x", "linkedin"]) {
   const pending = updating.request(draftMessages[platform], senders[platform]);
   await new Promise(resolve => setImmediate(resolve));
   updating.change({ xMyPosts: f.state.xMyPosts });
+  assert.equal(updating.calls[0].signal.aborted, false, `${platform}: Goobi refreshing its own post cache never cancels a draft in progress`);
+  updating.change({ xMyHandle: "someone-else" });
   assert((await pending).error);
-  assert(updating.calls[0].signal.aborted, `${platform} cannot return a draft made with superseded author history`);
+  assert(updating.calls[0].signal.aborted, `${platform} cannot return a draft made for another account`);
 }
 console.log("✓ comment broker: both platforms validate inputs and consent, isolate senders, and cancel stale work");
 

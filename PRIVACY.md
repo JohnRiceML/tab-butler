@@ -71,6 +71,8 @@ Goobi's use of information obtained through Chrome APIs is limited to providing 
 
 Local data remains until the user clears it, removes individual saved items where controls are available, clears the extension's site data in Chrome, or uninstalls the extension. API providers may retain transmitted data under their own policies and the user's account arrangements.
 
+Goobi keeps recent RapidAPI responses in this browser's local extension storage so it can reuse them instead of paying for the same lookup again. Entries are reused for between five minutes and a day depending on the data, and the store is limited in size.
+
 Removing the Anthropic or RapidAPI key stops future calls to that provider. Turning off a social copilot stops that platform's processing after the open X or LinkedIn page is reloaded.
 
 ## Security

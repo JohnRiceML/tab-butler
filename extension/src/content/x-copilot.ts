@@ -1,3 +1,4 @@
+import { addUnseenIdeas } from "../lib/idea-merge";
 import { buildDailyFive } from "./daily-five-view";
 import { createDailyFive } from "./daily-five-controller";
 import { dockStyles } from "./x-dock-styles";
@@ -702,7 +703,7 @@ async function flush() {
       }
       if (!scanErrorNotified) {
         scanErrorNotified = true;
-        toast(resp?.error?.startsWith("jev-")
+        toast(resp?.error && !/^bad-/.test(resp.error) && friendlyErr(resp.error) !== resp.error // unknown codes keep the plain notice
           ? `Could not scan: ${friendlyErr(resp.error)}.`
           : "Some posts couldn't be scored. Goobi will retry once; use Scan this page if needed.");
       }
@@ -751,7 +752,7 @@ async function flush() {
         }
       }
     }
-    if (changed && (!dockOpen || (dockView !== "daily" && dockView !== "replies"))) renderDock();
+    if (changed && (!dockOpen || (dockView !== "daily" && dockView !== "replies" && !dockInputFocused()))) renderDock();
   } finally {
     batch.forEach((b) => inFlight.delete(b.id));
     flushBusy = false;
@@ -1895,6 +1896,7 @@ function dismissPanel(force = false) {
 }
 
 let draftOppId: string | null = null;
+let refreshHandoffLabels: (() => void) | null = null; // re-words the open draft's buttons after navigation
 let draftOppAuthor = "";
 /** Cross-session reply-reputation log. X penalties attach to the ACCOUNT (they
  *  suppress reach ongoing, not per-reply), so this persists across navigations +
@@ -2569,19 +2571,22 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
   } else {
     const ta = document.createElement("textarea"); ta.className = "ta"; ta.rows = opts.style === "community-spark" ? 3 : 5; ta.value = opts.draft ?? ""; ta.setAttribute("aria-label", "Reply draft");
     const draftOpp = draftOppId ? opps.get(draftOppId) : undefined;
-    const opensPostPage = replyReviewNeedsPage(draftOppId, draftOpp);
-    const insert = document.createElement("button"); insert.className = "b primary"; insert.textContent = opensPostPage
-      ? "Open post & start typing ↗"
-      : "Start typing challenge";
-    insert.title = opensPostPage
-      ? "Open the exact post in this tab and type your reply with a live guide."
-      : "Scroll to this post and type your reply in X with a live guide.";
+    const insert = document.createElement("button"); insert.className = "b primary";
     insert.style.width = "100%"; insert.style.marginTop = "10px"; insert.style.boxSizing = "border-box";
     const source = draftSource(ta.value, draftOppId ?? "", getSelf());
     insert.onclick = () => void handoffReply(ta.value, false, source);
     // Copy-and-paste path: copy inside the click (clipboard needs the gesture), then the same
     // scroll/highlight handoff as the typing guide. The user pastes into X's Reply box themselves.
-    const copyGo = document.createElement("button"); copyGo.className = "b"; copyGo.textContent = opensPostPage ? "Copy & open post ↗" : "Copy & go to post";
+    const copyGo = document.createElement("button"); copyGo.className = "b";
+    refreshHandoffLabels = () => {
+      const opensPostPage = replyReviewNeedsPage(draftOppId, draftOpp);
+      insert.textContent = opensPostPage ? "Open post & start typing ↗" : "Start typing challenge";
+      insert.title = opensPostPage
+        ? "Open the exact post in this tab and type your reply with a live guide."
+        : "Scroll to this post and type your reply in X with a live guide.";
+      copyGo.textContent = opensPostPage ? "Copy & open post ↗" : "Copy & go to post";
+    };
+    refreshHandoffLabels();
     copyGo.title = "Copy the draft, then jump to the post so you can paste it into X's Reply box yourself.";
     copyGo.style.width = "100%"; copyGo.style.marginTop = "6px"; copyGo.style.boxSizing = "border-box";
     copyGo.onclick = () => {
@@ -2968,8 +2973,12 @@ function persistIdeas(): void {
     ideaQueue.sort((a, b) => (a.status === "working" ? 1 : 0) - (b.status === "working" ? 1 : 0) || a.createdAt - b.createdAt);
     ideaQueue = ideaQueue.slice(ideaQueue.length - IDEAS_MAX);
   }
+  rememberIdeas(ideaQueue);
   safeSet({ [CONFIG.X_IDEAS_KEY]: ideaQueue });
 }
+/** Ideas this tab has loaded or saved. Anything else that shows up was added in another tab. */
+const knownIdeaIds = new Set<string>();
+function rememberIdeas(ideas: IdeaRecord[]): void { for (const idea of ideas) knownIdeaIds.add(idea.id); }
 
 /** Attribute ideas to real own posts without another API call. Exact unique text only: no fuzzy
  * guess is allowed to move a draft or teach the generator. Returns true when history changed. */
@@ -6168,7 +6177,7 @@ async function boot() {
     fedTotal = Number(f.total) || fedEver.size;
   }
   const storedIdeas = await getLocal(CONFIG.X_IDEAS_KEY); // the post-ideas drafts queue
-  if (Array.isArray(storedIdeas)) ideaQueue = (storedIdeas as IdeaRecord[]).filter((r) => r && r.id && typeof r.text === "string");
+  if (Array.isArray(storedIdeas)) { ideaQueue = (storedIdeas as IdeaRecord[]).filter((r) => r && r.id && typeof r.text === "string"); rememberIdeas(ideaQueue); }
   const storedOwn = await getLocal(CONFIG.X_MY_POSTS_KEY) as OwnPostsCache | undefined; // seed the views stat from cache (no fetch on boot — that happens on dock-open, to save budget)
   if (storedOwn?.stats && normalizeWatchHandle(storedOwn.handle || "") === replyOwner) { ownStats = storedOwn.stats; reconcileIdeasWithOwnPosts(); }
   const storedLearn = await getLocal(CONFIG.X_LEARN_STATS_KEY) as LearnStore | undefined; // engagement learning store (own-post trend + scan gates)
@@ -6220,7 +6229,7 @@ async function boot() {
         renderDock(); requestScan();
       }
     }
-    if ([CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_MY_POSTS_KEY, CONFIG.X_REPLY_VOICE_KEY, CONFIG.X_EDIT_LEARNING_KEY].some((key) => changes[key])) {
+    if ([CONFIG.X_VOICE_KEY, CONFIG.X_SOUL_KEY, CONFIG.X_NICHE_KEY, CONFIG.X_PRODUCTS_KEY, CONFIG.X_PRODUCT_KEY, CONFIG.X_MY_HANDLE_KEY, CONFIG.X_EDIT_LEARNING_KEY].some((key) => changes[key])) {
       scoreGeneration++; dismissPanel(); targetDrafts.clear();
     }
 
@@ -6302,9 +6311,12 @@ async function boot() {
       // Adopt only when this tab isn't mid-edit (a rebuild would eat the caret) and skip our own
       // echo (same serialized value). remindedAt syncing here is what prevents double toasts.
       const nv = changes[CONFIG.X_IDEAS_KEY].newValue;
-      if (Array.isArray(nv) && !dockInputFocused() && JSON.stringify(nv) !== JSON.stringify(ideaQueue)) {
-        ideaQueue = (nv as IdeaRecord[]).filter((r) => r && r.id && typeof r.text === "string");
-        renderDock();
+      if (Array.isArray(nv) && JSON.stringify(nv) !== JSON.stringify(ideaQueue)) {
+        const incoming = (nv as IdeaRecord[]).filter((r) => r && r.id && typeof r.text === "string");
+        const editing = dockInputFocused();
+        ideaQueue = editing ? addUnseenIdeas(ideaQueue, incoming, knownIdeaIds) : incoming;
+        rememberIdeas(ideaQueue);
+        if (!editing) renderDock();
       }
     }
     if (changes[CONFIG.X_REPLY_LOG_KEY]) {
@@ -6366,15 +6378,20 @@ async function boot() {
 
   // Content scripts can't intercept the page's history.pushState, so poll the URL.
   let lastUrl = location.href;
+  let lastAccount = getSelf();
   urlPoll = setInterval(() => {
     if (invalidated || !contextOK()) { teardown(); return; }
     if (location.href === lastUrl) return;
     lastUrl = location.href;
-    dismissPanel();
-    if (seen.size > 600 || scoreFailures.size > 600) { resetFeedScores(); opps.clear(); authorReach.clear(); } // bound memory across long sessions
+    // Moving around X must not throw away a draft being edited. Close it only for another account.
+    const account = getSelf();
+    const keepDraft = !!panelHost && !pendingManualReply && (!account || !lastAccount || account === lastAccount);
+    if (account) lastAccount = account;
+    if (keepDraft) refreshHandoffLabels?.(); else dismissPanel();
+    if (!keepDraft && (seen.size > 600 || scoreFailures.size > 600)) { resetFeedScores(); opps.clear(); authorReach.clear(); } // bound memory across long sessions
     selfHandle = "";
     requestScan();
-    renderDock();
+    if (!dockInputFocused()) renderDock();
   }, 700);
 
   await restoreReplyTypingSession();
