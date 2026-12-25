@@ -3,7 +3,6 @@ import { buildDailyFive } from "./daily-five-view";
 import { createDailyFive } from "./daily-five-controller";
 import { dockStyles } from "./x-dock-styles";
 import { draftStyles } from "./x-draft-styles";
-import { mountReplyTyping } from "./x-reply-typing";
 import {
   captureFreshRadarTweets, findHeavyHitters, heavyHitters, heavyLoading, heavyTried, markFreshRadarTried, mergeHeavyHitterEntry,
   resetFreshReachRadar, schedulePersistReach, showAllFreshRadar, syncFreshReachShortlistIntoRadar, toggleShowAllFreshRadar,
@@ -1144,7 +1143,7 @@ async function fetchFreshReachAuthorPosts(accounts: readonly FreshReachAccount[]
 }
 /** Search X (via the Twttr API) for fresh posts in the user's niche, score them
  *  with the same Claude scorer the feed uses, and drop the worthwhile ones into
- *  the dock. These are OFF the current page, so the typing guide opens the exact
+ *  the dock. These are OFF the current page, so replying opens the exact
  *  post without touching its Reply control or composer. */
 async function findSpots(mode: FindSpotsMode = "niche") {
   if (findingSpots || paused || invalidated || !contextOK()) return;
@@ -1887,7 +1886,7 @@ function dismissPanel(force = false) {
   // Reply completion is intentionally a return-state, not a toast. Keep it on
   // screen until the user explicitly confirms or cancels it.
   if (pendingManualReply && !force) { renderPendingManualReplyCard(); return; }
-  stopReplyTyping();
+  changeItOpen = false;
   draftRequestSeq++; // closing a panel also retires its pending generation
   goobiDrafting = false;
   panelHost?.remove(); panelHost = null; panelRoot = null;
@@ -2041,7 +2040,7 @@ function preferredReplyStyle(): ReplyStyleId | undefined {
  *  painted). An element with a DIFFERENT extractable id is a different tweet and
  *  is never matched, so we can never act on a same-author lookalike. Off-page
  *  opps (e.g. search-discovered, whose id is not in the DOM) find nothing, so
- *  the typing guide opens the exact post when it is not rendered. Pass no text to
+ *  replying opens the exact post when it is not rendered. Pass no text to
  *  force a strict id-only lookup. */
 function findPost(id: string, text?: string): HTMLElement | null {
   let byText: HTMLElement | null = null;
@@ -2070,7 +2069,6 @@ function repaintReplyPost(id: string): void {
 let inserting = false;
 interface PendingManualReply {
   text: string;
-  composedText?: string;
   before?: DraftFeatures;
   ownerHandle: string;
   opp?: Opp;
@@ -2079,16 +2077,10 @@ interface PendingManualReply {
   author: string;
   target: ReplyPostTarget;
   status: "opening" | "ready" | "open-failed";
+  copyFailed?: boolean;
 }
 let pendingManualReply: PendingManualReply | undefined;
-let replyTyping: ReturnType<typeof mountReplyTyping> | undefined;
-let replyTypingCard: HTMLElement | undefined;
-
-function stopReplyTyping(): void {
-  replyTyping?.dispose();
-  replyTyping = undefined;
-  replyTypingCard = undefined;
-}
+let pendingReplyCard: HTMLElement | undefined;
 
 function buildReplyTarget(opp?: Opp): ReplyPostTarget | null {
   const postId = opp?.id ?? draftOppId ?? "";
@@ -2099,7 +2091,7 @@ function buildReplyTarget(opp?: Opp): ReplyPostTarget | null {
   };
 }
 
-/** Move the guide with the user, so the native composer and game share one tab. */
+/** Move the copied draft with the user, so X's Reply box and the confirmation share one tab. */
 async function openPendingReplyPost(): Promise<void> {
   const pending = pendingManualReply;
   if (!pending || pending.status === "opening") return;
@@ -2114,7 +2106,7 @@ async function openPendingReplyPost(): Promise<void> {
   if (pendingManualReply !== pending) return;
   pending.status = result?.ok ? "ready" : "open-failed";
   renderPendingManualReplyCard();
-  if (!result?.ok) toast("The post could not be opened. Your typing guide is still here — try again.");
+  if (!result?.ok) toast("The post could not be opened. Your draft is still here. Try again.");
 }
 
 async function restoreReplyTypingSession(): Promise<void> {
@@ -2124,7 +2116,7 @@ async function restoreReplyTypingSession(): Promise<void> {
   if (!session || pendingManualReply || !enabled || paused || invalidated) return;
   const owner = normalizeWatchHandle(getSelf() || await myHandle());
   if (pendingManualReply || !enabled || paused || invalidated) return;
-  // Only the account that started this guide may resume it after navigation.
+  // Only the account that started this reply may resume it after navigation.
   if (!owner || owner !== session.ownerHandle) {
     void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
     return;
@@ -2145,7 +2137,7 @@ function cancelPendingManualReply(): void {
   pendingManualReply = undefined;
   void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
   dismissPanel();
-  toast("Typing challenge closed. Nothing was counted.");
+  toast("Closed. Nothing was counted.");
 }
 
 function canMarkReply(): boolean {
@@ -2164,12 +2156,12 @@ function markPendingManualReplyPosted(): void {
     toast("Your X account changed. Start a new reply from this account.");
     return;
   }
-  // A completed challenge is not proof of posting. This explicit action owns the tally.
+  // Copying a draft is not proof of posting. This explicit action owns the tally.
   pendingManualReply = undefined;
   void send({ type: "CLEAR_REPLY_TYPING_SESSION" });
   draftOppId = pending.target.postId;
   draftOppAuthor = pending.target.author;
-  const warn = recordReplyAndNudge(pending.composedText || pending.text, pending.opp, pending.angle, pending.style, pending.author, "manual", pending.before);
+  const warn = recordReplyAndNudge(pending.text, pending.opp, pending.angle, pending.style, pending.author, "manual", pending.before);
   if (pending.target.postId) repaintReplyPost(pending.target.postId);
   dismissPanel();
   toast(warn || "Reply marked as posted.");
@@ -2178,39 +2170,30 @@ function markPendingManualReplyPosted(): void {
 function renderPendingManualReplyCard(): void {
   const pending = pendingManualReply;
   if (!pending) return;
-  // Route/ambient refreshes must not restart the challenge or steal native input focus.
-  if (pending.status === "ready" && replyTypingCard?.isConnected && replyTyping) return;
-  stopReplyTyping();
+  // Route/ambient refreshes must not rebuild the card under the user's cursor or selection.
+  if (pendingReplyCard?.isConnected && pendingReplyCard.dataset.status === pending.status) return;
   const root = ensurePanel();
   root.replaceChildren();
-  const p = document.createElement("div"); p.className = "p";
+  const p = document.createElement("div"); p.className = "p"; p.dataset.status = pending.status;
   p.setAttribute("role", "dialog"); p.setAttribute("aria-modal", "false"); p.setAttribute("aria-labelledby", "goobi-manual-title");
   const h = document.createElement("div"); h.className = "h";
-  const title = document.createElement("div"); title.className = "t"; title.id = "goobi-manual-title"; title.textContent = "Type a little. Connect a little.";
-  const close = document.createElement("button"); close.className = "x"; close.textContent = "×"; close.setAttribute("aria-label", "Close typing challenge"); close.onclick = cancelPendingManualReply;
+  const title = document.createElement("div"); title.className = "t"; title.id = "goobi-manual-title"; title.textContent = `Reply to @${pending.author.replace(/^@+/, "")}`;
+  const close = document.createElement("button"); close.className = "x"; close.textContent = "✕"; close.title = "Close without counting a reply"; close.setAttribute("aria-label", "Close without counting a reply"); close.onclick = cancelPendingManualReply;
   h.append(title, close);
-  const context = document.createElement("div"); context.className = "typing-context"; context.textContent = `Reply to @${pending.author.replace(/^@+/, "")}`;
-  p.append(h, context);
-  const game = document.createElement("div"); p.append(game);
-  if (pending.status === "ready") {
-    replyTyping = mountReplyTyping(game, { text: pending.text, postId: pending.target.postId, author: pending.target.author, postText: pending.opp?.text, onText: (text) => {
-      if (pendingManualReply === pending && text.trim()) pending.composedText = text;
-    } });
-    replyTypingCard = p;
-  } else {
-    const state = document.createElement("div"); state.className = "manual-state";
-    const status = document.createElement("b"); status.textContent = pending.status === "opening" ? "Opening your typing challenge…" : "The post could not be opened";
-    const help = document.createElement("span"); help.textContent = "Your guide follows you to the exact post in this tab. Open X’s Reply box there and type at your own pace.";
-    const draft = document.createElement("div"); draft.className = "typing-target"; draft.textContent = pending.text;
-    state.append(status, help, draft); game.append(state);
-  }
+  const help = document.createElement("div"); help.className = "manual-help"; help.setAttribute("role", "status");
+  help.textContent = pending.status === "opening" ? "Opening the post…"
+    : pending.status === "open-failed" ? "The post didn't open. Try again below."
+      : pending.copyFailed ? "Copy didn't work. Select the text below, then paste it into X's Reply box."
+        : "Paste it into X's Reply box and post it there.";
+  const draft = document.createElement("div"); draft.className = "manual-draft"; draft.textContent = pending.text;
   const actions = document.createElement("div"); actions.className = "manual-actions";
-  const open = document.createElement("button"); open.className = "b"; open.textContent = "Open exact post ↗"; open.title = "Move this typing guide to the exact post in this tab"; open.disabled = pending.status === "opening"; open.onclick = () => void openPendingReplyPost();
-  const mark = document.createElement("button"); mark.className = "b primary"; mark.textContent = "I posted it"; mark.disabled = pending.status !== "ready"; mark.onclick = markPendingManualReplyPosted;
-  const cancel = document.createElement("button"); cancel.className = "b"; cancel.textContent = "End challenge"; cancel.onclick = cancelPendingManualReply;
-  actions.append(open, mark, cancel);
-  const foot = document.createElement("div"); foot.className = "foot"; foot.textContent = "Make it your own. Review and post on X, then choose “I posted it” to update your reply count.";
-  p.append(actions, foot);
+  const mark = document.createElement("button"); mark.className = "b primary"; mark.textContent = "I posted it"; mark.title = "Add this to your reply count"; mark.disabled = pending.status !== "ready"; mark.onclick = markPendingManualReplyPosted;
+  const again = document.createElement("button"); again.className = "b"; again.textContent = "Copy again";
+  again.onclick = () => void navigator.clipboard.writeText(pending.text).then(() => toast("Copied."), () => toast("Couldn't copy. Select the draft text and copy it yourself."));
+  const open = document.createElement("button"); open.className = "b"; open.textContent = "Open post ↗"; open.title = "Open the exact post in this tab"; open.disabled = pending.status === "opening"; open.onclick = () => void openPendingReplyPost();
+  actions.append(mark, again, open);
+  p.append(h, help, draft, actions);
+  pendingReplyCard = p;
   root.append(overlayFrame(p, "draft"));
 }
 
@@ -2311,10 +2294,16 @@ function recordReplyAndNudge(text: string, opp?: Opp, angle?: string, draftStyle
   return pickReplyNudge({ duplicate, repliesThisHour: pace.repliesThisHour, pacePressure: pace.pressure, repeatAuthor: repeat ? displayAuthor : null });
 }
 
-/** Start from an editable draft; every character in X is entered by the user. */
-async function handoffReply(text: string, copied = false, source?: DraftSource): Promise<void> {
+/** Copy inside the click (the clipboard needs the gesture), then take the user to the post. */
+function copyAndGo(text: string, source?: DraftSource): void {
+  if (pendingManualReply) { renderPendingManualReplyCard(); toast("Finish or close the reply you already started first."); return; }
+  if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before copying it."); return; }
+  void navigator.clipboard.writeText(text).then(() => handoffReply(text, true, source), () => handoffReply(text, false, source));
+}
+
+/** Show the post and keep the draft beside it. The user pastes and posts in X themselves. */
+async function handoffReply(text: string, copied: boolean, source?: DraftSource): Promise<void> {
   if (inserting || pendingManualReply) return;
-  if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before starting the typing challenge."); return; }
   inserting = true;
   try {
     const opp = draftOppId ? opps.get(draftOppId) : undefined;
@@ -2330,12 +2319,12 @@ async function handoffReply(text: string, copied = false, source?: DraftSource):
       toast("This draft belongs to another post or account. Open a fresh draft."); return;
     }
     const before = editLearningOn && source?.owner === ownerHandle ? source.before : undefined;
-    pendingManualReply = { text, before, opp, angle: lastDraft?.angle, style: lastDraft?.style, author: target.author, target, ownerHandle, status: "ready" };
+    pendingManualReply = { text, before, opp, angle: lastDraft?.angle, style: lastDraft?.style, author: target.author, target, ownerHandle, status: "ready", copyFailed: !copied };
     if (postEl) {
       highlightReplyTarget(postEl);
       postEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
       renderPendingManualReplyCard();
-      toast(copied ? "Draft copied. Open X’s Reply box, paste it, and review before you post." : "Open X’s Reply box and type along with the guide. Take your time.");
+      toast(copied ? "Copied. Paste it into X’s Reply box." : "Couldn’t copy automatically. Copy the draft from Goobi’s card.");
     } else await openPendingReplyPost();
   } finally {
     inserting = false;
@@ -2418,7 +2407,7 @@ async function draftFor(req: DraftReq) {
   if (!enabled || paused || invalidated || !contextOK()) return;
   const generation = scoreGeneration;
   const account = getSelf();
-  if (pendingManualReply) { renderPendingManualReplyCard(); toast("Finish or cancel the reply waiting for confirmation first."); return; }
+  if (pendingManualReply) { renderPendingManualReplyCard(); toast("Finish or close the reply you already started first."); return; }
   req = { ...req, text: req.text.slice(0, X_PAYLOAD_LIMITS.text), context: req.context?.slice(0, X_PAYLOAD_LIMITS.context) };
   const { author, text, context, oppId, angle, style, avatar, name, steer, isReplyToOwnPost: reqOwnReply } = req;
   draftOppId = oppId ?? null;
@@ -2538,6 +2527,31 @@ function openDraftFromEl(el: HTMLElement) {
   void draftFor({ author: info?.author || "this post", text: outerText(el), context: quotedText(el), oppId: info?.id, angle: initialAngle(meta?.category), style: preferredReplyStyle(), avatar: avatarUrl(el), products: meta?.products, name: displayName(el), isReplyToOwnPost: meta?.isReplyToOwnPost || isReplyToOwnPost(el) });
 }
 
+let changeItOpen = false; // survives a redraft, resets when the panel closes
+
+/** Everything that rewrites the draft, folded away until the user wants it. */
+function changeItSection(opts: { loading?: boolean; angle?: string; style?: ReplyStyleId; products?: ProductItem[]; productIndex?: number; steer?: string }): HTMLElement {
+  const box = document.createElement("details"); box.className = "change"; box.open = changeItOpen;
+  box.ontoggle = () => { if (box.isConnected) changeItOpen = box.open; };
+  const summary = document.createElement("summary"); summary.textContent = "Change it";
+  const promoted = opts.angle === "promote" ? opts.products?.[opts.productIndex ?? 0]?.name : undefined;
+  const label = REPLY_ANGLES.find((a) => a.id === opts.angle)?.label;
+  if (label) { const now = document.createElement("span"); now.className = "change-now"; now.textContent = promoted ? `${label}: ${promoted}` : label; summary.append(now); }
+  box.append(summary, angleRow(opts.angle));
+  if (opts.angle === "promote" && opts.products?.length) box.append(productRow(opts.products, opts.productIndex ?? 0));
+  box.append(replyStyleControl(opts.style));
+  if (opts.loading) return box;
+  const steer = document.createElement("input"); steer.className = "steer"; steer.type = "text"; steer.maxLength = X_PAYLOAD_LIMITS.steer;
+  steer.placeholder = "Or say how: shorter, ask a question…"; steer.setAttribute("aria-label", "How to change the draft");
+  steer.value = opts.steer ?? "";
+  const regenerate = () => { if (lastDraft) void draftFor({ ...lastDraft, steer: steer.value.trim() || undefined }); };
+  steer.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); regenerate(); } };
+  const row = document.createElement("div"); row.className = "row";
+  const regen = document.createElement("button"); regen.className = "b"; regen.textContent = "↻ Rewrite"; regen.onclick = regenerate;
+  row.append(regen); box.append(steer, row);
+  return box;
+}
+
 function paintPanel(root: ShadowRoot, author: string, text: string, opts: { loading?: boolean; note?: string; draft?: string; angle?: string; style?: ReplyStyleId; avatar?: string; name?: string; products?: ProductItem[]; productIndex?: number; steer?: string }) {
   root.replaceChildren();
   const p = document.createElement("div"); p.className = "p";
@@ -2561,64 +2575,34 @@ function paintPanel(root: ShadowRoot, author: string, text: string, opts: { load
     repeat.textContent = `You replied to @${author.replace(/^@+/, "")} ${repeatState.label}. Goobi lowered this spot's score to encourage account spread. Continue only for a real ongoing conversation.`;
     p.append(repeat);
   }
-  p.append(angleRow(opts.angle));
-  p.append(replyStyleControl(opts.style));
-  if (opts.angle === "promote" && opts.products && opts.products.length) p.append(productRow(opts.products, opts.productIndex ?? 0));
   if (opts.loading) {
-    const l = document.createElement("div"); l.className = "load"; l.textContent = opts.style === "community-spark" ? "Finding the sharpest community reply…" : "Drafting in your voice…"; p.append(l);
+    const l = document.createElement("div"); l.className = "load"; l.textContent = "Drafting in your voice…"; p.append(l);
   } else if (opts.note) {
-    const n = document.createElement("div"); n.className = "load"; n.textContent = opts.note; p.append(n);
+    const n = document.createElement("div"); n.className = "load"; n.textContent = opts.note;
+    const retry = document.createElement("button"); retry.className = "b primary wide"; retry.textContent = "Try again"; retry.onclick = () => { if (lastDraft) void draftFor(lastDraft); };
+    p.append(n, retry);
   } else {
     const ta = document.createElement("textarea"); ta.className = "ta"; ta.rows = opts.style === "community-spark" ? 3 : 5; ta.value = opts.draft ?? ""; ta.setAttribute("aria-label", "Reply draft");
     const draftOpp = draftOppId ? opps.get(draftOppId) : undefined;
-    const insert = document.createElement("button"); insert.className = "b primary";
-    insert.style.width = "100%"; insert.style.marginTop = "10px"; insert.style.boxSizing = "border-box";
     const source = draftSource(ta.value, draftOppId ?? "", getSelf());
-    insert.onclick = () => void handoffReply(ta.value, false, source);
-    // Copy-and-paste path: copy inside the click (clipboard needs the gesture), then the same
-    // scroll/highlight handoff as the typing guide. The user pastes into X's Reply box themselves.
-    const copyGo = document.createElement("button"); copyGo.className = "b";
-    refreshHandoffLabels = () => {
-      const opensPostPage = replyReviewNeedsPage(draftOppId, draftOpp);
-      insert.textContent = opensPostPage ? "Open post & start typing ↗" : "Start typing challenge";
-      insert.title = opensPostPage
-        ? "Open the exact post in this tab and type your reply with a live guide."
-        : "Scroll to this post and type your reply in X with a live guide.";
-      copyGo.textContent = opensPostPage ? "Copy & open post ↗" : "Copy & go to post";
-    };
+    const copy = document.createElement("button"); copy.className = "b primary wide";
+    refreshHandoffLabels = () => { copy.textContent = replyReviewNeedsPage(draftOppId, draftOpp) ? "Copy & open post ↗" : "Copy & go to post"; };
     refreshHandoffLabels();
-    copyGo.title = "Copy the draft, then jump to the post so you can paste it into X's Reply box yourself.";
-    copyGo.style.width = "100%"; copyGo.style.marginTop = "6px"; copyGo.style.boxSizing = "border-box";
-    copyGo.onclick = () => {
-      const text = ta.value;
-      if (!text.replace(/\u200b/g, "").trim()) { toast("Write a draft before copying it."); return; }
-      void navigator.clipboard.writeText(text).then(
-        () => handoffReply(text, true, source),
-        () => { toast("Couldn't copy automatically. Select the draft and copy it yourself."); return handoffReply(text, false, source); },
-      );
-    };
-    // Steering: type how to nudge the reply, then Regenerate (or Enter) re-drafts with it.
-    const steer = document.createElement("input"); steer.className = "steer"; steer.type = "text"; steer.maxLength = X_PAYLOAD_LIMITS.steer;
-    steer.placeholder = opts.style === "community-spark" ? "Steer the spark — drier, warmer, sharper…" : "Steer it — e.g. punchier, ask a question, less formal…";
-    steer.value = opts.steer ?? "";
-    const row = document.createElement("div"); row.className = "row";
-    const regen = document.createElement("button"); regen.className = "b"; regen.textContent = "↻ Regenerate";
-    regen.title = "Re-draft — applies the steer above if you've typed one";
-    const regenerate = () => { if (lastDraft) void draftFor({ ...lastDraft, steer: steer.value.trim() || undefined }); };
-    regen.onclick = regenerate;
-    steer.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); regenerate(); } };
-    row.append(regen);
+    copy.title = "Copy the draft, then jump to the post so you can paste it into X's Reply box yourself.";
+    copy.onclick = () => copyAndGo(ta.value, source);
     const foot = document.createElement("div"); foot.className = "foot";
     foot.id = "goobi-reply-hint";
     ta.setAttribute("aria-describedby", foot.id);
     const updateHint = () => {
-      foot.textContent = replyQualityWarning(ta.value, text) ?? "Edit until it sounds like you. You choose what to post.";
+      const warning = replyQualityWarning(ta.value, text);
+      foot.textContent = warning ?? ""; foot.hidden = !warning;
     };
     updateHint();
     ta.oninput = updateHint;
-    p.append(ta, insert, copyGo, steer, row, foot);
+    p.append(ta, foot, copy);
     requestAnimationFrame(() => { if (panelRoot === root) ta.focus(); });
   }
+  p.append(changeItSection(opts));
   root.appendChild(overlayFrame(p, "draft"));
   if (opts.loading || opts.note) requestAnimationFrame(() => { if (panelRoot === root) x.focus(); });
 }
@@ -2954,6 +2938,7 @@ let shippedOpen = false;                   // the collapsed "Shipped" section
 let ideaSeq = 0;
 let ideasLoading = false;
 let ideasError: string | undefined;
+let ideasNote: string | undefined; // where this batch's examples came from, when it was not the niche search
 let roughIdea = "";
 let roughBusy = false;
 let roughError: string | undefined;
@@ -3307,8 +3292,8 @@ function renderList(list: HTMLElement) {
     const avatarState = document.createElement("span"); avatarState.className = "reply-avatar-state" + (opensPostPage ? " offpage" : ""); avatarState.append(avatar);
     if (opensPostPage) {
       avatarState.setAttribute("role", "img");
-      avatarState.setAttribute("aria-label", `Starting this challenge opens @${o.author}'s exact post in this tab`);
-      avatarState.title = "Start typing opens this exact post in this tab because it is not currently in your feed.";
+      avatarState.setAttribute("aria-label", `Replying opens @${o.author}'s exact post in this tab`);
+      avatarState.title = "Copying the draft opens this post in this tab because it is not currently in your feed.";
     } else avatarState.setAttribute("aria-hidden", "true");
     summaryToggle.append(avatarState);
     const copy = document.createElement("div"); copy.className = "reply-copy";
@@ -4583,11 +4568,32 @@ async function verifyApiAlive(): Promise<boolean> {
   return apiAlive;
 }
 
+/** Niche posts already collected on this page. They keep post ideas working when the niche search cannot. */
+function collectedIdeaPosts(): TwttrTweet[] {
+  const me = normalizeWatchHandle(getSelf());
+  return [...opps.values()]
+    .filter((o) => !o.isReplyToOwnPost && normalizeWatchHandle(o.author) !== me)
+    .map((o) => ({ id: o.id, author: o.author, text: o.text, likes: o.likes, replies: o.replies, reposts: o.reposts, views: o.views, postedAt: o.postedAt, followers: knownFollowers(o), isReply: false }));
+}
+
+/** Why the niche search failed, in words the user can act on. */
+function nicheSearchProblem(search?: { ok?: boolean; status?: number; error?: string }): string | undefined {
+  if (search?.ok) return undefined;
+  if (search?.error === "no-twttr-config") return "No RapidAPI key is saved.";
+  if (search?.error?.startsWith("budget-")) return "The X data budget is nearly used.";
+  if (search?.error === "endpoint-disabled") return "Your RapidAPI plan excludes post search.";
+  const status = search?.status;
+  if (status === 401) return "RapidAPI rejected your saved key.";
+  if (status === 402 || status === 403) return "Your RapidAPI key has no active twitter241 subscription.";
+  if (status === 429) return "RapidAPI hit its request limit.";
+  return "The niche search didn't respond.";
+}
+
 async function generateIdeas() {
   if (ideasLoading) return;
   const niche = xNiche.trim();
   if (!niche) { toast("Set your niche in the Goobi panel so it knows your space."); return; }
-  ideasLoading = true; ideasError = undefined; renderDock();
+  ideasLoading = true; ideasError = undefined; ideasNote = undefined; renderDock();
   goobiDrafting = true; refreshGoobi(); // Goobi thinks while Claude writes ideas
   try {
     // Latest (not Top): Top returns all-time bangers that are often months old and undated, which
@@ -4597,17 +4603,26 @@ async function generateIdeas() {
       type: "TWTTR_GET", path: "search-v3", query: { type: "Latest", count: "40", query: q }, intent: true,
     });
     const search = await runSearch(nicheSearchQuery(niche, "lang:en -filter:replies -filter:nativeretweets -filter:retweets -giveaway"));
-    if (search?.error === "no-twttr-config") { ideasError = "Add your RapidAPI key in the Goobi panel to gather niche posts."; return; }
-    if (search?.error?.startsWith("budget-")) { ideasError = "The local/provider X-data safety budget is nearly used — ideas are paused. Check RapidAPI for the billing-cycle reset."; return; }
-    if (!search?.ok) { ideasError = `Couldn't pull niche posts${search?.status ? ` (HTTP ${search.status})` : ""}. Try again.`; return; }
-    const parsed = parseTimelineTweets(search.data);
-    setRateTable(calibrateRates(parsed)); // tune the size-tiered baseline to THIS niche from the posts just fetched (free — no new API call; sparse tiers keep the published default)
-    let winners = pickBest(parsed, 10);
-    if (parsed.length < 15 || !winners.length) { // thin pool → one BROADER retry: the single strongest topic, raw (also dodges any provider quirk with OR/parens)
-      const raw2 = await runSearch((nicheTopics(niche)[0] ?? niche).slice(0, 90));
-      if (raw2?.ok) { const w2 = pickBest(parseTimelineTweets(raw2.data), 10); if (w2.length > winners.length) winners = w2; }
+    const problem = nicheSearchProblem(search);
+    let winners: IdeaWinner[] = [];
+    if (!problem) {
+      const parsed = parseTimelineTweets(search?.data);
+      setRateTable(calibrateRates(parsed)); // tune the size-tiered baseline to THIS niche from the posts just fetched (free — no new API call; sparse tiers keep the published default)
+      winners = pickBest(parsed, 10);
+      if (parsed.length < 15 || !winners.length) { // thin pool → one BROADER retry: the single strongest topic, raw (also dodges any provider quirk with OR/parens)
+        const raw2 = await runSearch((nicheTopics(niche)[0] ?? niche).slice(0, 90));
+        if (raw2?.ok) { const w2 = pickBest(parseTimelineTweets(raw2.data), 10); if (w2.length > winners.length) winners = w2; }
+      }
     }
-    if (!winners.length) { ideasError = (await verifyApiAlive()) ? "Didn't find enough strong posts in your niche. Use fewer, broader keywords in your niche setting (e.g. \"AI, SaaS, founders\") — the words before the \";\" drive the search." : "The X-data API returned nothing usable — your RapidAPI key may not be subscribed to the right provider (twitter241). Check your subscription in the popup."; return; }
+    if (!winners.length) {
+      winners = pickBest(collectedIdeaPosts(), 10);
+      if (winners.length) ideasNote = `${problem ?? "The niche search found nothing strong."} Used ${winners.length} ${winners.length === 1 ? "post" : "posts"} from your reply list instead.`;
+    }
+    if (!winners.length) {
+      ideasError = problem ? `${problem} Scroll your X feed so Goobi can collect a few niche posts, then try again.`
+        : (await verifyApiAlive()) ? "Didn't find enough strong posts in your niche. Use fewer, broader keywords in your niche setting (e.g. \"AI, SaaS, founders\") — the words before the \";\" drive the search." : "The X-data API returned nothing usable — your RapidAPI key may not be subscribed to the right provider (twitter241). Check your subscription in the popup.";
+      return;
+    }
     const ownPosts = await getOwnPosts(); // cheap (cached ~24h, [] if no handle) — voice anchor + de-dupe
     const resp = await send<{ ideas?: { text: string; source: string; pattern: string; why: string; critique: string; hookStrength: number; grade?: IdeaGrade }[]; error?: string }>({
       type: "POST_IDEAS",
@@ -5504,18 +5519,16 @@ function buildTargets(): HTMLElement {
         c.append(ta, warning);
         const row = document.createElement("div"); row.className = "idea-actions";
         const visiblePost = !replyReviewNeedsPage(post.id, opps.get(post.id));
-        const handoff = document.createElement("button"); handoff.className = "idea-open"; handoff.textContent = visiblePost ? "Start typing challenge" : "Open post & start typing ↗";
+        const handoff = document.createElement("button"); handoff.className = "idea-open"; handoff.textContent = visiblePost ? "Copy & go to post" : "Copy & open post ↗";
         handoff.onclick = () => {
           const liveDraft = targetDrafts.get(tg.handle) || "";
           const sharedOpp = opps.get(post.id);
           draftOppId = post.id; draftOppAuthor = tg.handle;
           lastDraft = { author: post.author, text: post.text, oppId: post.id, angle: initialAngle(sharedOpp?.category) };
-          void handoffReply(liveDraft, false, targetSources.get(tg.handle));
+          copyAndGo(liveDraft, targetSources.get(tg.handle));
         };
         row.append(handoff); c.append(row);
-        const foot = document.createElement("div"); foot.className = "tg-foot"; foot.textContent = visiblePost
-          ? "Edit the draft until it sounds like you. Then type it into X with Goobi’s guide."
-          : "Open the exact post in this tab and type your reply with Goobi’s guide. Review and post on X.";
+        const foot = document.createElement("div"); foot.className = "tg-foot"; foot.textContent = "Paste it into X's Reply box and post it yourself.";
         c.append(foot);
       }
     }
@@ -5652,6 +5665,7 @@ function buildIdeas(): HTMLElement {
     body.append(err);
     for (const idea of suggestions) body.append(ideaCard(idea));
   } else {
+    if (ideasNote) { const n = document.createElement("div"); n.className = "idea-niche-note"; n.setAttribute("role", "status"); n.textContent = ideasNote; body.append(n); }
     if (!suggestions.length) { const e = document.createElement("div"); e.className = "idea-empty"; e.textContent = nicheReady ? "No suggestions yet. Generate five when you want fresh angles from your niche." : "Set your niche in the Goobi panel when you want generated suggestions."; body.append(e); }
     for (const idea of suggestions) body.append(ideaCard(idea));
     // Shipped — collapsed.
@@ -5801,7 +5815,7 @@ export function renderDock() {
   cnt.textContent = today > 0
     ? `${verifiedToday.confirmed} verified${verifiedToday.pending ? ` · ${verifiedToday.pending} pending` : ""}`
     : "0 today";
-  cnt.title = `${verifiedToday.confirmed} actual ${verifiedToday.confirmed === 1 ? "reply" : "replies"} matched through RapidAPI or manually confirmed today.${verifiedToday.pending ? ` ${verifiedToday.pending} older unverified ${verifiedToday.pending === 1 ? "record is" : "records are"} still awaiting a match.` : ""} Typing challenges do not count as replies until you confirm posting.`;
+  cnt.title = `${verifiedToday.confirmed} actual ${verifiedToday.confirmed === 1 ? "reply" : "replies"} matched through RapidAPI or manually confirmed today.${verifiedToday.pending ? ` ${verifiedToday.pending} older unverified ${verifiedToday.pending === 1 ? "record is" : "records are"} still awaiting a match.` : ""} Copying a draft does not count until you confirm you posted it.`;
   // Live pace chip — surfaces the account-safety status in the moment you're replying.
   const stt = currentReplyPace(now);
   const rhh = stt.repliesThisHour;

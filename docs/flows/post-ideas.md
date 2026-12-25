@@ -1,7 +1,7 @@
 # Post ideas (remix + write originals)
 > The Goobi X extension's "Ideas" mode: it mines posts over-performing in your niche right now, then writes 5 original drafts in your own voice that remix the winning *patterns* (never the content), each banded by how far it could realistically go.
 
-Open **More tools → Post ideas** in the optional X copilot. Finding examples uses your RapidAPI connection. Generating and rewriting drafts uses your Anthropic key.
+Open **More tools → Post ideas** in the optional X copilot. Finding examples uses your RapidAPI connection. If that search fails or finds nothing, Goobi uses the niche posts already in your reply list (`collectedIdeaPosts`) and says so. Generating and rewriting drafts uses your Anthropic key.
 
 ## What it does for the user
 You tap one button and Goobi pulls the recent posts that are over-performing in *your* niche, studies what made each land, and writes five fresh posts in your real voice that extend your own themes without repeating you or sounding like everyone else in the space. Each draft shows an honest "how far could this go" band grounded in the real measured rank of the proof post it remixed, plus the actual source post you can open. You can steer any draft (punchier, shorter, add a number, more me), edit it inline, then copy it and paste it on X. You review and post it yourself.

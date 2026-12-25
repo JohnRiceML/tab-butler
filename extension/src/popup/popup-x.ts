@@ -573,7 +573,7 @@ export function renderXTab(d: ViewData): string {
   </details>
   <div class="actions"><button class="btn primary" data-action="save-x">Save extra settings</button></div>
   </details>
-  <div class="note" style="margin-top:6px">${ICON.lock}<div>On x.com, ${d.jev.selected ? analysisReady ? "Jev analyzes timeline text; Claude writes requested comments" : "Jev analysis is paused until you finish its setup; Claude writes requested comments" : "Claude analyzes timeline text and writes requested comments"}. You type in X with a reference and post manually. Goobi never clicks Reply, fills X's composer, or submits. Finishing the typing challenge does not mark a reply as posted.</div></div>
+  <div class="note" style="margin-top:6px">${ICON.lock}<div>On x.com, ${d.jev.selected ? analysisReady ? "Jev analyzes timeline text; Claude writes requested comments" : "Jev analysis is paused until you finish its setup; Claude writes requested comments" : "Claude analyzes timeline text and writes requested comments"}. You paste and post in X yourself. Goobi never clicks Reply, fills X's composer, or submits. Copying a draft does not mark a reply as posted.</div></div>
   </div>`;
 }
 

@@ -19,7 +19,7 @@ Choose **Set up AI** from Free mode. A chat subscription does not include API us
 3. **Set your focus.** Describe who you want to meet and what you want to discuss. Add your signed-in X handle if you want picks mirrored in the side panel. Voice notes are optional. Saved steps resume if you close the guide.
 4. **Enable Goobi and open Daily Five.** Sign in to X if needed. Goobi starts with the posts on your feed. If few qualify, browse a little further and scan again. As your history grows, returning commenters get priority.
 
-Read the full post before choosing **Draft**. Edit the suggestion, choose **Start typing** and type into X’s reply box. Review, post on X yourself and confirm it in Goobi. Completing a typing guide or checking off a pick does not count as a verified reply.
+Read the full post before choosing **Draft**. Edit the suggestion, copy it and paste it into X’s reply box. Review, post on X yourself and confirm it in Goobi. Copying a draft or checking off a pick does not count as a verified reply.
 
 ## Settings and troubleshooting
 

@@ -58,13 +58,13 @@ for (const opened of [true, false]) {
   await f.api.openPendingReplyPost();
   ok(f.requests[0].type === "START_REPLY_TYPING" && f.requests[0].session.text === "A draft", "navigation transfers the reference guide");
   ok(f.pending.status === (opened ? "ready" : "open-failed"), "navigation exposes success or retry state");
-  ok(f.records.length === 0, "opening a challenge never counts a reply");
+  ok(f.records.length === 0, "opening a post never counts a reply");
 }
 {
-  const f = fixture(); f.pending.before = features; f.pending.composedText = "My personal edited reply";
+  const f = fixture(); f.pending.before = features; f.pending.text = "My personal edited reply";
   f.api.markPendingManualReplyPosted(); f.api.markPendingManualReplyPosted();
-  ok(f.records.length === 1 && f.records[0][0] === "My personal edited reply", "explicit confirmation records actual composer text once");
-  ok(f.records[0][6] === features, "confirmed composer text pairs with generated features");
+  ok(f.records.length === 1 && f.records[0][0] === "My personal edited reply", "explicit confirmation records the edited draft once");
+  ok(f.records[0][6] === features, "confirmed draft text pairs with generated features");
   ok(f.requests[0].type === "CLEAR_REPLY_TYPING_SESSION", "posted confirmation clears the guide transfer");
 }
 {
@@ -91,6 +91,24 @@ for (const ownerHandle of ["me", "other", ""]) {
   const navigation = f.api.openPendingReplyPost(); f.context.pendingManualReply = undefined;
   finish({ ok: true }); await navigation;
   ok(f.pending.status === "opening", "late navigation response does not revive a cancelled guide");
+}
+
+// Copying must happen inside the click, and a failed copy must still leave the user a draft to use.
+{
+  const js = esbuild.transformSync(parsed.statements.filter(n => ts.isFunctionDeclaration(n) && n.name?.text === "copyAndGo").map(n => n.getText(parsed)).join("\n"), { loader: "ts" }).code;
+  const run = async (text, works, pending) => {
+    const calls = [], copied = [], toasts = [];
+    const context = { pendingManualReply: pending, renderPendingManualReplyCard() {}, toast: m => toasts.push(m), handoffReply: (...args) => { calls.push(args); },
+      navigator: { clipboard: { writeText: async t => { copied.push(t); if (!works) throw new Error("denied"); } } } };
+    runInNewContext(js + "\nthis.go = copyAndGo;", context);
+    context.go(text, "src"); const sync = copied.length; await new Promise(r => setTimeout(r));
+    return { calls, copied, toasts, sync };
+  };
+  const good = await run("A draft", true), bad = await run("A draft", false), empty = await run(" \u200b ", true), busy = await run("A draft", true, {});
+  ok(good.sync === 1 && good.calls[0][1] === true && good.calls[0][2] === "src", "copy runs inside the click, then hands off");
+  ok(bad.calls[0][0] === "A draft" && bad.calls[0][1] === false, "a blocked clipboard still hands the draft over and says it was not copied");
+  ok(!empty.copied.length && !empty.calls.length && empty.toasts.length === 1, "an empty draft is never copied");
+  ok(!busy.copied.length && !busy.calls.length && busy.toasts.length === 1, "a waiting reply is not replaced or copied over");
 }
 
 console.log(fail === 0 ? `\n✓ reply-handoff: ${pass} assertions passed` : `\n✗ reply-handoff: ${fail} failed, ${pass} passed`);

@@ -36,9 +36,9 @@ pause, or relevant scoring/voice settings cancel the affected platform's queued 
 Shared voice, focus, and SOUL changes affect both; LinkedIn-specific settings do not cancel X work.
 Content scripts independently reject results invalidated by navigation, settings, or draft selection.
 
-The X typing flow never clicks Reply, fills a composer, or submits. Off-page references move to the
+The X copy flow never clicks Reply, fills a composer, or submits. Off-page drafts move to the
 exact status in the same tab through per-tab `chrome.storage.session` data, expire within 30 minutes,
-and restore only for the same account and target. The match display is local guidance, not posting
+and restore only for the same account and target. Copying is not posting
 verification or protection against X flagging a reply. LinkedIn retains its copy flow.
 
 All Claude HTTP attempts share `claude-request-governor.ts`: two active requests, up to eight waiting,

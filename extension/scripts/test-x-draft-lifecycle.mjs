@@ -37,7 +37,7 @@ function fixture() {
     xDataConsent: true, hasAnthropicKey: true, requestedOn: true,
     contextOK: () => true, account: "me", getSelf: () => context.account,
     pendingManualReply: null, lastDraft: null, draftOppId: null, draftOppAuthor: "", xProducts: [], goobiDrafting: false,
-    panelRoot: null, panelHost: null, panelReturnFocus: null, stopReplyTyping: () => {},
+    panelRoot: null, panelHost: null, panelReturnFocus: null,
     cancelPendingManualReply: () => { context.pendingManualReply = undefined; context.typingCancelled = true; },
     opps: new Map(), targetPosts: new Map(), targetDrafts: new Map(), targetBusy: new Set(), targetStore: { targets: [] },
     seen: new Map(), dockPlayOpen: false, noKeyNotified: false,

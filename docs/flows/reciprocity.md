@@ -46,7 +46,7 @@ When outreach repeatedly goes to one person with no direct conversation observed
 
 Choose **Best bets → Learn from my X replies** to measure up to 200 public replies from the last 60 days. A refresh uses up to 17 RapidAPI requests. Once enabled, Goobi checks for a weekly refresh when you open the X dock. Community Spark uses this summary for drafts without custom instructions. It defaults to a statement unless you choose Ask. You can still request a question in a rewrite.
 
-Edit a draft in Goobi or type changes in the linked X reply box, then mark the posted reply in Goobi. The latest 30 eligible style changes across distinct posts in 60 days inform suggestions. A pattern needs at least four examples and two thirds agreement. Canceled drafts, bare manual tallies, unconfirmed typing and edits from a different account cannot teach a preference. **Best bets → Use my X reply style and learn from edits** shows current suggestions and lets you pause both collection and use.
+Edit a draft in Goobi before copying it, then mark the posted reply in Goobi. Changes made after pasting into X are not seen. The latest 30 eligible style changes across distinct posts in 60 days inform suggestions. A pattern needs at least four examples and two thirds agreement. Canceled drafts, bare manual tallies, unconfirmed copies and edits from a different account cannot teach a preference. **Best bets → Use my X reply style and learn from edits** shows current suggestions and lets you pause both collection and use.
 
 ## Backfilling comment history
 

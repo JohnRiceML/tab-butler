@@ -86,9 +86,9 @@ extension commit, and result in the handoff/release notes.
 7. For a visible feed post, verify the reply action copies the draft, smoothly scrolls
    that exact post into view, and temporarily outlines it; it must not click Reply, like,
    touch the composer, or count it.
-8. For an off-page result, verify **Copy & open exact post** opens the matching status
+8. For an off-page result, verify **Copy & open post ↗** opens the matching status
    page without opening or filling its composer.
-9. Paste and post manually, then verify **Mark as posted** updates both activity UIs.
+9. Paste and post manually, then verify **I posted it** updates both activity UIs.
 10. Open X notifications and confirm direct comments and mentions are labeled separately.
 11. Exercise pause/resume and the Goobi playground. Confirm the side panel opens straight to the X/LinkedIn settings with no tab switcher, and that no open tab is ever grouped, archived, or closed automatically.
 12. Enable Jev analysis with its explicit consent and TypeSafe key; confirm analysis
