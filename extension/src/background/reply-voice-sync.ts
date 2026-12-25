@@ -9,7 +9,6 @@ export interface VoiceResult extends ConnectionResult { profile?:ReplyVoice; }
 const WEEK = 7*86400000;
 const MAX_PAGES = 16;
 const running = new Map<string,Promise<VoiceResult>>();
-const attempted = new Map<string,number>();
 
 // A manual refresh comes from extension settings. The X tab can only refresh
 // an existing, opted-in profile when the weekly interval has elapsed.
@@ -36,8 +35,11 @@ async function collect(owner:string,manual:boolean):Promise<VoiceResult> {
   const {key,profile} = settings;
   if (!key) return {ok:false,error:"no-twttr-config"};
   const now = Date.now();
-  if (!manual && (!profile || now-profile.at<WEEK || now-(attempted.get(owner)??0)<86400000)) return {ok:false,error:"not-due"};
-  attempted.set(owner,now);
+  // Saved, not kept in memory: Chrome stops this worker after about 30 idle seconds, and a forgotten
+  // attempt would repeat up to 17 paid lookups each time it wakes.
+  const last = (await chrome.storage.local.get(K.X_REPLY_VOICE_ATTEMPT_KEY))[K.X_REPLY_VOICE_ATTEMPT_KEY] as {owner?:string;at?:number}|undefined;
+  if (!manual && (!profile || now-profile.at<WEEK || (last?.owner===owner && now-(last.at??0)<86400000))) return {ok:false,error:"not-due"};
+  await chrome.storage.local.set({[K.X_REPLY_VOICE_ATTEMPT_KEY]:{owner,at:now}});
   const valid = async () => {
     const latest = await current();
     return latest?.key===key && latest.profile?.at===profile?.at;

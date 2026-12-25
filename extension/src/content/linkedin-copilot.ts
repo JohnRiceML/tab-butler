@@ -168,6 +168,7 @@ let paused = false;
 let active = false;
 let invalidated = false;
 let brokerCompatible = false;
+const BROKER_MISMATCH = "Goobi was updated. Reload it once in chrome://extensions, then refresh LinkedIn.";
 let scoreCalls = 0;
 let generation = 1;
 let requestSequence = 0;
@@ -179,12 +180,12 @@ let scoringError = "";
 let visibleRootCount = 0;
 let extractablePostCount = 0;
 let scoredPostCount = 0;
-let skippedPostCount = 0;
-let needsDetailPostCount = 0;
-let policyBlockedPostCount = 0;
 let noticeTimer: number | undefined;
 let draft: DraftState | null = null;
 let liGoobiHandle: GoobiHandle | null = null;
+// The pet is created once and stays attached across renders so its animation never restarts.
+let liGoobiCreature: HTMLElement | null = null;
+let draftExtrasOpen = false;
 let confirmedReactionUntil = 0;
 let confirmedReactionTimer: number | undefined;
 const reducedMotionQuery = matchMedia("(prefers-reduced-motion: reduce)");
@@ -196,7 +197,7 @@ let scanTimer: number | undefined;
 let flushTimer: number | undefined;
 let flushInProgress = false;
 let urlPoll: number | undefined;
-let lastUrl = location.href;
+let lastPath = location.pathname;
 let gateEpoch = 0;
 
 function contextOK(): boolean {
@@ -766,9 +767,9 @@ function forgetRecycledNode(node: HTMLElement, currentId: string): void {
   const stale = new Set(staleIds);
   queue = queue.filter((post) => !stale.has(post.id));
   for (const id of staleIds) {
-    const savedOpportunity = opportunities.has(id);
+    // Keep `seen`: a skipped or already scored post must not return, or be paid
+    // for again, just because LinkedIn reused its DOM node.
     livePosts.delete(id);
-    if (!savedOpportunity) seen.delete(id);
     queuedIds.delete(id);
     inFlight.delete(id);
     removeRail(id);
@@ -779,9 +780,6 @@ function resetScanReceipt(): void {
   visibleRootCount = 0;
   extractablePostCount = 0;
   scoredPostCount = 0;
-  skippedPostCount = 0;
-  needsDetailPostCount = 0;
-  policyBlockedPostCount = 0;
 }
 
 function requestScan(): void {
@@ -793,6 +791,11 @@ function requestScan(): void {
   }, SCAN_DEBOUNCE_MS);
 }
 
+/** The per-page spending cap. Further posts wait until the user asks for more. */
+function scanLimitReached(): boolean {
+  return scoreCalls >= MAX_SCORE_CALLS;
+}
+
 function scan(): void {
   if (!active || paused || invalidated || !contextOK() || !isSupportedLinkedInUrl(location.href)) {
     if (!contextOK()) teardown();
@@ -800,6 +803,8 @@ function scan(): void {
   }
   pruneLiveReferences();
   const found = postRoots();
+  const priorVisibleCount = visibleRootCount;
+  const priorExtractableCount = extractablePostCount;
   visibleRootCount = found.length;
   let extractedCount = 0;
   let avatarsChanged = false;
@@ -810,7 +815,7 @@ function scan(): void {
     forgetRecycledNode(root, post.id);
     livePosts.set(post.id, root);
     if (postedIds.has(post.id)) {
-      removeRail(post.id);
+      retireRail(post.id);
       opportunities.delete(post.id);
       continue;
     }
@@ -822,13 +827,19 @@ function scan(): void {
       }
       continue;
     }
-    if (scoringError || seen.has(post.id) || queuedIds.has(post.id) || inFlight.has(post.id)) continue;
+    if (scoringError || scanLimitReached() || seen.has(post.id) || queuedIds.has(post.id) || inFlight.has(post.id)) continue;
     queuedIds.add(post.id);
     queue.push({ ...post, generation, scoreAttempts: 0 });
   }
   extractablePostCount = extractedCount;
   syncOpportunityRails();
-  if (avatarsChanged || !inFlight.size) renderDock();
+  // LinkedIn mutates the page constantly; only redraw the dock when what it shows changed.
+  // The counts only pick the empty-state message, and only zero versus non-zero matters.
+  const emptyStateChanged = !opportunities.size && !inFlight.size && (
+    Boolean(visibleRootCount) !== Boolean(priorVisibleCount) ||
+    Boolean(extractablePostCount) !== Boolean(priorExtractableCount)
+  );
+  if (avatarsChanged || emptyStateChanged || !dockHost?.isConnected) renderDock();
   scheduleFlush();
 }
 
@@ -972,15 +983,15 @@ function requeueIncompleteScoreBatch(batch: readonly QueuedPost[]): number {
 
 async function flushScoresOnce(): Promise<void> {
   if (!active || paused || invalidated || scoringError || !contextOK() || !isSupportedLinkedInUrl(location.href)) return;
-  if (scoreCalls >= MAX_SCORE_CALLS) {
+  if (scanLimitReached()) {
+    // The dock shows a persistent "Keep scanning" banner for this state.
     queue = [];
     queuedIds.clear();
-    showNotice("Session scan limit reached. Rescan when you want another pass.");
     return;
   }
 
   const callGeneration = generation;
-  const callUrl = location.href;
+  const callPath = location.pathname;
   const requestedBatchSize = queue[0]?.scoreAttempts ? 1 : SCORE_BATCH_SIZE;
   const batch = queue.splice(0, requestedBatchSize).filter((post) => {
     queuedIds.delete(post.id);
@@ -1009,7 +1020,7 @@ async function flushScoresOnce(): Promise<void> {
   });
   batch.forEach((post) => inFlight.delete(post.id));
 
-  if (invalidated || !active || paused || callGeneration !== generation || callUrl !== location.href) return;
+  if (invalidated || !active || paused || callGeneration !== generation || callPath !== location.pathname) return;
   if (response?.error === "no-key") {
     hasKey = false;
     deactivateScanning(false);
@@ -1080,12 +1091,7 @@ async function flushScoresOnce(): Promise<void> {
     seen.set(post.id, normalized);
     scoredPostCount += 1;
     const eligibility = evaluateLinkedInOpportunity({ ...normalized, text: post.text, context: post.context });
-    if (!eligibility.eligible || postedIds.has(post.id)) {
-      if (normalized.decision === "skip") skippedPostCount += 1;
-      else policyBlockedPostCount += 1;
-      continue;
-    }
-    if (normalized.decision === "needs_detail") needsDetailPostCount += 1;
+    if (!eligibility.eligible || postedIds.has(post.id)) continue;
     const opportunity: Opportunity = {
       id: post.id,
       author: post.author,
@@ -1214,6 +1220,11 @@ function removeRail(id: string): void {
   highlightTimers.delete(id);
 }
 
+/** Remove a finished post's rail, but let a running "here it is" highlight end first. */
+function retireRail(id: string): void {
+  if (!highlightTimers.has(id)) removeRail(id);
+}
+
 function clearRails(): void {
   for (const id of [...rails.keys()]) removeRail(id);
 }
@@ -1238,7 +1249,7 @@ function scrollToOpportunity(id: string): void {
   if (!opportunity) return;
   const post = visiblePostFor(id);
   if (!post) {
-    showNotice("That post is not mounted in the feed. Scroll back until it appears, then choose View again.");
+    showNotice("That post is not mounted in the feed. Scroll back until it appears, then try again.");
     return;
   }
   ensureRail(post, opportunity);
@@ -1251,6 +1262,7 @@ function scrollToOpportunity(id: string): void {
   highlightTimers.set(id, window.setTimeout(() => {
     rail.host.dataset.active = "false";
     highlightTimers.delete(id);
+    if (!opportunities.has(id)) removeRail(id);
   }, 2_200));
   window.setTimeout(() => rail.root.querySelector<HTMLButtonElement>(".tag")?.focus({ preventScroll: true }), 420);
 }
@@ -1272,6 +1284,14 @@ const DOCK_CSS = `
   .g-tada { animation:g-tada .9s ease-in-out infinite; }
   .g-think { animation:g-think 1.5s ease-in-out infinite; }
   .g-hunt { animation:g-hunt 1.1s ease-in-out infinite; }
+  .g-wiggle { animation:g-wiggle .85s ease-in-out infinite; }
+  .g-bounce { animation:g-bounce .65s ease-in-out infinite; }
+  .g-heartbeat { animation:g-heartbeat 1.3s ease-in-out infinite; }
+  .g-float { animation:g-float 3.6s ease-in-out infinite; }
+  @keyframes g-wiggle { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(5deg)} }
+  @keyframes g-bounce { 0%,50%,100%{transform:translateY(0)} 30%{transform:translateY(-22%)} 68%{transform:translateY(-8%)} }
+  @keyframes g-heartbeat { 0%,20%,42%,100%{transform:scale(1)} 10%,30%{transform:scale(1.1)} }
+  @keyframes g-float { 0%,100%{transform:translateY(0) rotate(-2deg)} 50%{transform:translateY(-9%) rotate(2deg)} }
   @keyframes g-bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-9%)} }
   @keyframes g-snooze { 0%,100%{transform:scale(1,1) rotate(-3deg)} 50%{transform:scale(1.03,1.06) rotate(3deg)} }
   @keyframes g-wobble { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(5deg)} }
@@ -1284,7 +1304,7 @@ const DOCK_CSS = `
   .title { margin-top:2px; font:790 16px/1.15 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; letter-spacing:-.025em; }
   .goobi-status { margin-top:3px; color:var(--li-muted); font-size:10.5px; line-height:1.25; }
   .head-actions { display:flex; gap:5px; }
-  .icon,.quiet,.primary,.danger,.chip { min-height:32px; border:1px solid var(--li-border); border-radius:9px; background:#fff; color:#38434f; cursor:pointer; font-weight:720; }
+  .icon,.quiet,.primary,.danger { min-height:32px; border:1px solid var(--li-border); border-radius:9px; background:#fff; color:#38434f; cursor:pointer; font-weight:720; }
   .icon { width:32px; padding:0; font-size:15px; }
   .body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:12px; background:linear-gradient(180deg,#fff,var(--li-canvas)); }
   .stats { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:10px; }
@@ -1298,7 +1318,7 @@ const DOCK_CSS = `
   .review-copy { min-width:0; flex:1; }
   .review-copy b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--li-ink); font-size:11px; }
   .review-copy span { display:block; color:var(--li-muted); font-size:9.5px; }
-  .quiet,.primary,.danger,.chip { padding:6px 9px; font-size:11px; }
+  .quiet,.primary,.danger { padding:6px 9px; font-size:11px; }
   .primary { border-color:var(--li-blue); background:var(--li-blue); color:white; }
   .danger { color:var(--li-blue-deep); border-color:rgba(10,102,194,.28); background:var(--li-pale); }
   .banner { margin-bottom:10px; padding:10px 11px; border:1px solid rgba(10,102,194,.2); border-radius:12px; background:var(--li-pale); color:#284b69; font-size:12px; }
@@ -1318,8 +1338,12 @@ const DOCK_CSS = `
   .score { flex:0 0 auto; padding:3px 7px; border-radius:999px; background:var(--li-pale); color:var(--li-blue-deep); font-size:10px; font-weight:850; white-space:nowrap; }
   .review-state { margin-top:8px; display:inline-flex; align-items:center; gap:5px; padding:4px 7px; border-radius:999px; background:var(--li-pale); color:var(--li-blue-deep); font-size:10px; font-weight:850; }
   .review-state::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--li-blue); }
+  .excerpt-link { width:100%; padding:0; border:0; background:none; text-align:left; cursor:pointer; }
+  .draft:focus { outline:none; }
+  .draft-extras { margin-top:8px; }
+  .draft-extras > summary { cursor:pointer; color:#52606c; font-size:12px; font-weight:600; }
+  .excerpt-link:hover { color:#0a66c2; }
   .excerpt { display:-webkit-box; margin-top:6px; overflow:hidden; color:#52606c; font-size:12px; line-height:1.42; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-  .reason { margin-top:7px; color:#34495e; font-size:11px; font-weight:700; }
   .guidance { display:grid; gap:5px; margin-top:8px; padding:8px 9px; border-radius:10px; background:#f3f6f8; color:#52606c; font-size:11px; }
   .guidance span { color:var(--li-blue-deep); font-size:9px; font-weight:850; letter-spacing:.05em; text-transform:uppercase; }
   .actions { display:flex; flex-wrap:wrap; gap:6px; padding:0 10px 10px 13px; }
@@ -1357,6 +1381,7 @@ const DOCK_CSS = `
 
 function ensureDock(): ShadowRoot {
   if (dockHost?.isConnected && dockRoot) return dockRoot;
+  resetGoobiCreature();
   dockHost = document.createElement("goobi-li-dock");
   dockHost.style.cssText = "position:fixed;right:18px;top:76px;z-index:2147483000;display:block;max-width:calc(100vw - 24px);";
   dockHost.setAttribute("data-goobi-platform", PLATFORM);
@@ -1419,8 +1444,9 @@ function createAvatar(opportunity: Pick<Opportunity, "author" | "avatar">, small
   if (!opportunity.avatar) return fallback;
   const image = document.createElement("img");
   image.alt = "";
-  image.loading = "lazy";
-  image.decoding = "async";
+  // Already loaded by the page, so paint it at once instead of flashing the initial.
+  image.loading = "eager";
+  image.decoding = "sync";
   image.referrerPolicy = "no-referrer";
   image.src = opportunity.avatar;
   image.addEventListener("error", () => image.remove(), { once: true });
@@ -1446,7 +1472,16 @@ function goobiPresentation(): { mood: GoobiMood; status: string } {
   return { mood: "sleeping", status: "All quiet here" };
 }
 
-function createGoobiCreature(mood: GoobiMood): HTMLElement {
+function resetGoobiCreature(): void {
+  liGoobiHandle?.destroy();
+  liGoobiHandle = null;
+  liGoobiCreature?.remove();
+  liGoobiCreature = null;
+}
+
+/** Set the mood only after this is attached: Goobi's face timers stop while detached. */
+function goobiCreature(): HTMLElement {
+  if (liGoobiCreature && liGoobiHandle) return liGoobiCreature;
   const creature = document.createElement("span");
   creature.className = "goobi-creature";
   creature.setAttribute("aria-hidden", "true");
@@ -1458,7 +1493,7 @@ function createGoobiCreature(mood: GoobiMood): HTMLElement {
     reducedMotion: reducedMotionQuery.matches,
     palette: { body: LI_BLUE, worn: LI_BLUE_DEEP, love: LI_SKY, eye: "#102a43", highlight: "#ffffff" },
   });
-  liGoobiHandle.setMood(mood);
+  liGoobiCreature = creature;
   return creature;
 }
 
@@ -1469,18 +1504,21 @@ function renderLauncher(root: ShadowRoot): void {
     renderDock();
   });
   launcher.setAttribute("aria-label", `Open Goobi LinkedIn copilot. ${presentation.status}`);
-  const creature = createGoobiCreature(presentation.mood);
+  launcher.dataset.preserveFocus = "dock-toggle";
   const label = document.createElement("span");
   label.textContent = presentation.status;
-  launcher.append(creature, label);
+  launcher.append(goobiCreature(), label);
   root.appendChild(launcher);
+  liGoobiHandle?.setMood(presentation.mood);
 }
 
-function renderHeader(container: HTMLElement): void {
-  const presentation = goobiPresentation();
+function setText(element: Element | null, text: string): void {
+  if (element && element.textContent !== text) element.textContent = text;
+}
+
+function createHeader(): HTMLElement {
   const header = document.createElement("div");
   header.className = "head";
-  const creature = createGoobiCreature(presentation.mood);
   const brand = document.createElement("div");
   brand.className = "brand";
   const eyebrow = document.createElement("div");
@@ -1488,17 +1526,31 @@ function renderHeader(container: HTMLElement): void {
   eyebrow.textContent = "Goobi · LinkedIn";
   const title = document.createElement("div");
   title.className = "title";
-  title.textContent = paused ? "Taking a quiet break" : "Comment opportunities";
   const status = document.createElement("div");
   status.className = "goobi-status";
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
-  status.textContent = presentation.status;
   brand.append(eyebrow, title, status);
+  header.append(goobiCreature(), brand);
+  return header;
+}
+
+/** Updates the header in place: detaching the pet would restart its animation. */
+function renderHeader(container: HTMLElement): void {
+  const presentation = goobiPresentation();
+  let header = container.querySelector<HTMLElement>(".head");
+  if (!header) {
+    header = createHeader();
+    container.prepend(header);
+  }
+  setText(header.querySelector(".title"), paused ? "Taking a quiet break" : "Comment opportunities");
+  setText(header.querySelector(".goobi-status"), presentation.status);
+  header.querySelector(".head-actions")?.remove();
   const actions = document.createElement("div");
   actions.className = "head-actions";
   if (consented && hasKey && enabled) {
     const pause = button(paused ? "▶" : "Ⅱ", "icon", () => void setPaused(!paused), paused ? "Resume LinkedIn copilot" : "Pause LinkedIn copilot");
+    pause.dataset.preserveFocus = "pause";
     pause.setAttribute("aria-label", paused ? "Resume LinkedIn copilot" : "Pause LinkedIn copilot");
     actions.appendChild(pause);
   }
@@ -1506,10 +1558,11 @@ function renderHeader(container: HTMLElement): void {
     dockExpanded = false;
     renderDock();
   }, "Minimize Goobi");
+  collapse.dataset.preserveFocus = "dock-toggle";
   collapse.setAttribute("aria-label", "Minimize Goobi");
   actions.appendChild(collapse);
-  header.append(creature, brand, actions);
-  container.appendChild(header);
+  header.append(actions);
+  liGoobiHandle?.setMood(presentation.mood);
 }
 
 function setupCopy(): { title: string; detail: string } {
@@ -1544,6 +1597,15 @@ function beginDetailDraft(id: string): void {
   const request = ++requestSequence;
   draft = { id, state: "ready", text: "", steer: "", personalDetail: "", request };
   renderDock();
+  revealDraftPanel("draft-detail");
+}
+
+/** Bring the panel the user just asked for into view; background redraws never do this. */
+function revealDraftPanel(focusKey = "draft-panel"): void {
+  const body = dockRoot?.querySelector<HTMLElement>(".body");
+  if (!body) return;
+  body.scrollTop = 0;
+  body.querySelector<HTMLElement>(`[data-preserve-focus="${focusKey}"]`)?.focus({ preventScroll: true });
 }
 
 function renderDraft(body: HTMLElement): void {
@@ -1553,6 +1615,8 @@ function renderDraft(body: HTMLElement): void {
   const awaitingRequiredDetail = opportunity.decision === "needs_detail" && draft.state !== "drafting" && !draft.text.trim();
   const panel = document.createElement("section");
   panel.className = "draft";
+  panel.tabIndex = -1;
+  panel.dataset.preserveFocus = "draft-panel";
   panel.setAttribute("aria-label", `Draft comment for ${opportunity.author}`);
   const head = document.createElement("div");
   head.className = "draft-head";
@@ -1609,7 +1673,22 @@ function renderDraft(body: HTMLElement): void {
     detailHint.textContent = awaitingRequiredDetail
       ? `${opportunity.missingDetailPrompt || "Add the exact fact or experience Goobi may safely use."} Sent only for this draft and not stored.`
       : "Sent only for this draft and not stored. Without it, Goobi will reason from the post instead of inventing your experience.";
-    panel.append(detailLabel, personalDetail, detailHint);
+    // Optional extras stay folded so the draft and its buttons are what you see.
+    // A required detail is never foldable.
+    const extras = document.createElement(awaitingRequiredDetail ? "div" : "details");
+    extras.className = "draft-extras";
+    if (extras instanceof HTMLDetailsElement) {
+      const folding = extras;
+      folding.open = draftExtrasOpen || !!draft.personalDetail.trim() || !!draft.steer.trim();
+      const extrasSummary = document.createElement("summary");
+      extrasSummary.textContent = "Add a detail or steer the rewrite";
+      extrasSummary.dataset.preserveFocus = "draft-extras";
+      // Remember only the user's own choice. "toggle" also fires when code opens it.
+      extrasSummary.addEventListener("click", () => { draftExtrasOpen = !folding.open; });
+      folding.appendChild(extrasSummary);
+    }
+    extras.append(detailLabel, personalDetail, detailHint);
+    panel.appendChild(extras);
     const steerLabel = document.createElement("label");
     steerLabel.className = "steer-label";
     steerLabel.textContent = awaitingRequiredDetail ? "Draft instruction (optional)" : "Redraft instruction";
@@ -1623,11 +1702,11 @@ function renderDraft(body: HTMLElement): void {
       if (draft?.id === opportunity.id) draft.steer = steer.value;
     });
     steer.addEventListener("keydown", (event) => event.stopPropagation());
-    panel.append(steerLabel, steer);
+    extras.append(steerLabel, steer);
     const steerHint = document.createElement("div");
     steerHint.className = "steer-hint";
     steerHint.textContent = "Uses the edited draft above as the rewrite base and replaces it with a new version.";
-    panel.appendChild(steerHint);
+    extras.appendChild(steerHint);
     const actions = document.createElement("div");
     actions.className = "draft-actions";
     const copy = button("Copy & review", "primary", () => void copyAndReviewDraft(opportunity.id, textarea.value));
@@ -1665,6 +1744,7 @@ function renderDraft(body: HTMLElement): void {
 function renderOpportunityCard(opportunity: Opportunity): HTMLElement {
   const card = document.createElement("article");
   const inReview = pendingIds.has(opportunity.id);
+  card.dataset.postId = opportunity.id;
   card.className = `card${selectedId === opportunity.id ? " selected" : ""}${inReview ? " in-review" : ""}`;
   const main = document.createElement("div");
   main.className = "card-main";
@@ -1684,40 +1764,23 @@ function renderOpportunityCard(opportunity: Opportunity): HTMLElement {
   Object.assign(score.style, { background: presentation.bg, color: presentation.fg, border: `1px solid ${presentation.border}` });
   card.style.setProperty("--opportunity-accent", presentation.accent);
   meta.append(authorWrap, score);
-  const excerpt = document.createElement("div");
-  excerpt.className = "excerpt";
-  excerpt.textContent = opportunity.text;
-  const reason = document.createElement("div");
-  reason.className = "reason";
-  reason.textContent = `Post · ${opportunity.postReason}`;
-  main.append(meta, excerpt, reason);
-  const person = document.createElement("div");
-  person.className = "reason person-reason";
-  person.textContent = `Person · ${opportunity.personReason}`;
-  main.appendChild(person);
+  const excerpt = button(opportunity.text, "excerpt excerpt-link", () => {
+    selectedId = opportunity.id;
+    renderDock();
+    scrollToOpportunity(opportunity.id);
+  }, "Show this post in the feed");
+  main.append(meta, excerpt);
   if (inReview) {
     const reviewState = document.createElement("div");
     reviewState.className = "review-state";
     reviewState.textContent = "Copied · waiting for you to post";
     main.appendChild(reviewState);
   }
-  if (opportunity.anchor || opportunity.replyBrief || opportunity.relationshipNote) {
+  // Scorer internals (anchor, lane, brief, fit reasons) feed the drafter, not the user.
+  const needsDetail = opportunity.decision === "needs_detail" && !!opportunity.missingDetailPrompt;
+  if (needsDetail || opportunity.relationshipNote) {
     const guidance = document.createElement("div");
     guidance.className = "guidance";
-    if (opportunity.anchor) {
-      const anchor = document.createElement("div");
-      const label = document.createElement("span");
-      label.textContent = "Engage";
-      anchor.append(label, document.createTextNode(` ${opportunity.anchor}`));
-      guidance.appendChild(anchor);
-    }
-    if (opportunity.replyBrief) {
-      const move = document.createElement("div");
-      const label = document.createElement("span");
-      label.textContent = `Useful move · ${opportunity.commentLane.replace(/_/g, " ")}`;
-      move.append(label, document.createTextNode(` ${opportunity.replyBrief}`));
-      guidance.appendChild(move);
-    }
     if (opportunity.decision === "needs_detail" && opportunity.missingDetailPrompt) {
       const needed = document.createElement("div");
       const label = document.createElement("span");
@@ -1736,23 +1799,21 @@ function renderOpportunityCard(opportunity: Opportunity): HTMLElement {
   }
   const actions = document.createElement("div");
   actions.className = "actions";
-  const draftButton = opportunity.decision === "needs_detail"
+  // An open draft may hold the user's edits, so its card reopens it instead of drafting again.
+  const draftButton = draft?.id === opportunity.id
+    ? button("Show draft", "primary", () => revealDraftPanel())
+    : opportunity.decision === "needs_detail"
     ? button("Add your detail", "primary", () => beginDetailDraft(opportunity.id))
     : button("Draft comment", "primary", () => void draftComment(opportunity.id));
   draftButton.disabled = paused || draft?.state === "drafting";
-  const view = button("View", "quiet", () => {
-    selectedId = opportunity.id;
-    renderDock();
-    scrollToOpportunity(opportunity.id);
-  }, "Scroll to and highlight this exact feed post");
-  const posted = button(inReview ? "Mark posted" : "I already commented", inReview ? "danger" : "quiet", () => void markPosted(opportunity.id), "Record this comment only after it is live on LinkedIn");
-  const dismiss = inReview
-    ? button("Not posted", "quiet", () => void dismissReview(opportunity.id), "Remove the in-review receipt without changing confirmed activity")
-    : null;
-  const skip = button("Skip", "quiet", () => skipOpportunity(opportunity.id), "Remove this suggestion for the current session");
-  actions.append(draftButton, view, posted);
-  if (dismiss) actions.appendChild(dismiss);
-  if (!inReview) actions.appendChild(skip);
+  if (inReview) {
+    const posted = button("Mark posted", "danger", () => void markPosted(opportunity.id), "Record this comment only after it is live on LinkedIn");
+    const dismiss = button("Not posted", "quiet", () => void dismissReview(opportunity.id), "Remove the in-review receipt without changing confirmed activity");
+    actions.append(draftButton, posted, dismiss);
+  } else {
+    const skip = button("Skip", "quiet", () => skipOpportunity(opportunity.id), "Remove this suggestion for the current session");
+    actions.append(draftButton, skip);
+  }
   card.append(main, actions);
   return card;
 }
@@ -1816,11 +1877,21 @@ function renderReadyBody(container: HTMLElement): void {
     body.appendChild(error);
   }
 
+  if (scanLimitReached() && !scoringError && !inFlight.size) {
+    const limit = document.createElement("div");
+    limit.className = "banner";
+    const title = document.createElement("strong");
+    title.textContent = "Goobi stopped to save your Claude credits";
+    const more = button("Keep scanning", "quiet", keepScanning);
+    more.disabled = paused;
+    more.style.marginTop = "8px";
+    limit.append(title, document.createTextNode("It has checked a lot of posts on this page."), more);
+    body.appendChild(limit);
+  }
+
   const items = sortedOpportunities();
   const readyCount = items.filter((opportunity) => opportunity.decision === "comment").length;
   const detailCount = items.filter((opportunity) => opportunity.decision === "needs_detail").length;
-  const diversityHeldCount = Math.max(0, opportunities.size - items.length);
-  const notSelectedCount = skippedPostCount + policyBlockedPostCount + diversityHeldCount;
   const stats = document.createElement("div");
   stats.className = "stats";
   const count = document.createElement("div");
@@ -1829,8 +1900,6 @@ function renderReadyBody(container: HTMLElement): void {
   strong.textContent = String(readyCount);
   count.append(strong, document.createTextNode(" ready"));
   if (detailCount) count.append(document.createTextNode(` · ${detailCount} needs your detail`));
-  if (scoredPostCount) count.append(document.createTextNode(` · ${scoredPostCount} checked`));
-  if (notSelectedCount) count.append(document.createTextNode(` · ${notSelectedCount} not selected`));
   if (inFlight.size || queue.length) count.append(document.createTextNode(` · ${inFlight.size + queue.length} ${scoringError ? "waiting to retry" : "scoring"}`));
   if (pendingIds.size) {
     const pending = document.createElement("span");
@@ -1900,8 +1969,7 @@ function renderReadyBody(container: HTMLElement): void {
 
 function renderDock(): void {
   if (invalidated || !enabled || !consented || !isSupportedLinkedInUrl(location.href)) {
-    liGoobiHandle?.destroy();
-    liGoobiHandle = null;
+    resetGoobiCreature();
     dockHost?.remove();
     dockHost = null;
     dockRoot = null;
@@ -1911,27 +1979,29 @@ function renderDock(): void {
   const priorBody = root.querySelector<HTMLElement>(".body");
   const priorScrollTop = priorBody?.scrollTop ?? 0;
   const priorActive = root.activeElement;
-  const preserveKey = priorActive instanceof HTMLTextAreaElement || priorActive instanceof HTMLInputElement
-    ? priorActive.dataset.preserveFocus
-    : undefined;
-  const selectionStart = priorActive instanceof HTMLTextAreaElement || priorActive instanceof HTMLInputElement
-    ? priorActive.selectionStart
-    : null;
-  const selectionEnd = priorActive instanceof HTMLTextAreaElement || priorActive instanceof HTMLInputElement
-    ? priorActive.selectionEnd
-    : null;
-  const style = root.querySelector("style");
-  liGoobiHandle?.destroy();
-  liGoobiHandle = null;
-  root.replaceChildren();
-  if (style) root.appendChild(style);
+  const priorFocusKey = priorActive instanceof HTMLElement ? focusKeyOf(priorActive) : "";
+  const priorEditor = priorActive instanceof HTMLTextAreaElement || priorActive instanceof HTMLInputElement ? priorActive : null;
+  const selectionStart = priorEditor?.selectionStart ?? null;
+  const selectionEnd = priorEditor?.selectionEnd ?? null;
+  const priorContainer = root.querySelector<HTMLElement>(".dock");
+  if (!dockExpanded || !priorContainer) {
+    const style = root.querySelector("style");
+    root.replaceChildren();
+    if (style) root.appendChild(style);
+  }
   if (!dockExpanded) {
     renderLauncher(root);
+    restoreFocus(root, priorFocusKey, null, null);
     return;
   }
-  const container = document.createElement("aside");
-  container.className = "dock";
-  container.setAttribute("aria-label", "Goobi LinkedIn comment copilot");
+  const container = priorContainer ?? document.createElement("aside");
+  if (priorContainer) {
+    for (const child of [...container.children]) if (!child.classList.contains("head")) child.remove();
+  } else {
+    container.className = "dock";
+    container.setAttribute("aria-label", "Goobi LinkedIn comment copilot");
+    root.appendChild(container);
+  }
   renderHeader(container);
   if (!consented || !hasKey || !focusReady) renderSetup(container);
   else renderReadyBody(container);
@@ -1946,15 +2016,25 @@ function renderDock(): void {
   foot.className = "foot";
   foot.textContent = "Copy & review marks Commented and removes the opportunity · Undo is available";
   container.appendChild(foot);
-  root.appendChild(container);
   const nextBody = root.querySelector<HTMLElement>(".body");
   if (nextBody) nextBody.scrollTop = priorScrollTop;
-  if (preserveKey) {
-    const nextActive = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-preserve-focus="${preserveKey}"]`);
-    if (nextActive) {
-      nextActive.focus({ preventScroll: true });
-      if (selectionStart !== null && selectionEnd !== null) nextActive.setSelectionRange(selectionStart, selectionEnd);
-    }
+  restoreFocus(root, priorFocusKey, selectionStart, selectionEnd);
+}
+
+/** Names a control so focus can move to its replacement after a redraw. */
+function focusKeyOf(element: HTMLElement): string {
+  if (element.dataset.preserveFocus) return element.dataset.preserveFocus;
+  const postId = element.closest<HTMLElement>("[data-post-id]")?.dataset.postId ?? "";
+  return `${postId}|${element.textContent ?? ""}`;
+}
+
+function restoreFocus(root: ShadowRoot, key: string, selectionStart: number | null, selectionEnd: number | null): void {
+  if (!key) return;
+  const next = [...root.querySelectorAll<HTMLElement>("button, [data-preserve-focus]")].find((element) => focusKeyOf(element) === key);
+  if (!next || next === root.activeElement) return;
+  next.focus({ preventScroll: true });
+  if (selectionStart !== null && selectionEnd !== null && (next instanceof HTMLTextAreaElement || next instanceof HTMLInputElement)) {
+    next.setSelectionRange(selectionStart, selectionEnd);
   }
 }
 
@@ -1992,7 +2072,11 @@ async function copyAndReviewDraft(id: string, text: string): Promise<void> {
     showNotice("Draft copied, but that post is no longer in the current feed view.");
     return;
   }
-  if (visiblePostFor(id)) scrollToOpportunity(id);
+  if (!visiblePostFor(id)) {
+    showNotice("Draft copied, but that post has scrolled out of the feed. Scroll back to it, then choose Copy & review again.");
+    return;
+  }
+  scrollToOpportunity(id);
   const marked = await markPosted(id, "copy");
   if (!marked) showNotice("Draft copied, but Goobi could not mark it Commented. The opportunity was kept so you can retry.");
 }
@@ -2067,12 +2151,13 @@ async function draftComment(id: string, steer = "", currentDraft = "", personalD
   }
   selectedId = id;
   const request = ++requestSequence;
-  const callUrl = location.href;
+  const callPath = location.pathname;
   const normalizedSteer = cleanInline(steer, 500);
   const rewriteBase = currentDraft.trim().slice(0, 1_200);
   const normalizedPersonalDetail = personalDetail.trim().slice(0, 700);
   draft = { id, state: "drafting", text: rewriteBase, steer: normalizedSteer, personalDetail: normalizedPersonalDetail, request };
   renderDock();
+  revealDraftPanel();
   const response = await send<{ reply?: string; error?: string }>({
     type: "LI_DRAFT_COMMENT",
     author: opportunity.author,
@@ -2093,7 +2178,7 @@ async function draftComment(id: string, steer = "", currentDraft = "", personalD
     personalDetail: normalizedPersonalDetail || undefined,
     opportunityLine: "This is a LinkedIn feed comment. Write one specific, self-contained contribution. Avoid X/Twitter syntax, engagement bait, and claims about reach.",
   });
-  if (invalidated || !active || paused || callUrl !== location.href || request !== requestSequence || draft?.request !== request) return;
+  if (invalidated || !active || paused || callPath !== location.pathname || request !== requestSequence || draft?.request !== request) return;
   if (response?.error === "no-key") {
     hasKey = false;
     draft = null;
@@ -2137,7 +2222,7 @@ function hydrateCommentLog(value: unknown): void {
   });
   for (const id of postedIds) {
     opportunities.delete(id);
-    removeRail(id);
+    retireRail(id);
     if (draft?.id === id) draft = null;
   }
   syncOpportunityRails();
@@ -2240,6 +2325,10 @@ function setPaused(value: boolean): void {
 }
 
 function rescan(): void {
+  if (!brokerCompatible) {
+    retryScoring();
+    return;
+  }
   if (!active || paused) return;
   generation += 1;
   scoreCalls = 0;
@@ -2270,7 +2359,18 @@ function retainFailedScoreBatch(batch: readonly QueuedPost[]): void {
   }
 }
 
+function keepScanning(): void {
+  if (!active || paused || invalidated) return;
+  scoreCalls = 0;
+  renderDock();
+  scan();
+}
+
 function retryScoring(): void {
+  if (!brokerCompatible) {
+    void checkBroker().then(() => reconcileGate());
+    return;
+  }
   if (!active || paused || invalidated) return;
   scoringError = "";
   scoreCalls = 0;
@@ -2325,14 +2425,15 @@ function activateScanning(): void {
 
 function startRouteWatcher(): void {
   if (urlPoll !== undefined || invalidated) return;
-  lastUrl = location.href;
+  lastPath = location.pathname;
   urlPoll = window.setInterval(() => {
     if (invalidated || !contextOK()) {
       teardown();
       return;
     }
-    if (location.href === lastUrl) return;
-    lastUrl = location.href;
+    // LinkedIn rewrites the query and hash in place; only a new path is navigation.
+    if (location.pathname === lastPath) return;
+    lastPath = location.pathname;
     deactivateScanning(true);
     if (isSupportedLinkedInUrl(location.href)) {
       renderDock();
@@ -2414,8 +2515,7 @@ function onStorageChanged(changes: Record<string, chrome.storage.StorageChange>,
     changes[CONFIG.LI_VOICE_KEY] ||
     changes[CONFIG.X_VOICE_KEY] ||
     changes[CONFIG.X_SOUL_KEY] ||
-    changes[CONFIG.X_MY_HANDLE_KEY] ||
-    changes[CONFIG.X_MY_POSTS_KEY]
+    changes[CONFIG.X_MY_HANDLE_KEY]
   ) {
     const revoked =
       (changes[CONFIG.LI_DATA_CONSENT_KEY] && changes[CONFIG.LI_DATA_CONSENT_KEY].newValue !== LI_CONSENT_VERSION) ||
@@ -2428,7 +2528,7 @@ function onStorageChanged(changes: Record<string, chrome.storage.StorageChange>,
     gateEpoch += 1;
     const strategyChanged = Boolean(changes[CONFIG.X_NICHE_KEY] || changes[CONFIG.LI_STRATEGY_KEY] || changes[CONFIG.ANALYSIS_PROVIDER_KEY] || changes[CONFIG.JEV_ANALYSIS_CONSENT_KEY] || changes[CONFIG.TYPESAFE_KEY_KEY]);
     deactivateScanning(Boolean(revoked) || strategyChanged);
-    scoringError = "";
+    scoringError = brokerCompatible ? "" : BROKER_MISMATCH;
     if (strategyChanged || changes[CONFIG.ANTHROPIC_KEY_KEY]) scoreCalls = 0;
     void reconcileGate();
   }
@@ -2443,7 +2543,11 @@ function onFeedScroll(): void {
 }
 
 function onReducedMotionChanged(): void {
-  if (!invalidated && enabled) renderDock();
+  if (invalidated || !enabled) return;
+  // The preference is fixed when the pet is mounted, so mount a new one.
+  resetGoobiCreature();
+  dockRoot?.querySelector(".dock")?.remove();
+  renderDock();
 }
 
 function onWindowError(event: ErrorEvent): void {
@@ -2470,8 +2574,7 @@ function teardown(): void {
   noticeTimer = undefined;
   if (confirmedReactionTimer !== undefined) window.clearTimeout(confirmedReactionTimer);
   confirmedReactionTimer = undefined;
-  liGoobiHandle?.destroy();
-  liGoobiHandle = null;
+  resetGoobiCreature();
   try { chrome.storage.onChanged.removeListener(onStorageChanged); } catch { /* context already gone */ }
   document.removeEventListener("visibilitychange", onVisibilityChanged);
   window.removeEventListener("scroll", onFeedScroll);
@@ -2495,14 +2598,16 @@ async function boot(): Promise<void> {
   reducedMotionQuery.addEventListener("change", onReducedMotionChanged);
   hydrateCommentLog(await getLocal(CONFIG.LI_COMMENT_LOG_KEY));
   if (invalidated) return;
+  await checkBroker();
+  if (invalidated) return;
+  await reconcileGate();
+}
+
+async function checkBroker(): Promise<void> {
   const broker = await send<{ protocol?: number }>({ type: "LI_BROKER_STATUS" });
   if (invalidated) return;
   brokerCompatible = broker?.protocol === LI_BROKER_PROTOCOL;
-  if (!brokerCompatible) {
-    scoringError = "Goobi's LinkedIn background worker is out of date.";
-    showNotice("Reload Goobi once in chrome://extensions, then refresh LinkedIn.");
-  }
-  await reconcileGate();
+  scoringError = brokerCompatible ? "" : BROKER_MISMATCH;
 }
 
 if (window.top === window && location.protocol === "https:" && location.hostname === "www.linkedin.com") {

@@ -39,7 +39,9 @@ export const LI_PAYLOAD_LIMITS = {
   commentLane: 40,
 } as const;
 
-const FEED_ROUTE = /^\/feed\/?$/;
+// LinkedIn now redirects /feed/ to its "For you" tab and has a "Network" tab;
+// both are the same home feed, so they are supported surfaces too.
+const FEED_ROUTE = /^\/feed(?:\/(?:foryou|network))?\/?$/;
 const FEED_UPDATE_ROUTE = /^\/feed\/update\/urn:li:activity:\d{6,}\/?$/;
 // LinkedIn's canonical post URLs contain an activity id in their slug.
 // Requiring it avoids treating arbitrary /posts/* paths as a supported surface.

@@ -69,7 +69,10 @@ export const setupKeys = [
 export type PanelPage = "local" | "setup" | "settings";
 export function initialPage(store: OnboardingStore): PanelPage {
   const progress = onboardingProgress(store);
-  if (!shouldShowXOnboarding(store) || (!progress && store[CONFIG.LI_COPILOT_KEY] === true)) return "settings";
+  if (!shouldShowXOnboarding(store)) return "settings";
+  // Someone already set up (on X or LinkedIn) who only opened the welcome step still lands on settings.
+  const setupStarted = Boolean(progress && !progress.completed && progress.stage !== "welcome");
+  if (!setupStarted && (store[CONFIG.LI_COPILOT_KEY] === true || isXOnboardingConfigured(store))) return "settings";
   return progress && !progress.completed && progress.stage !== "welcome" ? "setup" : "local";
 }
 

@@ -51,9 +51,16 @@ const CANNED_CONTRAST = /\b(?:it(?:'s| is)|this is) not just\b[^.!?]{0,120}\b(?:
 const PERFORMATIVE_CLOSER = /\b(?:thoughts\??|what do you think\??|curious to hear (?:your|others['’]?) thoughts\??)\s*$/i;
 const UNSOLICITED_PITCH = /\b(?:dm me|check (?:out )?my profile|book a call|let['’]?s connect|happy to help|we help (?:teams|companies|founders)|our (?:tool|platform|product|service))\b/i;
 
+/** The short default gives way when the user explicitly asks for more room. */
+export function asksForLongerComment(steer: string | undefined): boolean {
+  const text = steer ?? "";
+  if (/\b(?:no|not|don['’]?t|never|less|isn['’]?t|any)\b[^.!?]{0,20}\b(?:longer|expand|elaborate|detailed)\b/i.test(text)) return false;
+  return /\b(?:longer|expand|elaborate|more detail(?:ed|s)?|in depth|(?:three|four|five|3|4|5) sentences|(?:two|2) paragraphs)\b/i.test(text);
+}
+
 function sentenceCount(text: string): number {
-  const matches = text.match(/[^.!?\n]+[.!?]+|[^.!?\n]+$/g);
-  return matches?.filter((sentence) => sentence.trim()).length ?? 0;
+  // A stop only ends a sentence before a space or the end, so 2.5 and acme.com stay whole.
+  return text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim()).length;
 }
 
 function hasQuotationMark(text: string): boolean {
@@ -75,16 +82,16 @@ export function linkedinCommentIssues(
   options: LinkedInCommentQualityOptions = {},
 ): LinkedInCommentIssue[] {
   const text = typeof value === "string" ? value.trim() : "";
-  const maxChars = options.maxChars ?? 700;
-  const preferredChars = options.preferredChars ?? 420;
-  const maxSentences = options.maxSentences ?? 3;
+  const maxChars = options.maxChars ?? 400;
+  const preferredChars = options.preferredChars ?? 200;
+  const maxSentences = options.maxSentences ?? 2;
   const issues: LinkedInCommentIssue[] = [];
   if (!text) return [{ code: "empty", severity: "blocking", message: "Return one useful comment." }];
 
   if (/^```|```$|^(?:comment|linkedin comment|draft)\s*:/i.test(text)) {
     issues.push({ code: "output_wrapper", severity: "blocking", message: "Return only the comment text with no label or fence." });
   }
-  if (/[-‐‑‒–—―]/.test(text)) {
+  if (/[-‐‑‒–—―]/.test(text.replace(/https?:\/\/\S+/gi, ""))) {
     issues.push({ code: "dash_character", severity: "blocking", message: "Remove every dash and write the phrase with spaces or a new sentence." });
   }
   if (hasQuotationMark(text)) {
@@ -117,7 +124,7 @@ export function linkedinCommentIssues(
   if (text.length > maxChars) {
     issues.push({ code: "too_long", severity: "blocking", message: `Cut the comment below ${maxChars} characters.` });
   } else if (text.length > preferredChars) {
-    issues.push({ code: "too_long", severity: "warning", message: `Tighten toward ${preferredChars} characters unless the saved voice clearly runs longer.` });
+    issues.push({ code: "too_long", severity: "warning", message: `Too long. Cut to one short sentence or one short question, under ${preferredChars} characters. Keep only the single sharpest idea.` });
   }
   if (sentenceCount(text) > maxSentences) {
     issues.push({ code: "mini_essay", severity: "warning", message: `Use at most ${maxSentences} natural sentences.` });

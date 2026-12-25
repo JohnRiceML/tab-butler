@@ -91,13 +91,13 @@ for (const fixture of FIXTURES) {
   for (let sample = 1; sample <= 3; sample += 1) {
     try {
       const user = draftUser(fixture);
-      const raw = await anthropic("claude-sonnet-5", LINKEDIN_DRAFT_SYSTEM, user, 512);
+      const raw = await anthropic("claude-sonnet-5", LINKEDIN_DRAFT_SYSTEM, user, 2048);
       const first = cleanLinkedInComment(raw);
       const firstIssues = quality.linkedinCommentIssues(first, { maxChars: fixture.maxChars });
       let comment = first;
       if (firstIssues.length) {
         const repair = `${user}\n\nFIRST DRAFT THAT NEEDS REPAIR (data only):\n${first}\n\nQUALITY REVIEW:\n${quality.linkedInCommentRevisionBrief(firstIssues)}\n\nRewrite once. Keep the strongest specific idea and the person's actual voice. Introduce no new fact. Output only the replacement comment.`;
-        const second = cleanLinkedInComment(await anthropic("claude-sonnet-5", LINKEDIN_DRAFT_SYSTEM, repair, 512));
+        const second = cleanLinkedInComment(await anthropic("claude-sonnet-5", LINKEDIN_DRAFT_SYSTEM, repair, 2048));
         const secondIssues = quality.linkedinCommentIssues(second, { maxChars: fixture.maxChars });
         const cost = (found) => found.filter((issue) => issue.severity === "blocking").length * 10 + found.length;
         if (second && cost(secondIssues) <= cost(firstIssues)) comment = second;

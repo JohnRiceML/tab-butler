@@ -455,8 +455,8 @@ export function renderXTab(d: ViewData): string {
     <summary>Add LinkedIn <span class="field-hint">${d.liEnabled ? "enabled" : "optional"}</span></summary>
   <div class="sec"><h2>LinkedIn comment copilot</h2><label class="switch" title="${!d.liConsent ? "Review and accept the LinkedIn data disclosure first" : !liProfileReady ? "Set the LinkedIn comment thesis or shared focus before turning on LinkedIn" : "Turn the LinkedIn copilot on or off"}"><input type="checkbox" id="lion" aria-label="LinkedIn comment copilot" ${d.liEnabled ? "checked" : ""} ${d.liConsent ? "" : "disabled"}/><span class="track"><span class="knob"></span></span></label></div>
   <div class="setup" style="background:linear-gradient(145deg,rgba(10,102,194,.14),rgba(214,154,92,.035));border-color:rgba(67,137,202,.35)">
-    <div class="setup-title" style="display:flex;align-items:center;gap:8px"><span aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:5px;background:#0a66c2;color:white;font:700 13px system-ui">in</span>${liSetupReady ? "LinkedIn is ready" : !liProfileReady ? "Set your LinkedIn thesis" : "Add LinkedIn comments"}</div>
-    <div class="setup-sub">${liSetupReady ? "Open LinkedIn to find worthwhile professional conversations. Goobi drafts from your LinkedIn voice first, copies comments, and leaves every Comment control and composer untouched." : !liProfileReady ? "Define who matters, which posts are worth joining, and what you can add—or use the shared focus as a fallback." : d.hasKey ? "LinkedIn uses its comment thesis, shared focus/SOUL when available, and optional comment voice. Its consent and activity ledger stay separate from X." : "Connect Claude here or in the X setup above. Your key stays in this browser and calls Anthropic directly."}</div>
+    <div class="setup-title" style="display:flex;align-items:center;gap:8px"><span aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:5px;background:#0a66c2;color:white;font:700 13px system-ui">in</span>${liSetupReady ? d.liEnabled ? "LinkedIn is ready" : "LinkedIn is off" : !liProfileReady ? "Set your LinkedIn thesis" : "Add LinkedIn comments"}</div>
+    <div class="setup-sub">${liSetupReady && !d.liEnabled ? "Setup is done. Turn on the switch above to use Goobi on LinkedIn." : liSetupReady ? "Open LinkedIn to find worthwhile professional conversations. Goobi drafts from your LinkedIn voice first, copies comments, and leaves every Comment control and composer untouched." : !liProfileReady ? "Define who matters, which posts are worth joining, and what you can add—or use the shared focus as a fallback." : d.hasKey ? "LinkedIn uses its comment thesis, shared focus/SOUL when available, and optional comment voice. Its consent and activity ledger stay separate from X." : "Connect Claude here or in the X setup above. Your key stays in this browser and calls Anthropic directly."}</div>
     ${d.liConsent ? `<div class="ready-line"><span class="ready-check">✓ LinkedIn data use accepted</span><span class="field-hint">draft + copy only</span></div>` : `<div class="data-disclosure"><b>Before Goobi reads LinkedIn</b>Goobi reads the LinkedIn website and adds a panel. LinkedIn may restrict accounts using third-party tools. Enable only if authorized. Scans and drafts use your paid API access. While this copilot is on, post text visible in your LinkedIn feed, the displayed author name, bounded visible headline/person-or-company/connection-label context, your saved focus, and your LinkedIn comment thesis are sent to Anthropic automatically as you scroll (or TypeSafe when you separately enable Jev fast analysis) so Goobi can score post fit, person fit, and a truthful contribution. When you request a draft, the selected feed post, the same author context and thesis, Goobi's fit guidance, your shared focus, shared voice, LinkedIn voice, SOUL.md, and steer are sent to Anthropic; redrafting also sends your edited draft. If you add a Real detail, it is sent only for that draft and is not stored. Saved thesis and LinkedIn voice stay in Chrome local storage. Clicking Copy &amp; review immediately records a local Commented activity mark and removes the opportunity; Goobi cannot verify that LinkedIn received the comment, and Undo remains available. LinkedIn activity stays in its own Chrome local ledger. Goobi does not fetch profiles, read messages, click Comment, fill a composer, submit, react, connect, or follow.<label class="data-consent"><input type="checkbox" id="lidataconsent"/> <span>I agree to this LinkedIn data use.</span></label>${d.hasKey ? `<button class="btn primary" data-action="accept-li-data" style="margin-top:9px">${liProfileReady ? "Agree and enable" : "Agree + set thesis"}</button>` : `<label class="field" for="likeyinput" style="margin-top:10px">Anthropic API key</label><div class="input-action"><input class="control" id="likeyinput" type="password" placeholder="sk-ant-..." autocomplete="off"/><button class="btn primary" data-action="save-li-key">${liProfileReady ? "Connect + enable" : "Connect + set thesis"}</button></div>`}</div>`}
     <div class="ready-line"><span class="${liProfileReady ? "ready-check" : "field-hint"}">${liStrategyConfigured ? "✓ LinkedIn thesis set" : d.xNiche.trim() ? "✓ Shared focus available as fallback" : "LinkedIn thesis or shared focus required"}</span><button class="${liProfileReady ? "act" : "btn primary"}" data-action="focus-li-strategy" aria-controls="linkedin-comment-thesis">${liStrategyConfigured ? "Edit thesis" : "Set LinkedIn thesis"}</button></div>
     ${linkedInActivityHTML(d.liActivity)}
@@ -573,7 +573,7 @@ export function renderXTab(d: ViewData): string {
   </details>
   <div class="actions"><button class="btn primary" data-action="save-x">Save extra settings</button></div>
   </details>
-  <div class="note" style="margin-top:6px">${ICON.lock}<div>On x.com, ${d.jev.selected ? analysisReady ? "Jev analyzes timeline text; Claude writes requested comments" : "Jev analysis is paused until you finish its setup; Claude writes requested comments" : "Claude analyzes timeline text and writes requested comments"}. You type in X with a reference and post manually. Goobi never clicks Reply, fills X's composer, or submits. Finishing the typing challenge does not mark a reply as posted.</div></div>
+  <div class="note" style="margin-top:6px">${ICON.lock}<div>On x.com, ${d.jev.selected ? analysisReady ? "Jev analyzes timeline text; Claude writes requested comments" : "Jev analysis is paused until you finish its setup; Claude writes requested comments" : "Claude analyzes timeline text and writes requested comments"}. You paste and post in X yourself. Goobi never clicks Reply, fills X's composer, or submits. Copying a draft does not mark a reply as posted.</div></div>
   </div>`;
 }
 
@@ -585,6 +585,14 @@ async function resolveMyFollowers(handle: string): Promise<void> {
     const u = res?.ok ? parseUser(res.data) : null;
     if (u) await chrome.storage.local.set({ [CONFIG.X_MY_FOLLOWERS_KEY]: u.followers });
   } catch { /* best-effort */ }
+}
+
+/** LinkedIn stays off after consent until it has a focus. True when saving the first one completes
+ *  setup, so the copilot can start. Once a focus exists, the on/off switch belongs to the user. */
+async function finishesLinkedInSetup(): Promise<boolean> {
+  const s = await chrome.storage.local.get([CONFIG.LI_DATA_CONSENT_KEY, CONFIG.ANTHROPIC_KEY_KEY, CONFIG.X_NICHE_KEY, CONFIG.LI_STRATEGY_KEY]);
+  return s[CONFIG.LI_DATA_CONSENT_KEY] === LI_CONSENT_VERSION && Boolean(s[CONFIG.ANTHROPIC_KEY_KEY])
+    && !String(s[CONFIG.X_NICHE_KEY] || "").trim() && !linkedInStrategyConfigured(s[CONFIG.LI_STRATEGY_KEY]);
 }
 
 /** X-panel actions. Returns true when the action belongs to this panel. */
@@ -710,9 +718,10 @@ export async function handleXAction(action: string, el: HTMLElement, refresh: ()
           oneActivePostPerAuthor: (document.getElementById("listrategyoneauthor") as HTMLInputElement | null)?.checked !== false,
         },
       });
-      await chrome.storage.local.set({ [CONFIG.LI_STRATEGY_KEY]: strategy });
+      const started = linkedInStrategyConfigured(strategy) && await finishesLinkedInSetup();
+      await chrome.storage.local.set({ [CONFIG.LI_STRATEGY_KEY]: strategy, ...(started ? { [CONFIG.LI_COPILOT_KEY]: true } : {}) });
       await refresh();
-      toast("LinkedIn comment thesis saved. Visible opportunities will be rescored for person and post fit.");
+      toast(started ? "LinkedIn comment thesis saved. The LinkedIn copilot is on." : "LinkedIn comment thesis saved. Visible opportunities will be rescored for person and post fit.");
       break;
     }
     case "clear-li-strategy": {
@@ -740,20 +749,24 @@ export async function handleXAction(action: string, el: HTMLElement, refresh: ()
       });
       const defAngle = (document.getElementById("xdefangle") as HTMLSelectElement | null)?.value ?? "";
       const defProduct = (document.getElementById("xdefproduct") as HTMLSelectElement | null)?.value ?? "";
-      const prev = await chrome.storage.local.get(CONFIG.LI_STRATEGY_KEY);
+      const prev = await chrome.storage.local.get([CONFIG.LI_STRATEGY_KEY, CONFIG.X_NICHE_KEY]);
+      const startsLinkedIn = Boolean(niche.trim()) && await finishesLinkedInSetup();
       const set: Record<string, unknown> = { [CONFIG.X_NICHE_KEY]: niche, [CONFIG.X_VOICE_KEY]: voice, [CONFIG.LI_VOICE_KEY]: liVoice, [CONFIG.X_SOUL_KEY]: soul, [CONFIG.X_DAILY_GOALS_KEY]: dailyGoals, [CONFIG.X_DEFAULT_ANGLE_KEY]: defAngle, [CONFIG.X_DEFAULT_PRODUCT_KEY]: defProduct };
-      if (!niche.trim()) {
+      if (startsLinkedIn) set[CONFIG.LI_COPILOT_KEY] = true;
+      // Clearing the focus stops both copilots. Saving other settings before one exists changes no switch.
+      const clearedFocus = !niche.trim() && Boolean(String(prev[CONFIG.X_NICHE_KEY] || "").trim());
+      if (clearedFocus) {
         set[CONFIG.X_COPILOT_KEY] = false;
         if (!linkedInStrategyConfigured(prev[CONFIG.LI_STRATEGY_KEY])) set[CONFIG.LI_COPILOT_KEY] = false;
       }
       await chrome.storage.local.set(set);
       const products = await saveProducts();
-      toast(`${niche.trim() ? "Conversation settings saved" : linkedInStrategyConfigured(prev[CONFIG.LI_STRATEGY_KEY]) ? "Settings saved. LinkedIn uses its comment thesis" : "Settings saved. LinkedIn stays off until you add a comment thesis"}${products.length ? ` (${products.length} X product${products.length === 1 ? "" : "s"})` : ""}.`);
+      toast(`${startsLinkedIn ? "Conversation settings saved. The LinkedIn copilot is on" : niche.trim() ? "Conversation settings saved" : clearedFocus ? "Focus cleared. The X copilot is off" : linkedInStrategyConfigured(prev[CONFIG.LI_STRATEGY_KEY]) ? "Settings saved. LinkedIn uses its comment thesis" : "Settings saved. LinkedIn stays off until you add a comment thesis"}${products.length ? ` (${products.length} X product${products.length === 1 ? "" : "s"})` : ""}.`);
       await refresh(); // re-render so the product favicon previews update
       break;
     }
     case "remove-x-data": {
-      await chrome.storage.local.remove(CONFIG.TWTTR_KEY_KEY);
+      await chrome.storage.local.set({ [CONFIG.TWTTR_KEY_KEY]: "" });
       await refresh();
       toast("RapidAPI key removed. Your local history is unchanged.");
       break;

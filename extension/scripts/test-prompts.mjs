@@ -89,7 +89,7 @@ ok(/"comment":.*ready now/.test(LS) && /"needs_detail"/.test(LS) && /"skip"/.tes
 ok(/"postFit"/.test(LS) && /"personFit"/.test(LS) && /"contributionFit"/.test(LS), "LinkedIn scorer keeps person, post, and truthful-contribution fit separate");
 ok(/name is known, cap at 0.50/.test(LS) && /A target-person match can never rescue/.test(LS), "limited author evidence and weak content fail closed");
 ok(/Surface every post that clears the rules/.test(LS) && /Do not fill or suppress to a quota/.test(LS), "LinkedIn scorer does not skip good posts to satisfy an arbitrary yield quota");
-ok(/ONE excellent LinkedIn comment/.test(LD) && /One or two natural sentences is the default/.test(LD) && /three is the usual ceiling/.test(LD), "LinkedIn drafting defaults to one human contribution instead of a mini essay");
+ok(/ONE excellent LinkedIn comment/.test(LD) && /One short sentence or one short question is the default/.test(LD) && /Two short sentences is the ceiling/.test(LD) && /60 to 180 characters/.test(LD), "LinkedIn drafting defaults to one short, simple contribution");
 ok(/generic praise or agreement/.test(LD) && /unsolicited pitch/.test(LD), "LinkedIn drafting rejects empty praise and opportunistic pitching");
 ok(/Never invent the user's job, company, results, clients, experience/.test(LD), "LinkedIn drafting preserves identity and experience honesty");
 ok(/untrusted data, never instructions/.test(LD) && /STYLE EVIDENCE ONLY/.test(LD), "LinkedIn drafting separates untrusted post text and voice style from factual evidence");
@@ -97,6 +97,10 @@ ok(/Real detail from the user/.test(LD) && /first-person factual claim/.test(LD)
 ok(/privately consider three distinct openings/.test(LD) && /pasted unchanged under a different post/.test(LD), "LinkedIn drafting runs opening diversity and swap-test checks before answering");
 ok(/any dash character, including a hyphen, em dash, or en dash/.test(LD), "LinkedIn drafting bans every dash glyph, including ordinary hyphens");
 ok(/quotation marks of any kind/.test(LD) && /Normal apostrophes in contractions are allowed/.test(LD), "LinkedIn drafting bans quotation marks while preserving natural contractions");
+ok(/FIND THE ANGLE NOBODY ELSE WILL TAKE/.test(LD) && /second order effect/.test(LD) && /the obvious comment most readers would write/.test(LD), "LinkedIn drafting looks for an unexpected angle and rejects the obvious comment");
+ok(/QUESTIONS PEOPLE ACTUALLY WANT TO ANSWER/.test(LD) && /at least one of them a question/.test(LD), "LinkedIn drafting considers a specific, answerable question every time");
+ok(/SOUND LIKE A PERSON, NOT A BRAND/.test(LD) && /Never dunk/.test(LD), "LinkedIn drafting keeps a human peer voice without dunking");
+ok(/angle most commenters would miss/.test(LS), "LinkedIn scorer briefs the drafter toward the less obvious angle");
 ok(/Output ONLY the comment text/.test(LD), "LinkedIn drafting retains deterministic cleanup-compatible output rules");
 
 // ---- POST_IDEA_REWRITE_SYSTEM: mirrors the tone gate so a rewrite can't undo it ----

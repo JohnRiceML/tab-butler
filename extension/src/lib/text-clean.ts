@@ -70,6 +70,17 @@ export function cleanDraft(s: string): string {
   return stripDashes(stripEmphasisQuotes(t));
 }
 
+/** Take dashes out without changing what the sentence says: ranges, negatives and asides keep
+ *  their meaning, and only plain compounds become spaces. */
+function removeDashes(text: string): string {
+  return text
+    .replace(/(?<![\d.-])(\d+(?:\.\d+)?)([%kKmM]?)[-‐‑‒–—](?=[$€£]?(\d+(?:\.\d+)?)(?![\d-]))/g, (whole, from: string, unit: string, to: string) =>
+      Number(to) > Number(from) ? `${from}${unit} to ` : whole)
+    .replace(/(^|[\s(])[-−–](?=[$€£]?\d)/g, "$1minus ")
+    .replace(/(?<=[\p{L}\p{N})%])(?:\s*[—―]\s*|\s+[-–]+\s+)(?=\S)/gu, ", ")
+    .replace(/[-‐‑‒–—―]+/g, " ");
+}
+
 /**
  * LinkedIn comments use the user's strict punctuation preference: no dash glyph
  * of any kind and no quotation marks. Ordinary apostrophes in contractions and
@@ -95,7 +106,9 @@ export function cleanLinkedInComment(s: string): string {
       const pluralPossessive = /s/i.test(before) && (!after || /[\s,.;:!?)]/.test(after));
       return insideWord || pluralPossessive ? mark : "";
     })
-    .replace(/[-‐‑‒–—―]+/g, " ")
+    .split(/(https?:\/\/\S+)/i)
+    .map((part, index) => index % 2 ? part : removeDashes(part))
+    .join("")
     .replace(/\s+([,.;:!?])/g, "$1")
     .replace(/([([{])\s+/g, "$1")
     .replace(/[ \t]{2,}/g, " ")

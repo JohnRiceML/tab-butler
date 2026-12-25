@@ -42,7 +42,7 @@ function setup() {
   let nextTimer = 1;
   const exports = {};
   const module = { exports };
-  const location = { href: "https://www.linkedin.com/feed/" };
+  const location = { href: "https://www.linkedin.com/feed/", get pathname() { return new URL(this.href).pathname; } };
   runInNewContext(bundle, {
     exports, module, location, URL, console: { debug() {} },
     matchMedia: () => ({}),

@@ -29,6 +29,8 @@ for (const url of [
   "https://www.linkedin.com/feed",
   "https://www.linkedin.com/feed/",
   "https://www.linkedin.com/feed/?trk=homepage-basic_sign-in-submit",
+  "https://www.linkedin.com/feed/foryou/",
+  "https://www.linkedin.com/feed/network/",
   "https://www.linkedin.com/feed/update/urn:li:activity:7340123456789012345/",
   "https://www.linkedin.com/feed/update/urn:li:activity:7340123456789012345/?utm_source=share#comments",
   "https://www.linkedin.com/posts/jane-doe_specific-topic-activity-7340123456789012345-Ab_C/",

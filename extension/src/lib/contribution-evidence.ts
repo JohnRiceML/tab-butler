@@ -41,7 +41,7 @@ export function isVerbatimContributionEcho(draft: string, post: ContributionPost
   return [post.text, post.context].some((source) => typeof source === "string" && ` ${normalizedWords(source)} `.includes(` ${words} `));
 }
 
-const PERSONAL_FACT = /\b(?:i|we)\s+(?:(?:have|had|once|also|actually|personally|recently)\s+)*(?:built|shipped|launched|ran|managed|worked|used|tested|measured|grew|spent|saved|earned|hired|helped|seen|tried|switched|migrated|reduced|increased)\b|\b(?:i['’]ve|we['’]ve)\s+(?:built|shipped|seen|used|worked|tested|tried)\b|\b(?:my|our)\s+(?:clients|customers|employees|company|startup|team)\b/i;
+const PERSONAL_FACT = /\b(?:i|we)\s+(?:(?:have|had|once|also|actually|personally|recently)\s+)*(?:built|shipped|launched|ran|managed|worked|used(?!\s+to\b)|tested|measured|grew|spent|saved|earned|hired|helped|seen|tried|switched|migrated|reduced|increased)\b|\b(?:i['’]ve|we['’]ve)\s+(?:built|shipped|seen|used|worked|tested|tried|found|learned|noticed)\b|\b(?:i|we)\s+(?:found|learned|noticed)\s+(?:that|out|how|the hard way)\b|\bin\s+(?:my|our)\s+(?:own\s+)?(?:experience|work|practice)\b|\b(?:my|our)\s+(?:clients?|customers?|employees|company|startup|team)\b/i;
 
 function experienceDenials(value: string): string[] {
   const text = value.toLowerCase().replace(/[’]/g, "'")
